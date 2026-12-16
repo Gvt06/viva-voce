@@ -853,7 +853,7 @@ function renderHome() {
     el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
       <h1>Crea la prima materia</h1>
       <p class="lead">Carichi sbobine e slide in PDF: Viva voce ricava gli argomenti d'esame e i grafici, e un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi con il verbale di cosa ripassare.</p>
-      <div class="quick">${PRESETS.map((p, i) => `<button class="btn light" type="button" data-act="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}<button class="btn line" type="button" data-act="newSubject">Altra materia</button></div>
+      <div class="quick">${PRESETS.map((p, i) => `<button class="btn light" type="button" data-act="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}<button class="btn line" type="button" data-act="newSubject">Altra materia</button><button class="btn line" type="button" data-act="importPack">Importa una materia pronta</button></div>
     </div><div class="art">${ART}</div></div></section>
     ${setupAIBand()}
     <section class="band"><div class="wrap steps">
@@ -884,7 +884,7 @@ function renderHome() {
   </div><div class="art">${ART}</div></div></section>
   ${setupAIBand()}
   <section class="band"><div class="wrap">
-    <div class="head"><h2>Materie</h2><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div>
+    <div class="head"><h2>Materie</h2><div class="row"><button class="btn" type="button" data-act="importPack">Importa materia</button><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div></div>
     <div class="grid">${subs.map(s => { const st = subjStats(s.id); return `<article class="card">
       <div class="card-top">${ring(st.mastery)}<div><h3>${esc(s.name)}</h3><p class="small mute">${plural(st.n, 'argomento', 'argomenti')} · ${st.due + st.fresh} da fare${st.figs ? ` · ${plural(st.figs, 'grafico', 'grafici')}` : ''}${st.gaps ? ` · ${st.gaps} con lacune` : ''}${st.last ? ` · ultimo voto ${esc(gradeTxt(st.last.report))}` : ''}</p></div></div>
       ${st.n ? '' : '<p class="small mute">Aggiungi materiale o argomenti per iniziare.</p>'}
@@ -912,11 +912,14 @@ function renderSubject() {
     <button class="back" type="button" data-go="home">← Materie</button>
     <h1>${esc(s.name)}</h1>
     ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
-    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="custom">Personalizza</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button><button class="btn line" type="button" data-act="addTop">Argomenti dal programma</button><button class="btn line" type="button" data-act="editSubj">Modifica</button></div>
+    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="custom">Personalizza</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button><button class="btn line" type="button" data-act="addTop">Argomenti dal programma</button><button class="btn line" type="button" data-act="editSubj">Modifica</button><button class="btn line" type="button" data-act="exportPack">Esporta per gli amici</button></div>
   </div><div class="kpi">${ring(st.mastery, 112)}<p><b>${st.n}</b> argomenti<br><b>${st.figs}</b> grafici descritti<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai interrogati<br><b>${st.gaps}</b> con lacune</p></div></div></section>
   <section class="band"><div class="wrap">
     <div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>
-    ${mats.length ? `<ul class="mats">${mats.map(m => { const job = S.job?.materialId === m.id; const nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length; return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + Math.max(1, Math.round(m.chars / 1800)) + ' pagine'}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${job ? esc(S.job.message || 'Analisi in corso…') : m.analyzedAt ? `${plural(m.topicCount || 0, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati'}</span></div>
+    ${mats.length ? `<ul class="mats">${mats.map(m => { const job = S.job?.materialId === m.id; const nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length;
+      if (m.kind === 'pacchetto') return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">materia pronta importata · ${plural(m.topicCount || 0, 'argomento', 'argomenti')}${nf ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''}</span></div>
+      <div class="row">${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button></div></li>`;
+      return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + Math.max(1, Math.round(m.chars / 1800)) + ' pagine'}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${job ? esc(S.job.message || 'Analisi in corso…') : m.analyzedAt ? `${plural(m.topicCount || 0, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati'}</span></div>
       <div class="row">${job ? '<button class="btn sm" type="button" data-act="cancelJob">Annulla</button>' : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button><button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
       ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`; }).join('')}</ul>` : `<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>`}
   </div></section>
@@ -1173,6 +1176,34 @@ const ACT = {
     }
     S.loginWait = false; S.rerenderSettings?.(); schedule();
     if (aiReady()) note('Claude Code collegato: puoi farti interrogare.');
+  },
+  importPack: () => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.vivavoce,.zip';
+    inp.onchange = async () => {
+      const f = inp.files?.[0]; if (!f) return;
+      note(`Importo «${f.name}»…`);
+      try {
+        const r = await api('POST', '/api/import', f, true);
+        await loadState(); go('subject', r.subject);
+        note(`Importata «${r.name}»: ${plural(r.topics, 'argomento', 'argomenti')}, ${plural(r.figures, 'grafico', 'grafici')}. Puoi farti interrogare subito.`);
+      } catch (e) { note(e.message, true); }
+    };
+    inp.click();
+  },
+  exportPack: async () => {
+    const s = S.subjects.get(S.subj); if (!s) return;
+    note('Preparo il file della materia…');
+    try {
+      const r = await fetch(`/api/export/${encodeURIComponent(s.id)}`, {headers: {'X-VV-Token': TOKEN}});
+      if (!r.ok) throw new Error();
+      const m = (r.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/);
+      const name = m ? decodeURIComponent(m[1]) : 'materia.vivavoce';
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      note(`Salvato «${name}» nella cartella Download: mandalo a chi vuoi, lo apre con «Importa materia». Gli argomenti e i grafici ci sono, i tuoi progressi no.`);
+    } catch { note('Esportazione non riuscita.', true); }
   },
   quitApp: async () => {
     if (!await ask('Chiudere Viva voce? Per riaprirlo usa la sua icona.', 'Chiudi')) return;

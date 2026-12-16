@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -143,6 +144,25 @@ try:
     os.environ["FAKE_CLAUDE_MODE"] = "ok"
     s, b = call("POST", "/api/upload?subject=subj-1&name=deck.pptx", raw=b"PK\x03\x04")
     ok(s == 400 and "PDF" in json.loads(b)["error"], "PowerPoint: chiede di esportare in PDF")
+
+    print("materie pronte da condividere")
+    before = state()
+    n_t = len([t for t in before["topics"] if t["subjectId"] == "subj-1"])
+    n_f = len([f for f in before["figures"] if f["subjectId"] == "subj-1"])
+    with urllib.request.urlopen(urllib.request.Request(B + "/api/export/subj-1", headers={"X-VV-Token": app.token})) as resp:
+        cd, pack = resp.headers["Content-Disposition"], resp.read()
+    ok("Fisiologia.vivavoce" in urllib.parse.unquote(cd), f"esportata: {urllib.parse.unquote(cd)}")
+    s, b = call("POST", "/api/import", raw=pack)
+    r = json.loads(b)
+    ok(s == 200 and r["topics"] == n_t and r["figures"] == n_f and r["name"] == "Fisiologia (2)", f"importata come nuova materia: {r}")
+    after = state()
+    new_t = [t for t in after["topics"] if t["subjectId"] == r["subject"]]
+    new_f = [f for f in after["figures"] if f["subjectId"] == r["subject"]]
+    ok(all(t["attempts"] == 0 and t["mastery"] == 0 for t in new_t), "progressi azzerati")
+    ok(all((Path(HOME) / "figure" / f["file"]).exists() for f in new_f), "grafici copiati")
+    ok(any(t["figures"] for t in new_t) and all(set(t["figures"]) <= {f["id"] for f in new_f} for t in new_t), "argomenti ancora collegati ai loro grafici")
+    s, b = call("POST", "/api/import", raw=b"non sono un pacchetto")
+    ok(s == 400 and ".vivavoce" in json.loads(b)["error"], "file sbagliato: errore chiaro")
 
     print("chiusura automatica")
     import vivavoce  # noqa: E402

@@ -6,8 +6,10 @@ X-VV-Token con il codice generato all'avvio, così un sito esterno non può usar
 from __future__ import annotations
 
 import base64
+import io
 import json
 import sys
+import zipfile
 import mimetypes
 import re
 import secrets
@@ -28,7 +30,8 @@ WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", Fal
 FIG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
 MAX_UPLOAD = 300 * 1024 * 1024
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
-VERSION = "1.1.0"
+PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
+VERSION = "1.2.0"
 
 
 def rid(prefix: str) -> str:
@@ -112,6 +115,124 @@ class App:
             self.store.put_many("figures", figs)
         self.store.put("materials", mat)
         return {"material": mat, "figures": figs, "warnings": ex.warnings}
+
+    # ------------------------------------------------------------ pacchetti: materie pronte da condividere
+    def export_pack(self, sid: str) -> tuple[str, bytes]:
+        """Una materia con argomenti e grafici in un file .vivavoce (zip), senza progressi e senza i file originali."""
+        subj = self.store.get("subjects", sid)
+        if not subj:
+            raise ValueError("Materia non trovata.")
+        mats = [m for m in self.store.all("materials") if m.get("subjectId") == sid]
+        figs = [f for f in self.store.all("figures") if f.get("subjectId") == sid and (self.root / "figure" / str(f.get("file"))).exists()]
+        tops = [t for t in self.store.all("topics") if t.get("subjectId") == sid]
+        mkey = {m["id"]: f"m{k + 1}" for k, m in enumerate(mats)}
+        fkey = {f["id"]: f"f{k + 1}" for k, f in enumerate(figs)}
+        pack = {
+            "formato": PACK_FORMAT, "versione": 1, "app": VERSION,
+            "materia": {k: subj.get(k, "") for k in ("name", "notes", "style")},
+            "materiali": [{"key": mkey[m["id"]], "name": m.get("name", ""), "chars": m.get("chars", 0)} for m in mats],
+            "figure": [{"key": fkey[f["id"]], "material": mkey.get(f.get("materialId")), "page": f.get("page", 1), "w": f.get("w", 0),
+                        "h": f.get("h", 0), "kind": f.get("kind", ""), "caption": f.get("caption", ""), "context": f.get("context", ""),
+                        "useful": f.get("useful"), "title": f.get("title", ""), "desc": f.get("desc", ""), "questions": f.get("questions", [])}
+                       for f in figs],
+            "argomenti": [{"title": t.get("title", ""), "summary": t.get("summary", ""), "points": t.get("points", []),
+                           "questions": t.get("questions", []), "links": t.get("links", []), "src": t.get("src", ""),
+                           "material": mkey.get(t.get("materialId")), "figures": [fkey[x] for x in t.get("figures") or [] if x in fkey]}
+                          for t in tops],
+        }
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("pacchetto.json", json.dumps(pack, ensure_ascii=False, indent=1))
+            for f in figs:
+                z.write(self.root / "figure" / f["file"], f"figure/{fkey[f['id']]}.png")
+        name = re.sub(r"[^\w .-]", "", str(subj.get("name") or "materia")).strip()[:80] or "materia"
+        return name + ".vivavoce", buf.getvalue()
+
+    def import_pack(self, data: bytes, subject_id: str = "") -> dict:
+        """Importa un file .vivavoce: in una materia esistente oppure in una nuova con il nome del pacchetto."""
+        bad = ValueError("Questo file non è un pacchetto di Viva voce (.vivavoce).")
+        try:
+            z = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:
+            raise bad from None
+        with z:
+            infos = z.infolist()
+            if len(infos) > 5000 or sum(i.file_size for i in infos) > 600_000_000:
+                raise ValueError("Pacchetto troppo grande.")
+            try:
+                pack = json.loads(z.read("pacchetto.json").decode("utf-8"))
+            except (KeyError, ValueError):
+                raise bad from None
+            if not isinstance(pack, dict) or pack.get("formato") != PACK_FORMAT:
+                raise bad
+            now = int(time.time() * 1000)
+            if subject_id:
+                subj = self.store.get("subjects", subject_id)
+                if not subj:
+                    raise ValueError("Materia non trovata.")
+            else:
+                m = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
+                base = str(m.get("name") or "Materia importata").strip()[:80] or "Materia importata"
+                names, name, k = {s.get("name") for s in self.store.all("subjects")}, base, 2
+                while name in names:
+                    name, k = f"{base} ({k})", k + 1
+                subj = {"id": rid("subj"), "name": name, "notes": str(m.get("notes") or "")[:1500],
+                        "style": m.get("style") if m.get("style") in ("severo", "equilibrato", "disponibile") else "equilibrato", "at": now}
+                self.store.put("subjects", subj)
+            sid = subj["id"]
+            mats: dict[str, str] = {}
+            mdocs = []
+            for k, m in enumerate([m for m in pack.get("materiali") or [] if isinstance(m, dict)][:500]):
+                mid = rid("m")
+                mats[str(m.get("key"))] = mid
+                mdocs.append({"id": mid, "subjectId": sid, "name": str(m.get("name") or "Materiale importato")[:120], "kind": "pacchetto",
+                              "chars": int(m.get("chars") or 0) if str(m.get("chars") or "0").isdigit() else 0, "pages": 0, "figures": 0,
+                              "at": now + k, "analyzedAt": now, "topicCount": 0, "warnings": []})
+            if not mdocs:
+                mid = rid("m")
+                mdocs.append({"id": mid, "subjectId": sid, "name": f"Pacchetto: {subj['name']}"[:120], "kind": "pacchetto", "chars": 0, "pages": 0,
+                              "figures": 0, "at": now, "analyzedAt": now, "topicCount": 0, "warnings": []})
+            default_mid = mdocs[0]["id"]
+            figs: dict[str, str] = {}
+            fdocs = []
+            for k, f in enumerate([f for f in pack.get("figure") or [] if isinstance(f, dict)][:3000]):
+                key = str(f.get("key") or "")
+                if not re.match(r"^[\w-]{1,40}$", key):
+                    continue
+                try:
+                    png = z.read(f"figure/{key}.png")
+                except KeyError:
+                    continue
+                if not png.startswith(b"\x89PNG") or len(png) > 20_000_000:
+                    continue
+                mid = mats.get(str(f.get("material")), default_mid)
+                page = int(f.get("page")) if isinstance(f.get("page"), int) and 0 < f.get("page") < 100000 else 1
+                fid, fname = rid("f"), f"{mid}-p{page}-{k + 1}.png"
+                (self.root / "figure" / fname).write_bytes(png)
+                figs[key] = fid
+                fdocs.append({"id": fid, "materialId": mid, "subjectId": sid, "page": page, "file": fname,
+                              "w": f.get("w") if isinstance(f.get("w"), int) else 0, "h": f.get("h") if isinstance(f.get("h"), int) else 0,
+                              "kind": str(f.get("kind") or "immagine")[:20], "caption": str(f.get("caption") or "")[:200],
+                              "context": str(f.get("context") or "")[:200], "useful": f.get("useful") if isinstance(f.get("useful"), bool) else None,
+                              "title": str(f.get("title") or "")[:160], "desc": str(f.get("desc") or "")[:3000],
+                              "questions": [q[:300] for q in _strs(f.get("questions"))[:4]], "at": now + k})
+            tdocs = []
+            for k, a in enumerate([a for a in pack.get("argomenti") or [] if isinstance(a, dict)][:5000]):
+                mid = mats.get(str(a.get("material")), default_mid)
+                tdocs.append({"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid],
+                              "src": "programma" if a.get("src") == "programma" else "materiale",
+                              "title": str(a.get("title") or "Argomento").strip()[:160], "summary": str(a.get("summary") or "").strip()[:700],
+                              "points": [p[:600] for p in _strs(a.get("points"))[:24]], "questions": [q[:300] for q in _strs(a.get("questions"))[:6]],
+                              "links": [x[:300] for x in _strs(a.get("links"))[:4]],
+                              "figures": [figs[x] for x in a.get("figures") or [] if isinstance(x, str) and x in figs],
+                              "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": now + k})
+            for m in mdocs:
+                m["figures"] = sum(1 for f in fdocs if f["materialId"] == m["id"])
+                m["topicCount"] = sum(1 for t in tdocs if t["materialId"] == m["id"])
+            self.store.put_many("materials", mdocs)
+            self.store.put_many("figures", fdocs)
+            self.store.put_many("topics", tdocs)
+            return {"subject": sid, "name": subj["name"], "topics": len(tdocs), "figures": len(fdocs)}
 
     def add_text(self, subject_id: str, name: str, text: str) -> dict:
         return self.ingest(subject_id, (name or "Testo incollato") + ".txt", text.encode("utf-8"))
@@ -454,6 +575,11 @@ def make_handler(app: App):
                 if not j:
                     return self._err(404, "Lavoro non trovato.")
                 return self._json({k: v for k, v in j.items() if k != "cancel"})
+            m = re.match(r"^/api/export/([\w.~:@+-]+)$", path)
+            if m:
+                name, data = app.export_pack(m.group(1))
+                quoted = urllib.parse.quote(name)
+                return self._send(200, data, "application/zip", {"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"})
             m = re.match(r"^/api/text/([\w-]+)$", path)
             if m:
                 p = app.store.text_path(m.group(1))
@@ -523,6 +649,8 @@ def make_handler(app: App):
                     data = self._body()
                     res = app.ingest(q.get("subject", [""])[0], q.get("name", ["file"])[0], data)
                     return self._json(res)
+                if path == "/api/import":
+                    return self._json(app.import_pack(self._body(), q.get("subject", [""])[0]))
                 if path == "/api/upload-images":
                     b = self._jbody() or {}
                     files = b.get("files") or []

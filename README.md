@@ -60,6 +60,13 @@ Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 **Grafici da altri programmi**, come pagine web o app interattive: fai gli screenshot e caricali come immagini. Se li scegli insieme diventano un solo materiale. In alternativa apri la pagina, premi Ctrl+P e salvala come PDF.
 
+## Materie pronte da condividere
+
+Una materia già preparata, con argomenti e grafici, si può passare agli amici.
+
+- **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. I tuoi progressi e i tuoi voti non ci sono.
+- **Per riceverla:** nella schermata delle materie premi «Importa materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
+
 ## Dove sono i dati
 
 I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup o per cambiare computer, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.

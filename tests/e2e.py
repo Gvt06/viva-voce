@@ -175,6 +175,23 @@ try:
         page.click(".top nav >> text=Storico")
         ok(page.locator("#v-history tbody tr").count() == 2, "two reports in history")
 
+        print("5b share a subject: export and import")
+        page.click(".top nav >> text=Materie")
+        page.click("#v-home .card [data-act=open]")
+        with page.expect_download() as dl:
+            page.click("[data-act=exportPack]")
+        pack_path = OUT / "Fisiologia.vivavoce"
+        dl.value.save_as(str(pack_path))
+        ok(pack_path.stat().st_size > 10000 and dl.value.suggested_filename == "Fisiologia.vivavoce", f"exported {dl.value.suggested_filename}")
+        page.click(".top nav >> text=Materie")
+        with page.expect_file_chooser() as fc:
+            page.click("[data-act=importPack] >> nth=0")
+        fc.value.set_files(str(pack_path))
+        page.wait_for_function("document.querySelector('#v-subject h1') && document.querySelector('#v-subject h1').textContent === 'Fisiologia (2)'", timeout=20000)
+        ok(page.locator("#v-subject .topics > li").count() == 3, "imported subject has the 3 topics")
+        ok("materia pronta importata" in page.inner_text("#v-subject .mats"), "imported material row")
+        page.screenshot(path=str(OUT / "09b-imported.png"), full_page=True)
+
         print("6 settings: AI cards, voices, provider switch")
         page.click(".top nav >> text=Impostazioni")
         page.wait_for_selector(".prov")
