@@ -1,0 +1,1295 @@
+'use strict';
+{
+/* ================================================================ utilità */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const rid = p => p + '-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-5);
+const pad = n => String(n).padStart(2, '0');
+const dstr = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => dstr(new Date());
+const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return dstr(new Date(y, m - 1, d + n)); };
+const dayDiff = (a, b) => { const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number); return Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 864e5); };
+const fdate = ms => new Date(ms).toLocaleDateString('it-IT', {day: 'numeric', month: 'short', year: 'numeric'});
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const nwords = s => (String(s).trim().match(/\S+/g) || []).length;
+const mmss = s => Math.floor(s / 60) + ':' + pad(Math.floor(s % 60));
+const arr = x => Array.isArray(x) ? x.map(v => String(v ?? '').trim()).filter(Boolean) : [];
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const colorFor = v => v >= 75 ? 'var(--ok)' : v >= 50 ? 'var(--mid)' : 'var(--hot)';
+const clone = o => JSON.parse(JSON.stringify(o));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const figUrl = f => '/figure/' + encodeURIComponent(f.file);
+
+/* ================================================================ configurazione */
+const DEF = {tts: true, voice: '', rate: 1, autoSend: true, tier: 'quick', provider: 'auto'};
+const MODES = {
+  esame: {name: 'Esame', sub: 'Come il giorno vero: domande, incalzi e voto finale. Nessun aiuto durante.', n: 4, follow: 2, model: false, min: 3,
+    rules: "SIMULAZIONE D'ESAME REALE. Non dare feedback espliciti, non spiegare, non dire se una risposta è giusta o sbagliata: al massimo reazioni brevi e neutre (\"Va bene\", \"Mm, e poi?\", \"D'accordo, andiamo avanti\").",
+    idk: 'puoi dare un piccolo indizio una sola volta; se ancora non sa, passa oltre.'},
+  allenamento: {name: 'Allenamento', sub: 'Dopo ogni risposta: cosa andava, cosa mancava e la risposta modello, con il grafico giusto. Si va avanti solo quando è chiaro.', n: 4, follow: 2, model: true, min: 4,
+    rules: 'ALLENAMENTO GUIDATO. Dopo ogni risposta, nella parte DOCENTE fai prima un commento a voce di una o due frasi (cosa andava bene, cosa mancava o era sbagliato), poi la domanda successiva. Se il punteggio è sotto 6 non andare avanti: rifai la domanda sul punto mancante formulandola in un altro modo, al massimo due volte, poi passa oltre.',
+    idk: 'spiega in due frasi il concetto chiave e rifai la domanda in forma più semplice.'},
+  lacune: {name: 'Ripasso lacune', sub: 'Torna sui punti che hai sbagliato o saltato nelle interrogazioni precedenti.', n: 4, follow: 2, model: true, min: 4,
+    rules: 'RIPASSO DELLE LACUNE. Per ogni argomento interroga soprattutto sulle "Lacune emerse in passato". Dopo ogni risposta fai un commento breve a voce, poi insisti con domande diverse sullo stesso punto finché la risposta non è sufficiente (al massimo due tentativi per punto), quindi passa al punto successivo.',
+    idk: 'spiega in due frasi il concetto e rifai la domanda in forma più semplice.'},
+  flash: {name: 'Domande flash', sub: 'Raffica di domande brevi: definizioni, classificazioni, valori, grafici. Si risponde in una frase.', n: 12, follow: 0, model: true, min: 0.5,
+    rules: "DOMANDE FLASH. Fai domande brevi e precise (definizioni, classificazioni, caratteristiche, nomi, valori, lettura di un grafico) a cui si risponde in una o due frasi, una per punto chiave, senza approfondimenti: ogni domanda è una domanda principale. Dopo ogni risposta, nella parte DOCENTE di' solo \"Giusto\", \"Quasi\" o \"No\", la risposta corretta in una frase se serve, poi la domanda successiva.",
+    idk: "di' la risposta corretta in una frase e passa alla domanda successiva."}
+};
+const STYLES = {
+  severo: ['Severo', 'severo ed esigente: pretende precisione terminologica, incalza sui dettagli, non si accontenta di risposte generiche; tono formale e asciutto'],
+  equilibrato: ['Equilibrato', 'equilibrato: cordiale ma rigoroso, chiede di approfondire quando serve; tono professionale'],
+  disponibile: ['Disponibile', 'disponibile: mette a proprio agio, se lo studente si blocca lo guida con una domanda più semplice; tono incoraggiante']
+};
+const PRESETS = [
+  {name: 'Microbiologia (Batteriologia)', notes: 'Orale soprattutto di batteriologia, più una domanda di micologia e una di parassitologia. Per ogni microrganismo: caratteristiche e struttura, fattori di virulenza, patogenesi, quadri clinici, diagnosi di laboratorio, terapia e prevenzione.'},
+  {name: 'Anatomia (orale)', notes: 'Splancnologia e neuroanatomia, con possibili riferimenti a osteoartromiologia e apparato cardiovascolare. Per ogni organo: posizione, forma, rapporti, struttura, vascolarizzazione e innervazione.'},
+  {name: 'Fisiologia', notes: 'Chiede di spiegare i meccanismi e la loro regolazione, di commentare i grafici (assi, fasi, valori) e le relazioni di causa ed effetto.'}
+];
+const CLAUDE_MODELS = [['haiku', 'Haiku: il più veloce'], ['sonnet', 'Sonnet: equilibrato'], ['opus', 'Opus: il più accurato (consuma di più)']];
+const ART = (() => {
+  const H = [18, 34, 58, 92, 124, 84, 48, 70, 112, 150, 118, 74, 40, 88, 132, 96, 56, 30, 46, 22];
+  const bars = H.map((h, i) => `<rect x="${64 + i * 15}" y="${(127 - h / 2).toFixed(1)}" width="9" height="${h}" rx="4.5"/>`).join('');
+  return `<svg viewBox="0 0 440 320" role="img" aria-label="Fumetto con l'onda della voce del docente e un timbro trenta e lode"><path d="M60 24h300a44 44 0 0 1 44 44v118a44 44 0 0 1-44 44H178l-58 50 12-50H60a44 44 0 0 1-44-44V68a44 44 0 0 1 44-44z" fill="#fbe8ec"/><g fill="#6a1325">${bars}</g><g transform="rotate(-14 352 246)"><circle cx="352" cy="246" r="62" fill="#d9371f"/><circle cx="352" cy="246" r="51" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="5 6"/><text x="352" y="253" text-anchor="middle" fill="#fff" font-size="44" font-weight="800" font-family="system-ui, sans-serif">30</text><text x="352" y="278" text-anchor="middle" fill="#fff" font-size="16" font-weight="700" font-family="system-ui, sans-serif">e lode</text></g></svg>`;
+})();
+
+/* ================================================================ stato */
+const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new Map(), figures: new Map(), sessions: new Map(),
+  settings: {...DEF}, current: null, prov: null, home: '', view: 'home', subj: null, sess: null, rep: null, job: null, cfg: null,
+  homeQ: {mode: 'esame', sid: null}, open: new Set(), tf: 'all', explain: null};
+
+/* ================================================================ server locale */
+const TOKEN = $('meta[name="vv-token"]')?.content || '';
+const OFFLINE = 'Viva voce non risponde: si è chiuso. Riaprilo dalla sua icona.';
+async function api(method, path, body, raw) {
+  const headers = {'X-VV-Token': TOKEN};
+  if (raw) headers['Content-Type'] = 'application/octet-stream';
+  else if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let r;
+  try { r = await fetch(path, {method, headers, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
+  catch { throw {code: 'offline', message: OFFLINE}; }
+  let j = {};
+  try { j = await r.json(); } catch {}
+  if (!r.ok) throw {code: j.code || 'http', message: j.error || ('Errore ' + r.status)};
+  return j;
+}
+async function loadState() {
+  const st = await api('GET', '/api/state');
+  for (const c of ['subjects', 'materials', 'topics', 'figures', 'sessions']) S[c] = new Map((st[c] || []).map(o => [o.id, o]));
+  S.current = st.current || null;
+  S.settings = {...DEF, ...st.settings};
+  S.home = st.home || '';
+  S.loaded = true;
+}
+async function refreshProviders(refresh) {
+  try { S.prov = await api('GET', '/api/providers' + (refresh ? '?refresh=1' : '')); } catch { S.prov = null; }
+  updChip();
+}
+const aiReady = () => !!S.prov?.active;
+const aiName = () => S.prov?.active === 'claude' ? 'Claude Code' : S.prov?.active === 'gemini' ? 'Gemini' : '';
+function updChip() {
+  const c = $('#ai-chip'); c.hidden = !S.prov;
+  c.textContent = aiReady() ? 'AI: ' + aiName() : 'AI non collegata';
+  c.classList.toggle('off', !aiReady());
+  c.setAttribute('role', 'button'); c.tabIndex = 0; c.dataset.act = 'settings';
+}
+
+/* AI in streaming dal server (Claude Code o Gemini) */
+async function ai({system, messages, tier = 'default', json = false, figures = [], onText, signal}) {
+  let r;
+  try {
+    r = await fetch('/api/ai', {method: 'POST', signal, headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
+      body: JSON.stringify({system, messages, tier, json, figures})});
+  } catch (e) {
+    if (e?.name === 'AbortError') throw {code: 'cancelled', message: 'Annullato.'};
+    throw {code: 'offline', message: OFFLINE};
+  }
+  if (!r.ok) { let j = {}; try { j = await r.json(); } catch {} throw {code: j.code || 'http', message: j.error || 'Errore ' + r.status}; }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = '', done = null, err = null;
+  try {
+    for (;;) {
+      const {value, done: end} = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, {stream: true});
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (!chunk.startsWith('data:')) continue;
+        let ev; try { ev = JSON.parse(chunk.slice(5)); } catch { continue; }
+        if (ev.t === 'text') onText?.(ev.text);
+        else if (ev.t === 'done') done = ev;
+        else if (ev.t === 'error') err = ev;
+      }
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError') throw {code: 'cancelled', message: 'Annullato.'};
+    throw {code: 'upstream', message: 'Risposta interrotta: riprova.'};
+  }
+  if (err) throw {code: err.code, message: err.message};
+  if (!done) throw {code: 'upstream', message: 'Risposta interrotta: riprova.'};
+  onText?.(done.text);
+  return json ? parseJSON(done.text) : done.text;
+}
+function parseJSON(t) {
+  const s = String(t || '').replace(/```(?:json)?/gi, '').trim();
+  try { return JSON.parse(s); } catch {}
+  for (const [a, b] of [[s.indexOf('{'), s.lastIndexOf('}')], [s.indexOf('['), s.lastIndexOf(']')]]) {
+    if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
+  }
+  throw {code: 'invalid_json', message: "La risposta dell'AI non era leggibile: riprova."};
+}
+const NEEDS_SETUP = ['not_configured', 'not_logged_in', 'bad_key', 'bad_model'];
+function aiFail(e) {
+  if (NEEDS_SETUP.includes(e?.code)) refreshProviders(true);
+  return e?.message || 'Errore temporaneo: riprova.';
+}
+
+/* ================================================================ avvisi */
+let noteT = 0;
+function note(msg, warn) {
+  const n = $('#note'); clearTimeout(noteT);
+  n.textContent = msg || ''; n.className = 'note' + (warn ? ' warn' : ''); n.hidden = !msg;
+  if (msg && !warn) noteT = setTimeout(() => { n.hidden = true; }, 8000);
+}
+
+/* ================================================================ archivio */
+const qs = new Map();
+const chain = (k, fn) => { const p = (qs.get(k) || Promise.resolve()).catch(() => {}).then(fn); qs.set(k, p); return p; };
+async function put(c, o) {
+  S[c].set(o.id, o); schedule();
+  try { await chain(c + '/' + o.id, () => api('PUT', `/api/doc/${c}/${encodeURIComponent(o.id)}`, o)); }
+  catch (e) { note('Salvataggio non riuscito: ' + e.message, true); }
+}
+async function del(c, id) {
+  S[c].delete(id); schedule();
+  try { await chain(c + '/' + id, () => api('DELETE', `/api/doc/${c}/${encodeURIComponent(id)}`)); }
+  catch (e) { note('Eliminazione non riuscita: ' + e.message, true); }
+}
+let setT = 0;
+function saveSettings(patch, now) {
+  Object.assign(S.settings, patch); schedule(); updSession();
+  clearTimeout(setT);
+  const go = () => api('PUT', '/api/settings', patch).catch(e => note('Impostazioni non salvate: ' + e.message, true));
+  if (now) return go();
+  setT = setTimeout(go, 400);
+}
+function saveCurrent() {
+  const s = S.sess; if (!s) return;
+  const o = {id: s.id, cfg: s.cfg, subjectId: s.subjectId, subjectName: s.subjectName, map: s.map, figs: s.figs, system: s.system,
+    turns: s.turns, items: s.items, evals: s.evals, principale: s.principale, startedAt: s.startedAt, fig: s.fig, at: Date.now()};
+  chain('current', () => api('PUT', '/api/current', o)).catch(() => {});
+}
+function clearCurrent() { S.current = null; schedule(); chain('current', () => api('DELETE', '/api/current')).catch(() => {}); }
+
+/* ================================================================ voce e microfono del browser */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const synth = window.speechSynthesis;
+let voices = [];
+const loadVoices = () => { voices = synth ? synth.getVoices().filter(v => /^it([-_]|$)/i.test(v.lang)) : []; };
+if (synth) { loadVoices(); synth.addEventListener?.('voiceschanged', () => { loadVoices(); if (!$('#modal').hidden && $('#st-voice')) fillVoices(); }); }
+function pickVoice() {
+  if (!voices.length) loadVoices();
+  return voices.find(v => v.name === S.settings.voice) || voices.find(v => /natural|neural|online/i.test(v.name)) || voices.find(v => /google/i.test(v.name)) || voices[0] || null;
+}
+function splitSentences(t) {
+  const parts = String(t).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(t)];
+  const out = []; let cur = '';
+  for (const p of parts) { if (cur && (cur + p).length > 220) { out.push(cur); cur = p; } else cur += p; }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+let speakTok = 0;
+function speak(text, force) {
+  if (!synth || (!S.settings.tts && !force) || !text) return;
+  synth.cancel();
+  const tok = ++speakTok, v = pickVoice(), chunks = splitSentences(text);
+  chunks.forEach((c, i) => {
+    const u = new SpeechSynthesisUtterance(c);
+    u.lang = v?.lang || 'it-IT'; if (v) u.voice = v;
+    u.rate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
+    if (i === 0) u.onstart = () => { if (tok === speakTok) document.body.classList.add('speaking'); };
+    if (i === chunks.length - 1) u.onend = u.onerror = () => { if (tok === speakTok) document.body.classList.remove('speaking'); };
+    synth.speak(u);
+  });
+}
+function stopVoice() { if (synth) { speakTok++; synth.cancel(); } document.body.classList.remove('speaking'); }
+let rec = null, listening = false, wantListen = false, sendAfterStop = false, endWaiters = [];
+function micStart() {
+  if (!SR) return;
+  stopVoice();
+  rec = new SR(); rec.lang = 'it-IT'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) appendAnswer(r[0].transcript); else interim += r[0].transcript;
+    }
+    $('#partial').textContent = interim;
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { wantListen = false; note('Microfono non consentito: permettilo dall\'icona nella barra degli indirizzi del browser, oppure scrivi la risposta.', true); }
+    else if (e.error === 'network') { wantListen = false; note('La dettatura del browser ha bisogno di internet.', true); }
+    else if (e.error === 'audio-capture') { wantListen = false; note('Non trovo un microfono collegato.', true); }
+  };
+  rec.onend = () => {
+    if (wantListen) { try { rec.start(); return; } catch {} }
+    listening = false; $('#partial').textContent = ''; updMic(); updSession();
+    endWaiters.splice(0).forEach(f => f());
+    if (sendAfterStop) { sendAfterStop = false; if (S.settings.autoSend && $('#ans').value.trim()) sendAnswer(); }
+  };
+  wantListen = true; listening = true;
+  try { rec.start(); } catch { listening = false; }
+  updMic(); updSession();
+}
+function micStop(send) { wantListen = false; sendAfterStop = !!send; try { rec?.stop(); } catch {} }
+function stopAndWait() {
+  return new Promise(res => {
+    if (!listening) return res();
+    endWaiters.push(res); micStop(false); setTimeout(res, 1600);
+  });
+}
+function appendAnswer(t) {
+  const ta = $('#ans'); t = String(t || '').trim(); if (!t) return;
+  ta.value += (ta.value && !/\s$/.test(ta.value) ? ' ' : '') + t; updWords();
+}
+function micClick() {
+  const s = S.sess;
+  if (!SR || !s || s.status !== 'answer') return;
+  if (listening) micStop(true); else micStart();
+}
+function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); }
+
+/* ================================================================ istruzioni per l'AI */
+const figLine = (code, f) => `[${code}] ${f.title || f.caption || 'Figura a pagina ' + f.page}${f.desc ? ': ' + f.desc : ''}${f.questions?.length ? ' Domande possibili: ' + f.questions.join(' | ') : ''}`;
+function topicFigs(t) { return (t.figures || []).map(id => S.figures.get(id)).filter(f => f && f.useful !== false); }
+function topicBlock(t, code, gaps, figs) {
+  const L = [`[${code}] ${t.title}`];
+  if (t.summary) L.push('Sintesi: ' + t.summary);
+  if (t.points?.length) L.push('Punti attesi:\n' + t.points.map(p => '- ' + p).join('\n'));
+  if (t.questions?.length) L.push('Domande tipo: ' + t.questions.join(' | '));
+  if (t.links?.length) L.push('Collegamenti: ' + t.links.join(' | '));
+  if (figs?.length) L.push('Figure di questo argomento:\n' + figs.map(([c, f]) => figLine(c, f)).join('\n'));
+  if (gaps && t.gaps?.length) L.push('Lacune emerse in passato:\n' + t.gaps.map(g => '- ' + g).join('\n'));
+  if (t.src === 'programma') L.push('(Scheda costruita dai manuali, non dalle lezioni del docente.)');
+  return L.join('\n');
+}
+const notesLine = subj => subj.notes ? `\nIl docente interroga così: ${subj.notes} Tienine conto nei punti.` : '';
+const START = 'Inizia ora: saluta lo studente in una frase e fai la prima domanda.';
+function promptExam(subj, cfg, tl, others, figsByTopic) {
+  const m = MODES[cfg.mode], anyFig = figsByTopic.some(x => x.length);
+  return [
+`Sei il professore che conduce l'esame orale di «${subj.name}» del corso di laurea in Medicina e Chirurgia in un'università italiana. Parli in italiano e dai del Lei allo studente. Tutto quello che scrivi nella parte DOCENTE viene letto ad alta voce da una sintesi vocale.`,
+`STILE DEL DOCENTE: ${(STYLES[cfg.style] || STYLES.equilibrato)[1]}.`,
+subj.notes ? `COME INTERROGA IL DOCENTE VERO (imitalo): ${subj.notes}` : '',
+`MODALITÀ: ${m.rules}`,
+`ARGOMENTI DI QUESTA SESSIONE, con i punti che una risposta completa deve toccare. Vengono dal materiale del corso: chiedi ciò che c'è qui, con il livello di dettaglio indicato.\n\n${tl.map((t, i) => topicBlock(t, 'A' + (i + 1), cfg.mode === 'lacune', figsByTopic[i])).join('\n\n')}`,
+others.length ? `ALTRI ARGOMENTI DEL CORSO (solo per brevi collegamenti, non interrogarli a fondo): ${others.slice(0, 80).join('; ')}.` : '',
+anyFig ? `FIGURE
+Alcuni argomenti hanno figure tratte dalle slide del corso (codici G1, G2…). Usale come all'orale vero: ${cfg.mode === 'flash' ? 'alcune domande flash possono partire da una figura' : 'fai almeno una domanda che parte da una figura'} ("Guardi questo grafico: mi descrive cosa succede in questa fase?"). Per mostrarla allo studente metti il suo codice in "figura" nel JSON: la vede sullo schermo mentre parli, finché non passi a un'altra domanda principale. Non descrivere a voce ciò che la figura mostra: è proprio ciò che deve dire lo studente. Valuta la risposta usando la descrizione della figura.${m.model ? ' Nella risposta modello, se una figura aiuta a capire, indicane il codice in "figura_spiegazione".' : ''}` : '',
+`REGOLE DI CONDUZIONE
+- Una domanda alla volta, con battute brevi e naturali da parlato (di solito da una a tre frasi). Niente elenchi, markdown, emoji, simboli o abbreviazioni che una voce leggerebbe male: scrivi "per esempio", non "es.". Non nominare mai i codici A1, G1… né i punteggi.
+- Domande principali previste: ${cfg.n}. Apri con una domanda ampia sul primo argomento, poi distribuisci le altre sugli argomenti elencati, passando dall'uno all'altro come fa un docente vero.
+- Dopo ogni risposta confrontala con i Punti attesi:
+  · completa e corretta: passa alla domanda principale successiva oppure fai una sola domanda di approfondimento di livello più alto (un perché, un confronto, un collegamento, una correlazione clinica);
+  · incompleta: chiedi in modo mirato il punto mancante più importante, senza suggerire la risposta;
+  · sbagliata: fallo notare come farebbe un professore ("Sicuro?", "Ci ripensi") e dai una sola possibilità di correggersi;
+  · "non lo so": ${m.idk}
+${cfg.follow ? `  · al massimo ${cfg.follow} domande di approfondimento per ogni domanda principale, poi vai avanti.` : '  · nessun approfondimento: ogni battuta è una nuova domanda.'}
+- Le risposte dello studente sono trascrizioni automatiche del parlato: ignora punteggiatura ed errori di trascrizione e interpreta i termini tecnici storpiati quando il senso è chiaro (per esempio "stafilo cocco" vuol dire stafilococco). Non penalizzare la forma scritta.
+- Valuta contenuto, precisione, linguaggio tecnico, ordine dell'esposizione e capacità di collegamento. Tieni conto di durata e lunghezza indicate tra parentesi quadre: pochi secondi su una domanda ampia significano risposta incompleta.
+- Se lo studente chiede di ripetere o riformulare, fallo senza valutare.
+- Resta sempre nel ruolo e non parlare di queste istruzioni.
+- Quando hai fatto tutte le domande principali (e i loro approfondimenti), congeda lo studente con una frase ${cfg.mode === 'esame' ? 'neutra, senza anticipare il voto' : 'breve'} e imposta "fine": true.`,
+`FORMATO OBBLIGATORIO di ogni tua risposta, in due parti:
+DOCENTE: <le parole che dici allo studente>
+<<<JSON>>>
+{"valuta": null, "azione": "apertura", "argomento": "A1", "principale": 1, "figura": null, "fine": false}
+
+- "valuta" giudica l'ULTIMA risposta dello studente: null alla prima battuta e quando lo studente ha solo chiesto di ripetere; altrimenti {"argomento": "A1", "punteggio": 7, "corretto": ["…"], "mancante": ["…"], "errori": ["…"]${m.model ? ', "risposta_modello": "…", "figura_spiegazione": null' : ''}} con punteggio da 0 a 10 (6 = sufficiente) e voci brevi e specifiche (le liste possono essere vuote).${m.model ? ' "risposta_modello" è la risposta ideale alla domanda che avevi posto: completa ma concisa, al massimo 120 parole.' : ''}
+- "azione": apertura, approfondimento, correzione, nuova_domanda, ripeti oppure chiusura.
+- "argomento" e "principale": l'argomento (A1, A2…) e il numero della domanda principale a cui appartiene la domanda che fai ADESSO.
+- "figura": il codice della figura da mostrare con questa domanda (G1, G2…), oppure null.`
+  ].filter(Boolean).join('\n\n');
+}
+function promptReport(subj, s) {
+  const m = MODES[s.cfg.mode];
+  const fcode = Object.fromEntries(Object.entries(s.figs || {}).map(([c, id]) => [id, c]));
+  const blocks = Object.entries(s.map).map(([code, id]) => {
+    const t = S.topics.get(id); if (!t) return '';
+    return topicBlock(t, code, false, topicFigs(t).filter(f => fcode[f.id]).map(f => [fcode[f.id], f]));
+  }).filter(Boolean).join('\n\n');
+  const tr = s.items.filter(i => i.who !== 'fb').map(i => i.who === 'prof' ? 'Docente: ' + i.text + (i.fig && fcode[i.fig] ? ` [mostra la figura ${fcode[i.fig]}]` : '')
+    : i.kind === 'idk' ? 'Studente: (dice di non saperlo)' : i.kind === 'rephrase' ? 'Studente: (chiede di riformulare)' : `Studente [${i.secs} s, ${i.words} parole]: ${i.text}`).join('\n');
+  const ev = s.evals.map(e => `${e.arg}: ${e.score}/10${e.miss.length ? '; mancava: ' + e.miss.join(', ') : ''}${e.wrong.length ? '; errori: ' + e.wrong.join(', ') : ''}`).join('\n');
+  const extra = s.cfg.mode === 'flash' ? 'Erano domande flash: il voto riflette soprattutto la percentuale di risposte corrette e la loro precisione.' : s.cfg.mode === 'esame' ? '' : 'Durante la sessione lo studente ha ricevuto correzioni: pesa soprattutto le risposte date prima di ogni correzione.';
+  return [
+`Hai appena interrogato lo studente all'esame orale di «${subj.name}» (Medicina e Chirurgia). Stile del docente: ${(STYLES[s.cfg.style] || STYLES.equilibrato)[1]}. Modalità: ${m.name}. ${extra}`,
+'Le risposte dello studente sono trascrizioni automatiche del parlato: ignora gli errori di trascrizione.',
+`ARGOMENTI E PUNTI ATTESI\n\n${blocks}`,
+`TRASCRIZIONE\n${tr}`,
+ev ? `VALUTAZIONI PARZIALI DATE DURANTE L'INTERROGAZIONE\n${ev}` : '',
+"Dai il voto come in un vero esame universitario italiano, in trentesimi: 18 è la sufficienza, sotto 18 l'esame non è superato, 30 e lode solo per un'interrogazione eccellente su tutto. Pesa correttezza e completezza rispetto ai punti attesi, precisione del linguaggio tecnico, lettura dei grafici quando sono stati mostrati, chiarezza e ordine dell'esposizione, capacità di collegamento e sicurezza. Sii realistico, non generoso. Valuta solo gli argomenti su cui lo studente è stato effettivamente interrogato.",
+`Rispondi solo con un oggetto JSON di questa forma:
+{"voto": 25, "lode": false, "giudizio": "da tre a cinque frasi rivolte allo studente, come il commento del docente",
+ "argomenti": [{"id": "A1", "punteggio": 70, "commento": "una o due frasi", "lacune": ["cosa ripassare, in modo specifico"]}],
+ "punti_forza": ["…"],
+ "da_ripassare": ["al massimo otto voci, in ordine di priorità"],
+ "esposizione": ["consigli concreti su come esporre meglio: struttura, terminologia, sintesi, sicurezza"],
+ "domande_ripasso": ["da tre a cinque domande su cui esercitarsi"]}
+"punteggio" va da 0 a 100; "lacune" può essere vuoto.`
+  ].filter(Boolean).join('\n\n');
+}
+function promptList(subj, list) {
+  return `Sei un docente universitario di «${subj.name}» (Medicina e Chirurgia, Italia) e prepari l'esame orale. Lo studente ti dà alcune voci del programma d'esame, una per riga. Per ciascuna prepara la scheda dell'argomento con i contenuti dei manuali universitari italiani di riferimento. Se una voce contiene più argomenti, dividila in argomenti da una domanda d'esame (al massimo 14 schede in tutto).${notesLine(subj)}
+
+Per ogni argomento: "titolo" breve e specifico; "sintesi" in una o due frasi; "punti": da 5 a 12 punti chiave specifici che una risposta completa deve toccare; "domande": due o tre domande da orale; "collegamenti": da zero a tre.
+
+Rispondi solo con JSON: {"argomenti": [{"titolo": "…", "sintesi": "…", "punti": ["…"], "domande": ["…"], "collegamenti": ["…"]}]}
+
+VOCI DEL PROGRAMMA:
+${list}`;
+}
+function promptExplain(subj, t, figs) {
+  return `Spiega allo studente l'argomento «${t.title}» del corso «${subj.name}» come farebbe il docente a lezione: chiaro, completo e fedele ai punti attesi, senza divagare.
+${figs.length ? `Usa le figure: quando un concetto si capisce meglio guardandone una, scrivi su una riga a sé il suo segnaposto, per esempio [[G1]], e subito dopo spiega cosa mostra (assi, andamento, fasi, valori chiave) e perché. Le figure sono allegate come immagini nello stesso ordine dell'elenco: guardale davvero. Usale solo quando servono.` : ''}
+Formato: testo semplice in paragrafi brevi; elenchi con "- " a inizio riga; niente altro markdown. Chiudi con due domande di verifica, ciascuna su una riga che inizia con "Domanda:".${notesLine(subj)}
+
+SINTESI: ${t.summary || ''}
+PUNTI ATTESI
+${(t.points || []).map(p => '- ' + p).join('\n')}
+${figs.length ? '\nFIGURE DISPONIBILI\n' + figs.map(([c, f]) => figLine(c, f)).join('\n') : ''}`;
+}
+
+/* ================================================================ risposte del docente */
+const cleanSay = s => String(s).replace(/^\s*\**\s*DOCENTE\s*\**\s*:\s*/i, '').replace(/[*_#`>]/g, '').replace(/[ \t]+\n/g, '\n').trim();
+function sayOf(t) { let i = t.indexOf('<<<'); if (i < 0) i = t.search(/\n\s*\{\s*"valuta"/); return cleanSay((i >= 0 ? t.slice(0, i) : t).replace(/<+\s*$/, '')); }
+function jparse(s) { s = String(s).replace(/```(?:json)?/gi, ''); const a = s.indexOf('{'), b = s.lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; } }
+function parseTurn(t) {
+  let say = t, data = null;
+  const i = t.indexOf('<<<JSON>>>');
+  if (i >= 0) { say = t.slice(0, i); data = jparse(t.slice(i + 10)); }
+  else { const k = t.search(/\n\s*\{\s*"valuta"/); if (k >= 0) { say = t.slice(0, k); data = jparse(t.slice(k)); } }
+  say = cleanSay(say.replace(/<+\s*$/, ''));
+  if (!say && data && typeof data.docente === 'string') say = cleanSay(data.docente);
+  return {say, data};
+}
+
+/* ================================================================ argomenti e padronanza */
+const topicsOf = sid => [...S.topics.values()].filter(t => t.subjectId === sid).sort((a, b) => (a.at || 0) - (b.at || 0));
+function normTopic(a, sid, k) {
+  return {id: rid('t'), subjectId: sid, materialId: null, materials: [], src: 'programma', title: String(a?.titolo || 'Argomento').trim().slice(0, 160),
+    summary: String(a?.sintesi || '').trim().slice(0, 700), points: arr(a?.punti).slice(0, 16), questions: arr(a?.domande).slice(0, 5),
+    links: arr(a?.collegamenti).slice(0, 4), figures: [], mastery: 0, attempts: 0, last: null, lastAt: null, due: null, interval: 0, gaps: [], hist: [], at: Date.now() + (k || 0)};
+}
+function subjStats(id) {
+  const ts = topicsOf(id), t0 = today();
+  const mastery = ts.length ? Math.round(ts.reduce((a, t) => a + (t.attempts ? t.mastery || 0 : 0), 0) / ts.length) : 0;
+  const due = ts.filter(t => t.attempts && t.due && t.due <= t0).length;
+  const fresh = ts.filter(t => !t.attempts).length;
+  const gaps = ts.filter(t => t.gaps?.length).length;
+  const figs = [...S.figures.values()].filter(f => f.subjectId === id && f.useful !== false && f.desc).length;
+  const last = [...S.sessions.values()].filter(s => s.subjectId === id).sort((a, b) => b.at - a.at)[0];
+  return {n: ts.length, mastery, due, fresh, gaps, figs, last};
+}
+function status(t) {
+  if (!t.attempts) return 'Mai interrogato';
+  const d = t.due ? dayDiff(today(), t.due) : 0;
+  return d < 0 ? `Ripasso in ritardo di ${-d} ${-d === 1 ? 'giorno' : 'giorni'}` : d === 0 ? 'Da ripassare oggi' : `Ripasso tra ${d} ${d === 1 ? 'giorno' : 'giorni'}`;
+}
+const nTopics = c => c.mode === 'flash' ? clamp(Math.ceil(c.n / 3), 2, 8) : c.n;
+function pickTopics(c) {
+  let pool = topicsOf(c.subjectId);
+  if (c.mode === 'lacune') { const g = pool.filter(t => t.gaps?.length); if (g.length) pool = g; }
+  const k = Math.min(nTopics(c), pool.length);
+  if (c.how === 'rand') return shuffle(pool).slice(0, k).map(t => t.id);
+  const t0 = today();
+  const sc = t => (t.attempts ? 100 - (t.mastery || 0) : 75) + (t.attempts && t.due && t.due <= t0 ? 35 : 0) + (t.gaps?.length || 0) * 4 + (topicFigs(t).length ? 6 : 0) + Math.random() * 18;
+  return pool.map(t => [sc(t), t]).sort((a, b) => b[0] - a[0]).slice(0, k).map(x => x[1].id);
+}
+async function applyMastery(rep) {
+  for (const a of rep.args) {
+    if (!a.asked) continue;
+    const t = S.topics.get(a.topicId); if (!t) continue;
+    const sc = a.score, mastery = t.attempts ? Math.round((t.mastery || 0) * 0.4 + sc * 0.6) : sc;
+    const pi = t.interval || 0;
+    const iv = Math.min(60, sc >= 90 ? Math.max(7, Math.round(pi * 2.5)) : sc >= 75 ? Math.max(3, Math.round(pi * 1.8)) : sc >= 60 ? 2 : 1);
+    await put('topics', {...t, mastery, attempts: (t.attempts || 0) + 1, last: sc, lastAt: Date.now(), interval: iv, due: addDays(today(), iv), gaps: a.gaps, hist: [...(Array.isArray(t.hist) ? t.hist : []), {d: today(), s: sc}].slice(-12)});
+  }
+}
+function normReport(r, s) {
+  r = r && typeof r === 'object' ? r : {};
+  let voto = Math.round(parseFloat(r.voto)); if (!isFinite(voto)) voto = 0; voto = clamp(voto, 0, 30);
+  const asked = new Set();
+  s.items.forEach(i => { if (i.who === 'prof' && s.map[i.arg]) asked.add(s.map[i.arg]); });
+  s.evals.forEach(e => { if (e.topicId) asked.add(e.topicId); });
+  const args = (Array.isArray(r.argomenti) ? r.argomenti : []).map(a => {
+    const code = String(a?.id || a?.argomento || '').trim(), topicId = s.map[code] || null;
+    return {code, topicId, title: S.topics.get(topicId)?.title || code, asked: asked.has(topicId), score: clamp(Math.round(Number(a?.punteggio) || 0), 0, 100), comment: String(a?.commento || '').trim(), gaps: arr(a?.lacune).slice(0, 10)};
+  }).filter(a => a.topicId);
+  return {voto, lode: voto === 30 && (r.lode === true || r.lode === 'true'), giudizio: String(r.giudizio || '').trim(), args,
+    forza: arr(r.punti_forza).slice(0, 8), ripasso: arr(r.da_ripassare).slice(0, 10), espo: arr(r.esposizione).slice(0, 6), domande: arr(r.domande_ripasso).slice(0, 6)};
+}
+const gradeTxt = r => !r ? '—' : r.voto >= 18 ? (r.lode ? '30 e lode' : r.voto + '/30') : 'Non superato';
+
+/* ================================================================ interrogazione */
+function fitTurns(turns) {
+  const t = turns.slice(); let size = t.reduce((a, x) => a + x.content.length, 0);
+  while (size > 180000 && t.length > 3) { size -= t[1].content.length + t[2].content.length; t.splice(1, 2); }
+  return t;
+}
+function startSession(cfg) {
+  if (!aiReady()) { note("Collega prima un'AI: Claude Code o Gemini.", true); modalSettings(); return; }
+  const subj = S.subjects.get(cfg.subjectId); if (!subj) return;
+  const tl = (cfg.topicIds || []).map(id => S.topics.get(id)).filter(Boolean);
+  if (!tl.length) { note('Scegli almeno un argomento.', true); return; }
+  const m = MODES[cfg.mode] || MODES.esame;
+  const map = {}, figs = {}; let g = 0;
+  const figsByTopic = tl.map((t, i) => { map['A' + (i + 1)] = t.id; return topicFigs(t).slice(0, 4).map(f => { const c = 'G' + (++g); figs[c] = f.id; return [c, f]; }); });
+  const others = topicsOf(subj.id).filter(t => !tl.includes(t)).map(t => t.title);
+  const c = {subjectId: subj.id, mode: cfg.mode, n: cfg.n || m.n, follow: m.follow, style: cfg.style || subj.style || 'equilibrato', tier: cfg.tier || S.settings.tier, topicIds: tl.map(t => t.id)};
+  stopVoice();
+  S.sess = {id: rid('s'), cfg: c, subjectId: subj.id, subjectName: subj.name, map, figs, system: promptExam(subj, c, tl, others, figsByTopic),
+    turns: [{role: 'user', content: START}], items: [], evals: [], principale: 1, startedAt: Date.now(), status: 'thinking', qAt: 0, line: '', fig: null, err: ''};
+  $('#ans').value = ''; updWords();
+  go('session'); renderLog(); showFig(null);
+  profTurn();
+}
+function addEval(s, v) {
+  const code = String(v.argomento || '').trim();
+  const e = {arg: code, topicId: s.map[code] || null, score: clamp(Math.round(Number(v.punteggio) || 0), 0, 10), ok: arr(v.corretto), miss: arr(v.mancante), wrong: arr(v.errori),
+    model: String(v.risposta_modello || '').trim(), fig: s.figs[String(v.figura_spiegazione || '').trim().toUpperCase()] || null};
+  s.evals.push(e);
+  if (s.cfg.mode !== 'esame') s.items.push({who: 'fb', ...e});
+}
+function tooLong(s) {
+  const answers = s.items.filter(i => i.who === 'stu' && i.kind !== 'rephrase').length;
+  return answers >= (s.cfg.mode === 'flash' ? s.cfg.n + 4 : s.cfg.n * (s.cfg.follow + 3) + 2) || s.principale > s.cfg.n + 1;
+}
+async function profTurn() {
+  const s = S.sess; if (!s) return;
+  s.status = 'thinking'; s.err = ''; s.streaming = false; updSession(); setLine('', true);
+  const ctl = new AbortController(); s.ctl = ctl;
+  try {
+    const text = await ai({system: s.system, messages: fitTurns(s.turns), tier: s.cfg.tier === 'default' ? 'default' : 'quick', signal: ctl.signal,
+      onText: t => { if (S.sess !== s) return; if (!s.streaming) { s.streaming = true; updSession(); } setLine(sayOf(t), true); }});
+    if (S.sess !== s) return;
+    const {say, data} = parseTurn(text);
+    s.turns.push({role: 'assistant', content: text});
+    if (data?.valuta && typeof data.valuta === 'object') addEval(s, data.valuta);
+    const pr = parseInt(data?.principale, 10); if (pr > 0) s.principale = pr;
+    const fcode = String(data?.figura || '').trim().toUpperCase();
+    if (s.figs[fcode]) s.fig = s.figs[fcode];
+    else if (['apertura', 'nuova_domanda', 'chiusura'].includes(String(data?.azione || ''))) s.fig = null;
+    s.items.push({who: 'prof', text: say || '…', az: String(data?.azione || ''), arg: String(data?.argomento || '').trim(), pr: s.principale, fig: s.fig});
+    s.line = say; s.status = 'answer'; s.qAt = Date.now();
+    setLine(say, false); showFig(s.fig); renderLog(); updSession(); saveCurrent();
+    speak(say);
+    if (data?.fine === true || tooLong(s)) { finish(); return; }
+    if (SR) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
+  } catch (e) {
+    if (S.sess !== s || e?.code === 'cancelled') return;
+    s.status = 'error'; s.err = aiFail(e); updSession();
+  }
+}
+async function sendAnswer(kind) {
+  const s = S.sess; if (!s || s.status !== 'answer') return;
+  if (listening) await stopAndWait();
+  if (s.status !== 'answer') return;
+  const ta = $('#ans'), txt = ta.value.trim();
+  const secs = Math.max(1, Math.round((Date.now() - s.qAt) / 1000));
+  let content, shown;
+  if (kind === 'idk') { content = `[Lo studente dice: «Non lo so.», dopo ${secs} s]`; shown = 'Non lo so.'; }
+  else if (kind === 'rephrase') { content = '[Lo studente chiede di ripetere o riformulare la domanda.]'; shown = 'Può riformulare la domanda?'; }
+  else { if (!txt) { note('Detta o scrivi una risposta, oppure premi «Non lo so».'); return; } content = `[Risposta dello studente: ${secs} s, ${nwords(txt)} parole]\n${txt}`; shown = txt; }
+  stopVoice();
+  s.items.push({who: 'stu', text: shown, secs, words: kind ? 0 : nwords(txt), kind: kind || ''});
+  s.turns.push({role: 'user', content});
+  ta.value = ''; $('#partial').textContent = ''; updWords();
+  renderLog();
+  profTurn();
+}
+async function finish() {
+  const s = S.sess; if (!s || s.status === 'report') return;
+  try { s.ctl?.abort(); } catch {}
+  if (listening) await stopAndWait();
+  const answered = s.items.some(i => i.who === 'stu' && i.kind !== 'rephrase');
+  if (!answered) { S.sess = null; clearCurrent(); stopVoice(); go('home'); note('Interrogazione chiusa senza risposte: niente da valutare.'); return; }
+  s.status = 'report'; s.err = ''; updSession();
+  setLine('Il docente sta scrivendo il verbale: di solito ci vuole meno di un minuto.', false);
+  const subj = S.subjects.get(s.subjectId) || {name: s.subjectName, notes: ''};
+  const ctl = new AbortController(); s.rctl = ctl;
+  try {
+    const r = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia che ha appena concluso un esame orale. Rispondi solo con JSON valido.',
+      messages: [{role: 'user', content: promptReport(subj, s)}], tier: 'default', json: true, signal: ctl.signal});
+    if (S.sess !== s) return;
+    const rep = normReport(r, s);
+    const doc = {id: s.id, at: s.startedAt, end: Date.now(), subjectId: s.subjectId, subjectName: s.subjectName, mode: s.cfg.mode, cfg: s.cfg, map: s.map, figs: s.figs, items: s.items, evals: s.evals, report: rep};
+    await applyMastery(rep);
+    put('sessions', doc);
+    clearCurrent();
+    S.sess = null; S.rep = doc; go('report');
+  } catch (e) {
+    if (S.sess !== s || e?.code === 'cancelled') return;
+    s.status = 'repfail'; s.err = aiFail(e); updSession();
+  }
+}
+function quitSession() { const s = S.sess; if (!s) return; try { s.ctl?.abort(); s.rctl?.abort(); } catch {} stopVoice(); S.sess = null; clearCurrent(); go('home'); }
+function resume(evaluate) {
+  const c = S.current; if (!c) return;
+  S.sess = {...clone(c), status: 'answer', qAt: Date.now(), err: '', line: [...c.items].reverse().find(i => i.who === 'prof')?.text || ''};
+  if (!S.sess.system) { note('Questa interrogazione è stata salvata da una versione precedente: ricominciala.', true); S.sess = null; return; }
+  go('session'); renderLog(); setLine(S.sess.line, false); showFig(S.sess.fig);
+  if (evaluate) { finish(); return; }
+  if (S.sess.turns[S.sess.turns.length - 1]?.role === 'user') profTurn(); else updSession();
+}
+
+/* ================================================================ materiali e analisi */
+const IMG_RE = /\.(png|jpe?g|gif|bmp|tiff?|webp)$/i;
+const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
+async function uploadFiles(subj, files, msg) {
+  const made = [], warns = [], fails = [];
+  const imgs = files.filter(f => IMG_RE.test(f.name));
+  files = files.filter(f => !IMG_RE.test(f.name));
+  if (imgs.length) {
+    msg(`Preparo ${plural(imgs.length, 'immagine', 'immagini')}…`);
+    try {
+      const stem = n => n.replace(/\.[^.]+$/, '');
+      const name = imgs.length === 1 ? stem(imgs[0].name) : `${imgs.length} immagini: ${imgs.map(f => stem(f.name)).join(', ')}`.slice(0, 110);
+      const payload = {subject: subj.id, name, files: []};
+      for (const f of imgs.slice(0, 80)) payload.files.push({name: f.name, data: await b64(f)});
+      const res = await api('POST', '/api/upload-images', payload);
+      S.materials.set(res.material.id, res.material);
+      for (const fg of res.figures || []) S.figures.set(fg.id, fg);
+      made.push(res.material); warns.push(...(res.warnings || []));
+      if (imgs.length > 80) warns.push('Caricate le prime 80 immagini: aggiungi le altre in un secondo momento.');
+    } catch (e) { fails.push(e.message); }
+  }
+  for (const f of files) {
+    msg(`Leggo ${f.name}: estraggo testo e grafici…`);
+    try {
+      const res = await api('POST', `/api/upload?subject=${encodeURIComponent(subj.id)}&name=${encodeURIComponent(f.name)}`, f, true);
+      S.materials.set(res.material.id, res.material);
+      for (const fg of res.figures || []) S.figures.set(fg.id, fg);
+      made.push(res.material); warns.push(...(res.warnings || []));
+    } catch (e) { fails.push(e.message); }
+  }
+  return {made, warns, fails};
+}
+async function analyze(mid) {
+  if (!aiReady()) { note("Per ricavare gli argomenti serve un'AI collegata.", true); modalSettings(); return false; }
+  if (S.job) { note("Aspetta che finisca l'analisi in corso."); return false; }
+  let j;
+  try { j = await api('POST', `/api/materials/${encodeURIComponent(mid)}/analyze`); } catch (e) { note(e.message, true); return false; }
+  S.job = {id: j.job, materialId: mid, status: 'running', message: 'Preparo il materiale…', i: 0, n: 0}; schedule();
+  let st = S.job;
+  for (;;) {
+    await sleep(1500);
+    try { st = await api('GET', `/api/jobs/${j.job}`); } catch { continue; }
+    S.job = {...S.job, ...st}; schedule();
+    if (st.status !== 'running') break;
+  }
+  S.job = null;
+  try { await loadState(); } catch {}
+  schedule();
+  if (st.status === 'done') {
+    const r = st.result || {};
+    note(`Analisi completata: ${plural(r.topics || 0, 'argomento nuovo', 'argomenti nuovi')}` + (r.updated ? `, ${plural(r.updated, 'argomento arricchito', 'argomenti arricchiti')}` : '') + (r.figures ? `, ${plural(r.figures, 'grafico collegato', 'grafici collegati')}` : '') + '.');
+    return true;
+  }
+  if (st.status === 'cancelled') { note('Analisi annullata.'); return false; }
+  note(st.error || 'Analisi non riuscita.', true);
+  if (NEEDS_SETUP.includes(st.code)) { refreshProviders(true); }
+  return false;
+}
+async function genTopics(subj, lines, prog) {
+  let n = 0;
+  for (let b = 0; b * 8 < lines.length; b++) {
+    prog?.(b + 1, Math.ceil(lines.length / 8));
+    const r = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia. Rispondi solo con JSON valido.',
+      messages: [{role: 'user', content: promptList(subj, lines.slice(b * 8, b * 8 + 8).join('\n'))}], tier: 'default', json: true});
+    const list = Array.isArray(r?.argomenti) ? r.argomenti : [];
+    for (const [k, a] of list.entries()) await put('topics', normTopic(a, subj.id, n + k));
+    n += list.length;
+  }
+  return n;
+}
+
+/* ================================================================ finestre */
+let lastFocus = null;
+function openModal(html) {
+  lastFocus = document.activeElement;
+  $('#m-body').innerHTML = html; $('#modal').hidden = false;
+  $('#m-body').querySelector('input:not([type=file]):not([type=checkbox]),textarea,select,button:not([data-act=close])')?.focus();
+}
+function closeModal() { $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
+const msg = t => { const p = $('#f-msg'); if (p) p.textContent = t; };
+function ask(text, ok) {
+  return new Promise(res => {
+    openModal(`<h2 id="m-title">Confermi?</h2><p>${esc(text)}</p><div class="row end"><button class="btn" type="button" id="a-no">Annulla</button><button class="btn pri" type="button" id="a-yes">${esc(ok || 'Conferma')}</button></div>`);
+    $('#a-no').onclick = () => { closeModal(); res(false); };
+    $('#a-yes').onclick = () => { closeModal(); res(true); };
+  });
+}
+function lightbox(f) {
+  if (!f) return;
+  $('#lb-img').src = figUrl(f); $('#lb-img').alt = f.title || 'Figura';
+  $('#lb-cap').textContent = (f.title || f.caption || `Figura a pagina ${f.page}`) + (S.materials.get(f.materialId) ? ` · ${S.materials.get(f.materialId).name}, pagina ${f.page}` : '');
+  $('#lightbox').hidden = false; $('#lb-close').focus();
+}
+function modalSubject(preset, existing) {
+  const o = existing || preset || {}, st = existing?.style || 'equilibrato';
+  openModal(`<h2 id="m-title">${existing ? 'Modifica materia' : 'Nuova materia'}</h2>
+  ${existing ? '' : `<div class="presets">${PRESETS.map((p, i) => `<button class="btn sm" type="button" data-act="presetFill" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>`}
+  <label>Nome<input type="text" id="f-name" maxlength="80" value="${esc(o.name || '')}" placeholder="Per esempio: Fisiologia cardiovascolare"></label>
+  <label>Come interroga il docente <span class="small mute">(facoltativo, ma rende le domande più fedeli)</span><textarea id="f-notes" rows="4" maxlength="1500" placeholder="Per esempio: parte sempre da un grafico; vuole meccanismo, regolazione e correlazioni cliniche.">${esc(o.notes || '')}</textarea></label>
+  <label>Stile del docente<select id="f-style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}"${k === st ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>
+  <p class="fmsg" id="f-msg"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-save">${existing ? 'Salva' : 'Crea materia'}</button></div>`);
+  $('#f-save').onclick = async () => {
+    const name = $('#f-name').value.trim(); if (!name) { msg('Dai un nome alla materia.'); return; }
+    const data = {name: name.slice(0, 80), notes: $('#f-notes').value.trim().slice(0, 1500), style: $('#f-style').value};
+    const s = existing ? {...existing, ...data} : {id: rid('subj'), ...data, at: Date.now()};
+    closeModal(); await put('subjects', s);
+    if (!existing) { go('subject', s.id); modalMaterial(s.id); }
+  };
+}
+function modalMaterial(sid) {
+  const subj = S.subjects.get(sid); if (!subj) return;
+  openModal(`<h2 id="m-title">Aggiungi materiale a «${esc(subj.name)}»</h2>
+  <label class="drop" id="drop"><input type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.txt,.md,.html,.htm,.srt,.vtt"><b>Scegli o trascina i file</b><br><span>PDF di slide e sbobine (i grafici vengono estratti da soli), immagini di grafici (PNG, JPG: scelte insieme diventano un solo materiale), Word (.docx), testo.</span></label>
+  <ul class="flist" id="f-list"></ul>
+  <p class="small mute">Oppure incolla un testo:</p>
+  <label>Titolo<input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>
+  <label class="sr" for="f-mtext">Testo</label><textarea id="f-mtext" rows="5" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea>
+  <label class="check"><input type="checkbox" id="f-auto" checked> Ricava subito argomenti e grafici (con ${esc(aiName() || "l'AI collegata")}, circa un minuto per parte)</label>
+  <p class="fmsg" id="f-msg"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-add">Aggiungi</button></div>`);
+  let picked = [];
+  const show = () => { $('#f-list').innerHTML = picked.map(f => `<li>${esc(f.name)} <span class="mute">· ${Math.max(1, Math.round(f.size / 1024))} KB</span></li>`).join(''); };
+  const drop = $('#drop');
+  $('#f-files').onchange = e => { picked = [...e.target.files]; show(); };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); picked = [...(e.dataTransfer?.files || [])]; show(); };
+  $('#f-add').onclick = async () => {
+    const pasted = $('#f-mtext').value.trim(), title = $('#f-mtitle').value.trim();
+    if (!picked.length && !pasted) { msg('Scegli un file o incolla un testo.'); return; }
+    const btn = $('#f-add'); btn.disabled = true;
+    const {made, warns, fails} = await uploadFiles(subj, picked, msg);
+    if (pasted) {
+      try { const res = await api('POST', '/api/paste', {subject: subj.id, name: title || 'Testo incollato del ' + fdate(Date.now()), text: pasted}); S.materials.set(res.material.id, res.material); made.push(res.material); }
+      catch (e) { fails.push(e.message); }
+    }
+    if (!made.length) { msg(fails.join(' ') || 'Nessun materiale aggiunto.'); btn.disabled = false; return; }
+    const auto = $('#f-auto').checked;
+    closeModal(); schedule();
+    const figs = made.reduce((a, m) => a + (m.figures || 0), 0);
+    note([`${plural(made.length, 'materiale aggiunto', 'materiali aggiunti')}${figs ? `, ${plural(figs, 'grafico trovato', 'grafici trovati')}` : ''}.`, ...fails, ...warns].join(' '), !!fails.length);
+    if (auto) for (const m of made) { if (!await analyze(m.id)) break; }
+  };
+}
+function modalTopics(sid) {
+  const subj = S.subjects.get(sid); if (!subj) return;
+  openModal(`<h2 id="m-title">Argomenti dal programma</h2>
+  <p class="small mute">Uno per riga. Le schede vengono costruite dai manuali universitari: per domande fedeli alle lezioni del tuo docente carica le sbobine e le slide.</p>
+  <label class="sr" for="f-list2">Argomenti</label><textarea id="f-list2" rows="10" placeholder="Ciclo cardiaco e diagramma di Wiggers&#10;Legge di Frank-Starling&#10;Regolazione della pressione arteriosa"></textarea>
+  <p class="fmsg" id="f-msg"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Crea le schede</button></div>`);
+  $('#f-gen').onclick = async () => {
+    const lines = $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
+    if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
+    if (!aiReady()) { msg("Serve un'AI collegata: apri Impostazioni."); return; }
+    $('#f-gen').disabled = true;
+    try { const n = await genTopics(subj, lines, (b, t) => msg(`Preparo le schede (${b} di ${t})… può volerci circa un minuto.`)); closeModal(); note(`${plural(n, 'argomento aggiunto', 'argomenti aggiunti')} a «${subj.name}».`); }
+    catch (e) { msg(aiFail(e)); $('#f-gen').disabled = false; }
+  };
+}
+function modalFigures(mid) {
+  const m = S.materials.get(mid); if (!m) return;
+  const figs = [...S.figures.values()].filter(f => f.materialId === mid).sort((a, b) => a.page - b.page || a.at - b.at);
+  openModal(`<h2 id="m-title">Grafici di «${esc(m.name)}»</h2>
+  <p class="small mute">${figs.length ? 'Tocca un grafico per ingrandirlo. Quelli segnati come non usati non compaiono nelle domande.' : 'In questo materiale non ho trovato grafici.'}</p>
+  <div class="figs">${figs.map(f => `<figure class="fig${f.useful === false ? ' off' : ''}"><button type="button" data-act="zoom" data-id="${esc(f.id)}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}<br><span class="mute">pagina ${f.page}${f.desc ? '' : ' · non ancora descritto'}</span><br><button class="btn sm" type="button" data-act="figToggle" data-id="${esc(f.id)}" style="margin-top:6px">${f.useful === false ? 'Usalo' : 'Non usarlo'}</button></figcaption></figure>`).join('')}</div>
+  <div class="row end"><button class="btn pri" type="button" data-act="close">Chiudi</button></div>`);
+}
+function fillVoices() {
+  const sel = $('#st-voice'); if (!sel) return;
+  loadVoices();
+  sel.innerHTML = `<option value="">Automatica${pickVoice() ? ' (' + esc(pickVoice().name) + ')' : ''}</option>` + voices.map(v => `<option value="${esc(v.name)}"${v.name === S.settings.voice ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
+}
+function provCard(p, active) {
+  const st = p || {};
+  if (st.name === 'claude') {
+    const win = /Win/.test(navigator.platform || navigator.userAgent), job = S.claudeJob;
+    const manual = `<details class="small"><summary>Preferisci farlo a mano?</summary><p>Copia questo comando in ${win ? 'PowerShell' : 'Terminale'}, poi scrivi <code>claude</code> e accedi:</p>
+      <code class="code" id="cc-cmd">${win ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'}</code>
+      <div class="row"><button class="btn sm" type="button" data-act="copy" data-src="cc-cmd">Copia il comando</button></div></details>`;
+    const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
+    const action = !st.installed
+      ? (job?.status === 'running'
+        ? `<p class="small"><b>${esc(job.message || 'Installo Claude Code…')}</b> Di solito bastano un paio di minuti.</p>${busy}`
+        : `<p class="small">Serve un piano Claude Pro o superiore. Viva voce scarica il programma ufficiale di Anthropic, lo installa e ti fa accedere con il tuo account.</p>
+          ${job?.status === 'error' ? `<p class="small err-t">${esc(job.error || '')}</p>` : ''}
+          <div class="row"><button class="btn sm pri" type="button" data-act="ccInstall">Installa Claude Code</button></div>${manual}`)
+      : !st.ready
+        ? (S.loginWait
+          ? `<p class="small"><b>Accedi nella pagina che si è aperta nel browser.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}
+            <div class="row"><button class="btn sm" type="button" data-act="ccLogin">Riapri l'accesso</button></div>`
+          : `<div class="row"><button class="btn sm pri" type="button" data-act="ccLogin">Accedi al tuo account Claude</button></div>
+            ${S.loginErr ? `<p class="small err-t">${esc(S.loginErr)}</p>` : ''}`)
+        : '';
+    return `<div class="prov${active === 'claude' ? ' on' : ''}"><b><span class="dot${st.ready ? ' ok' : ''}"></span>Claude Code ${active === 'claude' ? '· in uso' : ''}</b>
+      <p class="small">${esc(st.detail || '')}${st.version ? ' <span class="mute">(' + esc(st.version) + ')</span>' : ''}</p>
+      ${action}
+      ${!st.ready ? '' : `<div class="row"><label style="flex:1 1 220px">Modello per le domande<select id="st-cq">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeQuickModel || 'haiku') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label style="flex:1 1 220px">Modello per analisi e voto<select id="st-cm">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeModel || 'sonnet') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`}
+    </div>`;
+  }
+  const models = st.models || [];
+  return `<div class="prov${active === 'gemini' ? ' on' : ''}"><b><span class="dot${st.ready ? ' ok' : ''}"></span>Gemini, gratuito ${active === 'gemini' ? '· in uso' : ''}</b>
+    <p class="small">${esc(st.detail || '')}</p>
+    <p class="small">Crea una chiave gratuita su <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (account Google, due minuti) e incollala qui. Nella versione gratuita i limiti al minuto e al giorno sono bassi e Google può usare i testi per migliorare i suoi servizi.</p>
+    <div class="row"><input type="password" id="st-gkey" autocomplete="off" placeholder="${S.settings.geminiKeySet ? 'Chiave salvata ' + esc(S.settings.geminiKeyHint || '') : 'Incolla la chiave'}" style="flex:1 1 240px"><button class="btn sm" type="button" id="st-gsave">Salva chiave</button>${S.settings.geminiKeySet ? '<button class="btn sm" type="button" id="st-gdel">Rimuovi</button>' : ''}</div>
+    ${models.length ? `<div class="row"><label style="flex:1 1 220px">Modello per le domande<select id="st-gq"><option value="">Automatico</option>${models.map(n => `<option${S.settings.geminiQuickModel === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <label style="flex:1 1 220px">Modello per analisi e voto<select id="st-gm"><option value="">Automatico</option>${models.map(n => `<option${S.settings.geminiModel === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>` : ''}
+  </div>`;
+}
+async function modalSettings(refresh) {
+  const st = S.settings;
+  const body = () => `<h2 id="m-title">Impostazioni</h2>
+  <h3>Intelligenza artificiale</h3>
+  <div class="seg2" role="group" aria-label="AI da usare">${[['auto', 'Automatica'], ['claude', 'Claude Code'], ['gemini', 'Gemini']].map(([k, v]) => `<button type="button" data-act="prov" data-k="${k}" aria-pressed="${(st.provider || 'auto') === k}">${v}</button>`).join('')}</div>
+  <p class="small mute">Automatica: usa Claude Code se è installato e collegato, altrimenti Gemini.</p>
+  ${S.prov ? S.prov.providers.map(p => provCard(p, S.prov.active)).join('') : '<p class="mute small">Controllo le AI disponibili…</p>'}
+  <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
+  <h3>Voce del docente</h3>
+  ${synth ? `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
+  <label>Voce italiana<select id="st-voice"></select></label>
+  <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
+  <div class="row"><button class="btn sm" type="button" id="st-try">Prova la voce</button></div>
+  <p class="small mute">Su Windows le voci più naturali sono quelle «Online (Natural)» di Microsoft Edge.</p>` : '<p class="small mute">Questo browser non ha la sintesi vocale: usa Chrome o Edge.</p>'}
+  <h3>Microfono</h3>
+  <p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : 'Questo browser non ha la dettatura: apri Viva voce con Chrome o Edge.'}</p>
+  <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>
+  <h3>Ritmo predefinito del docente</h3>
+  <label class="sr" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
+  <h3>Dati</h3>
+  <p class="small">Tutto resta su questo computer, nella cartella <code>${esc(S.home)}</code>. Per spostarti su un altro PC copia quella cartella.</p>
+  <h3>Programma</h3>
+  <p class="small mute">Viva voce si chiude da solo poco dopo che chiudi questa finestra.</p>
+  <div class="row end"><button class="btn" type="button" data-act="quitApp">Chiudi Viva voce</button><button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
+  const wire = () => {
+    fillVoices();
+    $('#st-tts') && ($('#st-tts').onchange = e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
+    $('#st-voice') && ($('#st-voice').onchange = e => saveSettings({voice: e.target.value}));
+    $('#st-rate') && ($('#st-rate').oninput = e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
+    $('#st-try') && ($('#st-try').onclick = () => speak('Buongiorno. Guardi questo grafico e mi descriva le fasi del ciclo cardiaco.', true));
+    $('#st-auto').onchange = e => saveSettings({autoSend: e.target.checked});
+    $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
+    $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
+    $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
+    $('#st-gq') && ($('#st-gq').onchange = e => saveSettings({geminiQuickModel: e.target.value || null}, true));
+    $('#st-gm') && ($('#st-gm').onchange = e => saveSettings({geminiModel: e.target.value || null}, true));
+    $('#st-gsave') && ($('#st-gsave').onclick = async () => {
+      const k = $('#st-gkey').value.trim(); if (!k) return;
+      try { await api('PUT', '/api/settings', {geminiKey: k}); S.settings.geminiKeySet = true; S.settings.geminiKeyHint = '…' + k.slice(-4); } catch (e) { note(e.message, true); }
+      await refreshProviders(true); rerender();
+    });
+    $('#st-gdel') && ($('#st-gdel').onclick = async () => { await api('PUT', '/api/settings', {geminiKey: null}); S.settings.geminiKeySet = false; await refreshProviders(true); rerender(); });
+  };
+  const rerender = () => { if ($('#modal').hidden || $('#m-title')?.textContent !== 'Impostazioni') return; const y = $('#m-body').scrollTop; $('#m-body').innerHTML = body(); wire(); $('#m-body').scrollTop = y; };
+  openModal(body()); wire();
+  S.rerenderSettings = rerender;
+  await refreshProviders(!!refresh); rerender();
+}
+
+/* ================================================================ viste */
+let raf = 0;
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderAll(); }); }
+const NAV = {home: 'home', subject: 'home', explain: 'home', setup: 'setup', session: 'setup', history: 'history', report: 'history'};
+const updNav = () => $$('.top nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === NAV[S.view] ? 'page' : 'false'));
+function busyField(v) { const a = document.activeElement; return !!(a && $('#v-' + v)?.contains(a) && a.matches('select,input,textarea')); }
+function renderAll() {
+  updNav();
+  if (S.view === 'home') renderHome();
+  else if (S.view === 'subject') renderSubject();
+  else if (S.view === 'setup') renderSetup(false);
+  else if (S.view === 'history') renderHistory();
+  else if (S.view === 'report') renderReport();
+  else if (S.view === 'session') updSession();
+}
+function go(v, arg) {
+  if (v === 'setup' && S.sess) v = 'session';
+  if (v === 'subject' && arg) S.subj = arg;
+  if (v === 'report' && arg) S.rep = arg;
+  S.view = v;
+  $$('.view').forEach(x => { x.hidden = x.id !== 'v-' + v; });
+  if (v === 'setup') { updNav(); renderSetup(true); } else if (v !== 'explain') renderAll(); else updNav();
+  window.scrollTo(0, 0);
+}
+function ring(p, size) {
+  const r = 26, c = 2 * Math.PI * r, v = clamp(Math.round(p || 0), 0, 100);
+  return `<svg class="ring" viewBox="0 0 64 64" width="${size || 64}" height="${size || 64}" aria-label="Padronanza ${v}%"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--line)" stroke-width="7"/>${v ? `<circle cx="32" cy="32" r="${r}" fill="none" stroke="${colorFor(v)}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c * v / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}<text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor">${v}%</text></svg>`;
+}
+const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}%;background:${colorFor(v || 0)}"></i></span>`;
+function setupAIBand() {
+  if (!S.prov || aiReady()) return '';
+  return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
+    <div class="card"><h3>Hai Claude Pro o superiore?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano, senza costi in più.</p><button class="btn pri" type="button" data-act="connectClaude">Collega Claude Code</button></div>
+    <div class="card"><h3>Gratis con Gemini</h3><ol><li>Apri aistudio.google.com/apikey con il tuo account Google.</li><li>Crea una chiave e copiala.</li><li>Incollala nelle Impostazioni.</li></ol><p class="small mute">Gratuito, con limiti giornalieri.</p><button class="btn" type="button" data-act="settings">Collega Gemini</button></div>
+  </div></div></section>`;
+}
+function renderHome() {
+  const el = $('#v-home');
+  if (busyField('home')) return;
+  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico le tue materie…</p></div></div>'; return; }
+  const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+  const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
+    : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(S.current.items.filter(i => i.who === 'stu').length, 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
+  if (!subs.length) {
+    el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
+      <h1>Crea la prima materia</h1>
+      <p class="lead">Carichi sbobine e slide in PDF: Viva voce ricava gli argomenti d'esame e i grafici, e un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi con il verbale di cosa ripassare.</p>
+      <div class="quick">${PRESETS.map((p, i) => `<button class="btn light" type="button" data-act="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}<button class="btn line" type="button" data-act="newSubject">Altra materia</button></div>
+    </div><div class="art">${ART}</div></div></section>
+    ${setupAIBand()}
+    <section class="band"><div class="wrap steps">
+      <div><b>1</b><h3>Carica il materiale</h3><p>PDF di slide e sbobine, file Word o testo. I grafici dei PDF vengono ritagliati da soli; in alternativa incolli il programma d'esame.</p></div>
+      <div><b>2</b><h3>Argomenti, punti e grafici</h3><p>L'AI divide il materiale in argomenti da una domanda, con i punti attesi, e descrive ogni grafico: assi, fasi, valori.</p></div>
+      <div><b>3</b><h3>Rispondi a voce</h3><p>Il docente legge le domande, ti mostra i grafici e tu rispondi col microfono. Esame, allenamento, ripasso lacune o domande flash.</p></div>
+    </div></section>`;
+    return;
+  }
+  const t0 = today(), allT = subs.flatMap(s => topicsOf(s.id));
+  const dueT = allT.filter(t => t.attempts && t.due && t.due <= t0).sort((a, b) => (a.mastery || 0) - (b.mastery || 0));
+  const fresh = allT.filter(t => !t.attempts).length;
+  const avg = allT.length ? Math.round(allT.reduce((a, t) => a + (t.attempts ? t.mastery || 0 : 0), 0) / allT.length) : 0;
+  const sid = S.homeQ.sid && S.subjects.has(S.homeQ.sid) ? S.homeQ.sid : subs[0].id;
+  const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5);
+  const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
+  const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
+  el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
+    <h1>${esc(title)}</h1>
+    <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
+    <div class="quick">
+      <label class="sr" for="h-subj">Materia</label>
+      <select id="h-subj">${subs.map(s => `<option value="${esc(s.id)}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <div class="seg" role="group" aria-label="Modalità">${Object.entries(MODES).map(([k, m]) => `<button type="button" data-act="hmode" data-k="${k}" aria-pressed="${S.homeQ.mode === k}">${esc(m.name)}</button>`).join('')}</div>
+    </div>
+    <div class="quick"><button class="btn light" type="button" data-act="hstart"${aiReady() ? '' : ' disabled'}>Inizia l'interrogazione</button><button class="btn line" type="button" data-act="hcustom">Personalizza</button></div>
+    <div class="stats"><div><b>${avg}%</b><span>padronanza media</span></div><div><b>${allT.length}</b><span>argomenti</span></div><div><b>${dueT.length + fresh}</b><span>da fare</span></div><div><b>${recent[0] ? esc(gradeTxt(recent[0].report)) : '—'}</b><span>ultimo voto</span></div></div>
+  </div><div class="art">${ART}</div></div></section>
+  ${setupAIBand()}
+  <section class="band"><div class="wrap">
+    <div class="head"><h2>Materie</h2><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div>
+    <div class="grid">${subs.map(s => { const st = subjStats(s.id); return `<article class="card">
+      <div class="card-top">${ring(st.mastery)}<div><h3>${esc(s.name)}</h3><p class="small mute">${plural(st.n, 'argomento', 'argomenti')} · ${st.due + st.fresh} da fare${st.figs ? ` · ${plural(st.figs, 'grafico', 'grafici')}` : ''}${st.gaps ? ` · ${st.gaps} con lacune` : ''}${st.last ? ` · ultimo voto ${esc(gradeTxt(st.last.report))}` : ''}</p></div></div>
+      ${st.n ? '' : '<p class="small mute">Aggiungi materiale o argomenti per iniziare.</p>'}
+      <div class="row"><button class="btn pri" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn" type="button" data-act="open" data-id="${esc(s.id)}">Apri</button></div>
+    </article>`; }).join('')}</div>
+  </div></section>
+  <section class="band" style="padding-top:0"><div class="wrap cols">
+    <div><h2>Da ripassare</h2>${worst.length ? `<ul class="list">${worst.slice(0, 8).map(t => `<li class="li"><div><b>${esc(t.title)}</b><span class="small mute">${esc(S.subjects.get(t.subjectId)?.name || '')} · ${esc(status(t))}</span></div><button class="btn sm" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami</button>${t.attempts ? barHTML(t.mastery) : ''}</li>`).join('')}</ul>` : "<p class=\"mute\">Niente in scadenza: ottimo momento per una simulazione d'esame.</p>"}</div>
+    <div><h2>Ultime interrogazioni</h2>${recent.length ? `<ul class="list">${recent.map(s => `<li class="li"><div><b>${esc(s.subjectName)}</b><span class="small mute">${esc(MODES[s.mode]?.name || '')} · ${fdate(s.at)}</span></div><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}"><span class="${s.report?.voto >= 18 ? 'pass' : 'fail'}">${esc(gradeTxt(s.report))}</span></button></li>`).join('')}</ul>` : '<p class="mute">I verbali delle interrogazioni compariranno qui.</p>'}</div>
+  </div></section>`;
+}
+function figGrid(figs) {
+  return `<div class="figs">${figs.map(f => `<figure class="fig"><button type="button" data-act="zoom" data-id="${esc(f.id)}" aria-label="Ingrandisci ${esc(f.title || 'figura')}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}</figcaption></figure>`).join('')}</div>`;
+}
+function renderSubject() {
+  const el = $('#v-subject'), s = S.subjects.get(S.subj);
+  if (!s) { el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
+  const st = subjStats(s.id), t0 = today();
+  const mats = [...S.materials.values()].filter(m => m.subjectId === s.id).sort((a, b) => a.at - b.at);
+  const all = topicsOf(s.id);
+  const F = {all: ['Tutti', () => true], due: ['Da ripassare', t => t.attempts && t.due && t.due <= t0], fresh: ['Mai interrogati', t => !t.attempts], gaps: ['Con lacune', t => t.gaps?.length], figs: ['Con grafici', t => topicFigs(t).length]};
+  const tops = all.filter((F[S.tf] || F.all)[1]);
+  const matName = id => S.materials.get(id)?.name;
+  el.innerHTML = `<section class="band wine"><div class="wrap sh"><div>
+    <button class="back" type="button" data-go="home">← Materie</button>
+    <h1>${esc(s.name)}</h1>
+    ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
+    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="custom">Personalizza</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button><button class="btn line" type="button" data-act="addTop">Argomenti dal programma</button><button class="btn line" type="button" data-act="editSubj">Modifica</button></div>
+  </div><div class="kpi">${ring(st.mastery, 112)}<p><b>${st.n}</b> argomenti<br><b>${st.figs}</b> grafici descritti<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai interrogati<br><b>${st.gaps}</b> con lacune</p></div></div></section>
+  <section class="band"><div class="wrap">
+    <div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>
+    ${mats.length ? `<ul class="mats">${mats.map(m => { const job = S.job?.materialId === m.id; const nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length; return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + Math.max(1, Math.round(m.chars / 1800)) + ' pagine'}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${job ? esc(S.job.message || 'Analisi in corso…') : m.analyzedAt ? `${plural(m.topicCount || 0, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati'}</span></div>
+      <div class="row">${job ? '<button class="btn sm" type="button" data-act="cancelJob">Annulla</button>' : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button><button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
+      ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`; }).join('')}</ul>` : `<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>`}
+  </div></section>
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <div class="head"><h2>Argomenti</h2><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>
+    ${all.length ? `<div class="tf" role="group" aria-label="Filtro">${Object.entries(F).map(([k, v]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${v[0]} (${all.filter(v[1]).length})</button>`).join('')}</div>
+    <ul class="topics">${tops.map(t => { const open = S.open.has(t.id), figs = topicFigs(t); return `<li>
+      <button class="th" type="button" data-act="toggle" data-id="${esc(t.id)}" aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${esc(status(t))}${t.last != null ? ` · ultima volta ${t.last}/100` : ''}${figs.length ? ` · ${plural(figs.length, 'grafico', 'grafici')}` : ''}${t.gaps?.length ? ` · ${t.gaps.length} lacune` : ''}</small></span>${barHTML(t.attempts ? t.mastery : 0)}<span class="pc">${t.attempts ? (t.mastery || 0) + '%' : '—'}</span></button>
+      ${open ? `<div class="tb">
+        ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
+        ${figs.length ? `<div><h4>Grafici</h4>${figGrid(figs)}</div>` : ''}
+        ${t.gaps?.length ? `<div><h4>Lacune dall'ultima interrogazione</h4><ul class="gaps">${t.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
+        ${t.points?.length ? `<div><h4>Punti attesi</h4><ul>${t.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+        ${t.questions?.length ? `<div><h4>Domande tipo</h4><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+        <p class="small mute">${t.src === 'programma' ? 'Scheda costruita dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
+        <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button></div>
+      </div>` : ''}</li>`; }).join('')}</ul>
+    ${tops.length ? '' : '<p class="mute">Nessun argomento in questo filtro.</p>'}` : `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`}
+    <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p>
+  </div></section>`;
+}
+function setupCfg() {
+  const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+  const p = S.cfg || {};
+  const sid = p.subjectId && S.subjects.has(p.subjectId) ? p.subjectId : S.subj && S.subjects.has(S.subj) ? S.subj : subs[0]?.id;
+  const mode = MODES[p.mode] ? p.mode : 'esame';
+  return S.cfg = {subjectId: sid, mode, how: p.how || 'rec', n: p.n || MODES[mode].n, style: p.style || S.subjects.get(sid)?.style || 'equilibrato', tier: p.tierSet ? p.tier : S.settings.tier, tierSet: !!p.tierSet, picked: p.picked || [], preview: p.preview || [], key: p.key || ''};
+}
+function renderSetup(force) {
+  const el = $('#v-setup');
+  if (!force && busyField('setup')) return;
+  const fid = document.activeElement?.id;
+  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico…</p></div></div>'; return; }
+  const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+  if (!subs.length) { el.innerHTML = '<div class="band"><div class="wrap"><h1>Nuova interrogazione</h1><p style="margin:12px 0 18px">Prima crea una materia e aggiungi il materiale.</p><button class="btn pri" type="button" data-go="home">Vai alle materie</button></div></div>'; return; }
+  const c = setupCfg(), subj = S.subjects.get(c.subjectId), pool = topicsOf(c.subjectId);
+  const key = [c.subjectId, c.mode, c.how, c.n, pool.length].join('|');
+  if (c.how !== 'mine' && (c.key !== key || c.preview.some(id => !S.topics.has(id)))) { c.preview = pickTopics(c); c.key = key; }
+  const chosen = c.how === 'mine' ? c.picked.filter(id => S.topics.get(id)?.subjectId === c.subjectId) : c.preview;
+  const m = MODES[c.mode], nums = c.mode === 'flash' ? [8, 12, 16, 20] : [2, 3, 4, 5, 6, 8];
+  const noGaps = c.mode === 'lacune' && !pool.some(t => t.gaps?.length);
+  const nfig = chosen.reduce((a, id) => a + topicFigs(S.topics.get(id) || {}).length, 0);
+  el.innerHTML = `<section class="band"><div class="wrap setup"><div>
+    <h1>Nuova interrogazione</h1>
+    <label class="lbl" for="su-subj">Materia</label>
+    <select id="su-subj">${subs.map(s => `<option value="${esc(s.id)}"${s.id === c.subjectId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+    <p class="lbl">Modalità</p>
+    <div class="modes">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="mode" id="md-${k}" data-act="mode" data-k="${k}" aria-pressed="${c.mode === k}"><b>${esc(v.name)}</b><span>${esc(v.sub)}</span></button>`).join('')}</div>
+    ${noGaps ? "<p class=\"small mute\" style=\"margin-top:8px\">Nessuna lacuna registrata in questa materia: prima fai un'interrogazione. Intanto scelgo gli argomenti più deboli.</p>" : ''}
+    <p class="lbl">Argomenti</p>
+    <div class="seg2" role="group" aria-label="Scelta degli argomenti">${[['rec', 'Consigliati'], ['rand', 'Estratti a caso'], ['mine', 'Li scelgo io']].map(([k, v]) => `<button type="button" id="hw-${k}" data-act="how" data-k="${k}" aria-pressed="${c.how === k}">${v}</button>`).join('')}</div>
+    ${!pool.length ? '<p class="mute" style="margin-top:10px">Questa materia non ha ancora argomenti: aggiungi materiale o il programma.</p>' : c.how === 'mine'
+      ? `<div class="pick" role="group" aria-label="Argomenti">${pool.map(t => `<label class="pk"><input type="checkbox" id="pk-${esc(t.id)}" data-pick="${esc(t.id)}"${c.picked.includes(t.id) ? ' checked' : ''}><span>${esc(t.title)}</span><em>${topicFigs(t).length ? 'grafici · ' : ''}${t.attempts ? (t.mastery || 0) + '%' : 'nuovo'}</em></label>`).join('')}</div>`
+      : `<ul class="chips">${chosen.map(id => `<li>${esc(S.topics.get(id).title)}</li>`).join('')}</ul>${c.how === 'rand' ? '<p style="margin-top:10px"><button class="btn sm" type="button" id="rr" data-act="reroll">Estrai di nuovo</button></p>' : ''}`}
+    <p class="lbl">${c.mode === 'flash' ? 'Numero di domande' : 'Domande principali'}</p>
+    <div class="seg2" role="group">${nums.map(n => `<button type="button" id="nn-${n}" data-act="nq" data-k="${n}" aria-pressed="${c.n === n}">${n}</button>`).join('')}</div>
+    <p class="lbl">Docente</p>
+    <div class="seg2" role="group">${Object.entries(STYLES).map(([k, v]) => `<button type="button" id="sy-${k}" data-act="style" data-k="${k}" aria-pressed="${c.style === k}">${v[0]}</button>`).join('')}</div>
+    <p class="lbl">Ritmo</p>
+    <div class="seg2" role="group">${[['quick', 'Rapido'], ['default', 'Accurato']].map(([k, v]) => `<button type="button" id="ti-${k}" data-act="tier" data-k="${k}" aria-pressed="${(c.tier === 'default' ? 'default' : 'quick') === k}">${v}</button>`).join('')}</div>
+    <p class="small mute" style="margin-top:8px">Rapido risponde subito, come una conversazione. Accurato ragiona prima di ogni battuta: più lento, giudizi più fini.</p>
+  </div>
+  <aside class="ssum wine">
+    <h2>${esc(subj?.name || '')}</h2>
+    <p>${esc(m.sub)}</p>
+    <dl><dt>Modalità</dt><dd>${esc(m.name)}</dd><dt>Argomenti</dt><dd>${chosen.length}${nfig ? ` (${plural(nfig, 'grafico', 'grafici')})` : ''}</dd><dt>${c.mode === 'flash' ? 'Domande' : 'Domande principali'}</dt><dd>${c.n}</dd><dt>Durata</dt><dd>circa ${Math.max(3, Math.round(c.n * m.min))} minuti</dd><dt>Docente</dt><dd>${esc((STYLES[c.style] || STYLES.equilibrato)[0])}</dd><dt>AI</dt><dd>${aiReady() ? esc(aiName()) : 'non collegata'}</dd><dt>Voce</dt><dd>${synth && S.settings.tts ? 'legge le domande' : 'solo testo'}</dd><dt>Risposte</dt><dd>${SR ? 'a voce o scritte' : 'scritte (dettatura: usa Chrome o Edge)'}</dd></dl>
+    <button class="btn light go" type="button" data-act="start"${chosen.length && aiReady() ? '' : ' disabled'}>Inizia l'interrogazione</button>
+    ${aiReady() ? '' : '<p class="small">Collega prima un\'AI dalle Impostazioni.</p>'}
+  </aside></div></section>`;
+  if (fid) document.getElementById(fid)?.focus();
+}
+function setLine(text, streaming) { const p = $('#ss-line'); p.textContent = text || ''; p.classList.toggle('typing', !!streaming); }
+function showFig(fid) {
+  const f = fid && S.figures.get(fid), box = $('#ss-fig');
+  box.hidden = !f;
+  if (f) { $('#ss-fig-img').src = figUrl(f); $('#ss-fig-img').alt = f.title || 'Figura'; $('#ss-fig-cap').textContent = 'Guardi questa figura'; box.dataset.id = f.id; }
+}
+function updWords() { $('#ss-words').textContent = plural(nwords($('#ans').value), 'parola', 'parole'); }
+function updSession() {
+  const s = S.sess; if (!s) return;
+  const m = MODES[s.cfg.mode], st = s.status, can = st === 'answer';
+  $('#ss-title').textContent = s.subjectName + ' · ' + m.name;
+  $('#ss-prog').textContent = `Domanda ${Math.min(s.principale, s.cfg.n)} di ${s.cfg.n}`;
+  ['#send', '#idk', '#rephrase'].forEach(q => { $(q).disabled = !can; });
+  $('#mic').hidden = !SR; $('#mic').disabled = !can;
+  $('#ss-state').textContent = st === 'thinking' ? (s.streaming ? 'Il docente sta parlando…' : 'Il docente sta pensando…') : st === 'answer' ? (listening ? 'Ti ascolto…' : 'Tocca a te') : st === 'report' ? 'Verbale in preparazione…' : '';
+  $('#ss-err').hidden = !(st === 'error' || st === 'repfail');
+  $('#ss-err span').textContent = s.err || '';
+  $('#ss-retry').textContent = st === 'repfail' ? 'Riprova la valutazione' : 'Riprova';
+  $('#ss-quit').hidden = st !== 'repfail';
+  $('#ss-end').disabled = st === 'report';
+  $('#ss-voice').hidden = !synth; $('#ss-repeat').hidden = !synth;
+  $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
+  $('#ss-hint').textContent = SR ? 'Tocca il microfono per rispondere e di nuovo per finire' + (S.settings.autoSend ? ' e inviare' : '') + '. Tastiera: Spazio accende e spegne il microfono, Ctrl+Invio invia.' : 'La dettatura funziona in Chrome o Edge. Ctrl+Invio invia.';
+  $('.prof').classList.toggle('busy', st === 'thinking' || st === 'report');
+}
+function fbHTML(e) {
+  const L = (k, cls, xs) => xs.length ? `<div><span class="k ${cls}">${k}</span><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  const f = e.fig && S.figures.get(e.fig);
+  return `<li class="fb"><div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${e.score}/10</b>${barHTML(e.score * 10)}</div>${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
+}
+function logHTML(items) {
+  return items.map(i => {
+    if (i.who === 'prof') { const f = i.fig && S.figures.get(i.fig); return `<li class="lp"><b>Docente</b><p>${esc(i.text)}</p>${f && i.az !== 'chiusura' ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</li>`; }
+    if (i.who === 'stu') return `<li class="ls"><b>Tu${i.secs ? ` <span class="mute">· ${mmss(i.secs)}</span>` : ''}</b><p>${esc(i.text)}</p></li>`;
+    return fbHTML(i);
+  }).join('');
+}
+function renderLog() { const s = S.sess; if (s) $('#ss-log').innerHTML = logHTML(s.items); }
+function renderReport() {
+  const el = $('#v-report'), d = S.rep;
+  if (!d?.report) { el.innerHTML = '<div class="band"><div class="wrap"><p>Nessun verbale da mostrare.</p><button class="btn" type="button" data-go="history">Vai allo storico</button></div></div>'; return; }
+  const r = d.report, pass = r.voto >= 18, m = MODES[d.mode] || MODES.esame;
+  const answers = (d.items || []).filter(i => i.who === 'stu' && i.kind !== 'rephrase').length;
+  const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length} · ` : '';
+  const lac = r.args.filter(a => a.gaps.length && S.topics.has(a.topicId));
+  const L = xs => xs.map(x => `<li>${esc(x)}</li>`).join('');
+  el.innerHTML = `<section class="band wine"><div class="wrap rh">
+    <div class="stamp${pass ? '' : ' fail'}"><b>${r.voto}</b><span>${r.lode ? 'e lode' : 'su 30'}</span></div>
+    <div><p class="small">${esc(d.subjectName)} · ${esc(m.name)} · ${fdate(d.at)} · ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')} · ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
+    <h1>${pass ? (r.lode ? 'Trenta e lode' : 'Esame superato') : 'Esame non superato'}</h1>
+    ${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
+    <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button></div></div>
+  </div></section>
+  ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${a.score}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
+  ${r.forza.length || r.ripasso.length ? `<section class="band pinkband"><div class="wrap cols">${r.forza.length ? `<div><h2>Punti di forza</h2><ul>${L(r.forza)}</ul></div>` : ''}${r.ripasso.length ? `<div><h2>Da ripassare</h2><ol>${L(r.ripasso)}</ol></div>` : ''}</div></section>` : ''}
+  ${r.espo.length || r.domande.length ? `<section class="band"><div class="wrap cols">${r.espo.length ? `<div><h2>Come esporre meglio</h2><ul>${L(r.espo)}</ul></div>` : ''}${r.domande.length ? `<div><h2>Domande per esercitarti</h2><ul>${L(r.domande)}</ul></div>` : ''}</div></section>` : ''}
+  <section class="band" style="padding-top:0"><div class="wrap"><details><summary class="hlog" style="cursor:pointer">Trascrizione completa</summary><ol class="log" style="margin-top:12px">${logHTML(d.items || [])}</ol></details>
+  <p style="margin-top:24px"><button class="btn sm" type="button" data-act="delRep">Elimina questo verbale</button></p></div></section>`;
+}
+function renderHistory() {
+  const el = $('#v-history');
+  const ss = [...S.sessions.values()].sort((a, b) => b.at - a.at);
+  const tr = ss.slice(0, 14).reverse();
+  el.innerHTML = `<section class="band"><div class="wrap">
+    <h1 style="font-size:clamp(30px,4vw,44px)">Storico</h1>
+    ${tr.length > 1 ? `<div class="trend" role="img" aria-label="Andamento degli ultimi voti">${tr.map(s => { const v = s.report?.voto || 0; return `<div style="height:${Math.max(4, v / 30 * 100)}%;background:${v >= 18 ? 'var(--wine)' : 'var(--hot)'}" title="${esc(s.subjectName)}, ${fdate(s.at)}"><span>${v}</span></div>`; }).join('')}</div>` : ''}
+    ${ss.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Materia</th><th>Modalità</th><th>Voto</th><th>Durata</th><th></th></tr></thead><tbody>${ss.map(s => `<tr><td>${fdate(s.at)}</td><td>${esc(s.subjectName)}</td><td>${esc(MODES[s.mode]?.name || '')}</td><td><b class="${s.report?.voto >= 18 ? 'pass' : 'fail'}">${esc(gradeTxt(s.report))}</b>${s.report && s.report.voto < 18 ? ` <span class="mute small">(${s.report.voto})</span>` : ''}</td><td>${Math.max(1, Math.round(((s.end || s.at) - s.at) / 60000))} min</td><td><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}">Apri il verbale</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="mute" style="margin-top:14px">Nessuna interrogazione ancora. Qui compariranno i verbali con voto, lacune e trascrizione.</p>'}
+  </div></section>`;
+}
+/* spiegazione con i grafici */
+function renderExplainBody(text, figCodes) {
+  const box = $('#ex-body'); if (!box) return;
+  box.textContent = '';
+  let list = null;
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim();
+    if (!line) { list = null; continue; }
+    const m = line.match(/^\[\[\s*(G\d+)\s*\]\]$/i) || line.match(/^\[(G\d+)\]$/i);
+    if (m) {
+      list = null;
+      const f = S.figures.get(figCodes[m[1].toUpperCase()]);
+      if (f) {
+        const fig = document.createElement('figure'), img = document.createElement('img'), cap = document.createElement('figcaption');
+        img.src = figUrl(f); img.alt = f.title || 'Figura'; img.dataset.act = 'zoom'; img.dataset.id = f.id;
+        cap.textContent = f.title || f.caption || `Figura a pagina ${f.page}`;
+        fig.append(img, cap); box.append(fig);
+      }
+      continue;
+    }
+    if (/^[-•]\s+/.test(line)) {
+      if (!list) { list = document.createElement('ul'); box.append(list); }
+      const li = document.createElement('li'); li.textContent = line.replace(/^[-•]\s+/, '').replace(/\*\*/g, ''); list.append(li);
+      continue;
+    }
+    list = null;
+    const p = document.createElement('p'); p.textContent = line.replace(/\*\*/g, '').replace(/^#+\s*/, '');
+    if (/^domanda\s*:/i.test(line)) p.className = 'q';
+    box.append(p);
+  }
+}
+async function openExplain(tid, regenerate) {
+  const t = S.topics.get(tid), subj = t && S.subjects.get(t.subjectId); if (!t || !subj) return;
+  const figs = topicFigs(t).slice(0, 4), figCodes = {}, pairs = figs.map((f, i) => { figCodes['G' + (i + 1)] = f.id; return ['G' + (i + 1), f]; });
+  S.explain = {tid};
+  go('explain');
+  $('#v-explain').innerHTML = `<section class="band"><div class="wrap ex">
+    <button class="btn sm" type="button" data-act="open" data-id="${esc(subj.id)}">← ${esc(subj.name)}</button>
+    <h1>${esc(t.title)}</h1>
+    <p class="small mute" id="ex-state">${t.explain && !regenerate ? 'Spiegazione salvata il ' + fdate(t.explain.at) + '.' : 'Il docente prepara la spiegazione' + (figs.length ? ' guardando i grafici' : '') + '…'}</p>
+    <div class="ex-body" id="ex-body"></div>
+    <div class="row" style="margin-top:22px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button><button class="btn" type="button" data-act="exSpeak" id="ex-speak">Leggimela</button></div>
+  </div></section>`;
+  if (t.explain && !regenerate) { renderExplainBody(t.explain.text, t.explain.figCodes || figCodes); return; }
+  $('#ex-regen').disabled = true;
+  try {
+    const text = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia che spiega in modo chiaro, preciso e fedele al materiale del corso.',
+      messages: [{role: 'user', content: promptExplain(subj, t, pairs)}], tier: 'default', figures: figs.map(f => f.id),
+      onText: x => { if (S.explain?.tid === tid) renderExplainBody(x, figCodes); }});
+    if (S.explain?.tid !== tid) return;
+    renderExplainBody(text, figCodes);
+    $('#ex-state').textContent = 'Spiegazione pronta: resta salvata per la prossima volta.';
+    await put('topics', {...S.topics.get(tid), explain: {text, at: Date.now(), figCodes}});
+  } catch (e) {
+    if ($('#ex-state')) $('#ex-state').textContent = aiFail(e);
+  } finally { if ($('#ex-regen')) $('#ex-regen').disabled = false; }
+}
+async function copyReport(d) {
+  const r = d.report, L = [];
+  L.push(`Verbale · ${d.subjectName} · ${MODES[d.mode]?.name || ''} · ${fdate(d.at)}`);
+  L.push(`Voto: ${r.voto}/30${r.lode ? ' e lode' : ''}${r.voto < 18 ? ' (non superato)' : ''}`, '');
+  if (r.giudizio) L.push(r.giudizio, '');
+  if (r.args.length) { L.push('Argomenti:'); r.args.forEach(a => { L.push(`- ${a.title}: ${a.score}/100${a.comment ? '. ' + a.comment : ''}`); a.gaps.forEach(g => L.push(`  · da ripassare: ${g}`)); }); L.push(''); }
+  const sec = (t, xs) => { if (xs.length) { L.push(t + ':'); xs.forEach(x => L.push('- ' + x)); L.push(''); } };
+  sec('Punti di forza', r.forza); sec('Da ripassare', r.ripasso); sec('Come esporre meglio', r.espo); sec('Domande per esercitarti', r.domande);
+  const text = L.join('\n').trim();
+  try { await navigator.clipboard.writeText(text); note('Verbale copiato.'); }
+  catch { openModal(`<h2 id="m-title">Copia il verbale</h2><label class="sr" for="cp">Verbale</label><textarea id="cp" rows="14" readonly>${esc(text)}</textarea><div class="row end"><button class="btn pri" type="button" data-act="close">Chiudi</button></div>`); $('#cp').select(); }
+}
+
+/* ================================================================ azioni */
+function quick(sid, mode, ids) {
+  const subj = S.subjects.get(sid); if (!subj) return;
+  const m = MODES[mode] || MODES.esame;
+  const c = {subjectId: sid, mode: MODES[mode] ? mode : 'esame', how: 'rec', n: m.n, style: subj.style || 'equilibrato', tier: S.settings.tier};
+  c.topicIds = ids || pickTopics(c);
+  if (ids && c.mode !== 'flash') c.n = Math.max(2, Math.min(4, ids.length * 2));
+  if (!c.topicIds.length) { note('Aggiungi prima materiale o argomenti a questa materia.', true); return; }
+  startSession(c);
+}
+const ACT = {
+  settings: () => modalSettings(true),
+  connectClaude: async () => {
+    await modalSettings(true);
+    const c = S.prov?.providers?.find(p => p.name === 'claude');
+    if (c && !c.installed) ACT.ccInstall(); else if (c && !c.ready) ACT.ccLogin();
+  },
+  ccInstall: async () => {
+    if (S.claudeJob?.status === 'running') return;
+    S.claudeJob = {status: 'running', message: 'Scarico Claude Code dal sito di Anthropic…'}; S.rerenderSettings?.();
+    try {
+      const {job} = await api('POST', '/api/claude/install');
+      for (;;) {
+        await sleep(2000);
+        try { S.claudeJob = await api('GET', `/api/jobs/${job}`); } catch { continue; }
+        if (S.claudeJob.status !== 'running') break;
+      }
+    } catch (e) { S.claudeJob = {status: 'error', error: e.message}; }
+    await refreshProviders(true); S.rerenderSettings?.(); schedule();
+    const c = S.prov?.providers?.find(p => p.name === 'claude');
+    if (S.claudeJob.status === 'done' && c?.installed && !c.ready) ACT.ccLogin();
+  },
+  ccLogin: async () => {
+    S.loginErr = '';
+    try { await api('POST', '/api/claude/login'); }
+    catch (e) { S.loginErr = e.message; S.rerenderSettings?.(); return; }
+    if (S.loginWait) return;  // stiamo già aspettando: ho solo riaperto la finestra di accesso
+    S.loginWait = true; S.rerenderSettings?.();
+    const until = Date.now() + 6 * 60000;
+    while (S.loginWait && Date.now() < until) {
+      await sleep(4000);
+      await refreshProviders(true);
+      if (S.prov?.providers?.find(p => p.name === 'claude')?.ready) break;
+    }
+    S.loginWait = false; S.rerenderSettings?.(); schedule();
+    if (aiReady()) note('Claude Code collegato: puoi farti interrogare.');
+  },
+  quitApp: async () => {
+    if (!await ask('Chiudere Viva voce? Per riaprirlo usa la sua icona.', 'Chiudi')) return;
+    clearInterval(beat);
+    try { await api('POST', '/api/quit'); } catch {}
+    document.body.innerHTML = '<div class="closed"><h1>Viva voce è chiuso</h1><p>Puoi chiudere questa finestra. Per riaprirlo usa l’icona di Viva voce.</p></div>';
+    setTimeout(() => window.close(), 400);
+  },
+  close: () => closeModal(),
+  newSubject: () => modalSubject(),
+  preset: b => modalSubject(PRESETS[+b.dataset.i]),
+  presetFill: b => { const p = PRESETS[+b.dataset.i]; $('#f-name').value = p.name; $('#f-notes').value = p.notes; },
+  open: (b, id) => go('subject', id),
+  quick: (b, id) => quick(id, S.view === 'home' ? S.homeQ.mode : 'esame'),
+  one: (b, id) => { const t = S.topics.get(id); if (t) quick(t.subjectId, t.gaps?.length ? 'lacune' : 'allenamento', [id]); },
+  hmode: b => { S.homeQ.mode = b.dataset.k; $$('[data-act=hmode]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); },
+  hstart: () => { const sid = $('#h-subj')?.value; if (sid) { S.homeQ.sid = sid; quick(sid, S.homeQ.mode); } },
+  hcustom: () => { const sid = $('#h-subj')?.value; S.cfg = {...(S.cfg || {}), subjectId: sid, mode: S.homeQ.mode, n: MODES[S.homeQ.mode].n, picked: [], preview: [], key: ''}; go('setup'); },
+  custom: () => { S.cfg = {...(S.cfg || {}), subjectId: S.subj, picked: [], preview: [], key: '', style: S.subjects.get(S.subj)?.style}; go('setup'); },
+  addMat: () => modalMaterial(S.subj),
+  addTop: () => modalTopics(S.subj),
+  editSubj: () => modalSubject(null, S.subjects.get(S.subj)),
+  figs: (b, id) => modalFigures(id),
+  zoom: (b, id) => lightbox(S.figures.get(id)),
+  figToggle: async (b, id) => { const f = S.figures.get(id); if (!f) return; await put('figures', {...f, useful: f.useful === false}); modalFigures(f.materialId); },
+  delSubj: async () => {
+    const s = S.subjects.get(S.subj); if (!s) return;
+    if (!await ask(`Eliminare «${s.name}» con materiale, grafici e argomenti? I verbali nello storico restano.`, 'Elimina')) return;
+    for (const m of [...S.materials.values()].filter(m => m.subjectId === s.id)) await del('materials', m.id);
+    for (const t of topicsOf(s.id)) await del('topics', t.id);
+    await del('subjects', s.id); await loadState(); go('home');
+  },
+  analyze: async (b, id) => {
+    const m = S.materials.get(id); if (!m) return;
+    if (m.analyzedAt && !await ask('Rianalizzare sostituisce gli argomenti ricavati da questo materiale. La padronanza resta sugli argomenti con lo stesso titolo.', 'Rianalizza')) return;
+    analyze(id);
+  },
+  cancelJob: () => { if (S.job) api('POST', `/api/jobs/${S.job.id}/cancel`).catch(() => {}); },
+  delMat: async (b, id) => {
+    const m = S.materials.get(id); if (!m) return;
+    if (!await ask(`Eliminare «${m.name}», i suoi grafici e gli argomenti ricavati da questo materiale?`, 'Elimina')) return;
+    await del('materials', id); await loadState(); schedule();
+  },
+  toggle: (b, id) => { S.open.has(id) ? S.open.delete(id) : S.open.add(id); renderSubject(); document.querySelector(`[data-act=toggle][data-id="${CSS.escape(id)}"]`)?.focus(); },
+  tf: b => { S.tf = b.dataset.k; renderSubject(); },
+  delTop: async (b, id) => { const t = S.topics.get(id); if (t && await ask(`Eliminare l'argomento «${t.title}»?`, 'Elimina')) { S.open.delete(id); await del('topics', id); } },
+  explain: (b, id) => openExplain(id, false),
+  exRegen: (b, id) => openExplain(id, true),
+  exSpeak: () => { const t = $('#ex-body')?.innerText; if (t) speak(t, true); },
+  mode: b => { const c = S.cfg; c.mode = b.dataset.k; c.n = MODES[c.mode].n; renderSetup(true); },
+  how: b => { S.cfg.how = b.dataset.k; if (S.cfg.how === 'mine' && !S.cfg.picked.length) S.cfg.picked = S.cfg.preview.slice(); renderSetup(true); },
+  reroll: () => { S.cfg.key = ''; renderSetup(true); },
+  nq: b => { S.cfg.n = +b.dataset.k; renderSetup(true); },
+  style: b => { S.cfg.style = b.dataset.k; renderSetup(true); },
+  tier: b => { S.cfg.tier = b.dataset.k; S.cfg.tierSet = true; renderSetup(true); },
+  start: () => { const c = S.cfg; const ids = c.how === 'mine' ? c.picked.filter(id => S.topics.get(id)?.subjectId === c.subjectId) : c.preview; startSession({...c, topicIds: ids}); },
+  resume: () => resume(false),
+  resumeEnd: () => resume(true),
+  resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
+  openRep: (b, id) => { const d = S.sessions.get(id); if (d) go('report', d); },
+  repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
+  repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, picked: [], preview: [], key: ''}; go('setup'); },
+  repCopy: () => S.rep && copyReport(S.rep),
+  delRep: async () => { const d = S.rep; if (d && await ask('Eliminare questo verbale dallo storico? La padronanza degli argomenti non cambia.', 'Elimina')) { await del('sessions', d.id); S.rep = null; go('history'); } },
+  prov: async b => { await saveSettings({provider: b.dataset.k}, true); await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
+  provRefresh: async () => { await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
+  copy: async b => { const t = document.getElementById(b.dataset.src)?.textContent || ''; try { await navigator.clipboard.writeText(t); b.textContent = 'Copiato'; } catch { note('Seleziona il comando e copialo a mano.'); } }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act],[data-go]'); if (!b || b.disabled) return;
+  if (b.dataset.go) { go(b.dataset.go); return; }
+  ACT[b.dataset.act]?.(b, b.dataset.id);
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'su-subj') { const sid = t.value; S.cfg = {...S.cfg, subjectId: sid, picked: [], preview: [], key: '', style: S.subjects.get(sid)?.style || 'equilibrato'}; renderSetup(true); }
+  else if (t.id === 'h-subj') S.homeQ.sid = t.value;
+  else if (t.dataset.pick) { const c = S.cfg, id = t.dataset.pick; c.picked = t.checked ? [...new Set([...c.picked, id])] : c.picked.filter(x => x !== id); renderSetup(true); }
+});
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+$('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
+$('#ss-fig').addEventListener('click', () => lightbox(S.figures.get($('#ss-fig').dataset.id)));
+$('#ai-chip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modalSettings(true); } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
+  if (e.key === 'Escape' && !$('#modal').hidden) { closeModal(); return; }
+  if (S.view !== 'session' || !S.sess || !$('#modal').hidden) return;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendAnswer(); return; }
+  if (e.key === 'Escape') { stopVoice(); return; }
+  if (e.code === 'Space' && !e.repeat && !e.target.closest('textarea,input,select,button,summary,a')) { e.preventDefault(); micClick(); }
+});
+$('#mic').addEventListener('click', micClick);
+$('#send').addEventListener('click', () => sendAnswer());
+$('#idk').addEventListener('click', () => sendAnswer('idk'));
+$('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
+$('#ans').addEventListener('input', updWords);
+$('#ss-repeat').addEventListener('click', () => { const s = S.sess; if (s?.line) speak(s.line, true); });
+$('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
+$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask("Terminare l'interrogazione e ricevere il verbale con il voto?", 'Termina')) finish(); });
+$('#ss-retry').addEventListener('click', () => { const s = S.sess; if (!s) return; if (s.status === 'repfail') finish(); else if (s.turns[s.turns.length - 1]?.role === 'user') profTurn(); else { s.status = 'answer'; updSession(); } });
+$('#ss-quit').addEventListener('click', async () => { if (await ask('Uscire senza verbale? Le risposte di questa interrogazione andranno perse.', 'Esci')) quitSession(); });
+setInterval(() => { const s = S.sess; if (s && S.view === 'session' && s.status === 'answer') $('#ss-timer').textContent = mmss((Date.now() - s.qAt) / 1000); }, 500);
+new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document.body, {childList: true, subtree: true});
+
+/* ================================================================ vita del programma */
+// Battito: il programma resta acceso finché la finestra è aperta, e si chiude da solo poco dopo.
+const beat = setInterval(() => { fetch('/api/alive', {headers: {'X-VV-Token': TOKEN}}).catch(() => {}); }, 15000);
+addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)); } catch {} });
+
+/* ================================================================ avvio */
+(async () => {
+  go('home');
+  try { await loadState(); }
+  catch (e) { note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true; }
+  schedule();
+  await refreshProviders(false);
+  schedule();
+  if (!aiReady() && !S.settings.onboarded) { saveSettings({onboarded: true}, true); }
+})();
+}

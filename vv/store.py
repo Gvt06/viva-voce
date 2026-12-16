@@ -1,0 +1,183 @@
+"""Archivio locale in una cartella dell'utente (di solito ~/VivaVoce).
+
+dati.json        materie, materiali, argomenti, figure, impostazioni
+sessioni/*.json  un file per ogni interrogazione conclusa (il verbale)
+in-corso.json    l'interrogazione interrotta, se c'è
+materiali/       testo estratto e file originali
+figure/          i grafici estratti dai PDF (PNG)
+backup/          una copia di dati.json al giorno, ultime 7
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+
+COLLS = ("subjects", "materials", "topics", "figures")
+ID_RE = re.compile(r"^[A-Za-z0-9_.~:@+-]{1,80}$")
+
+
+def app_dir() -> Path:
+    root = Path(os.environ.get("VIVAVOCE_HOME") or (Path.home() / "VivaVoce"))
+    for sub in ("", "materiali", "figure", "sessioni", "backup", "ai-lavoro"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _atomic_write(path: Path, data: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(data, encoding="utf-8")
+    for i in range(20):  # su Windows un antivirus può tenere aperto il file per un attimo
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (i + 1))
+    os.replace(tmp, path)
+
+
+class Store:
+    def __init__(self, root: Path):
+        self.root = root
+        self.file = root / "dati.json"
+        self.lock = threading.RLock()
+        self.data: dict = {c: {} for c in COLLS}
+        self.data["settings"] = {}
+        self.sessions: dict = {}
+        self.current = None
+        self._load()
+
+    # ------------------------------------------------------------ caricamento
+    def _load(self) -> None:
+        if self.file.exists():
+            try:
+                loaded = json.loads(self.file.read_text("utf-8"))
+                for c in COLLS:
+                    if isinstance(loaded.get(c), dict):
+                        self.data[c] = loaded[c]
+                if isinstance(loaded.get("settings"), dict):
+                    self.data["settings"] = loaded["settings"]
+            except Exception:
+                bad = self.file.with_name(f"dati-illeggibile-{int(time.time())}.json")
+                shutil.copy2(self.file, bad)
+        for p in sorted((self.root / "sessioni").glob("*.json")):
+            try:
+                s = json.loads(p.read_text("utf-8"))
+                if isinstance(s, dict) and s.get("id"):
+                    self.sessions[s["id"]] = s
+            except Exception:
+                continue
+        cur = self.root / "in-corso.json"
+        if cur.exists():
+            try:
+                self.current = json.loads(cur.read_text("utf-8"))
+            except Exception:
+                self.current = None
+
+    def _save(self) -> None:
+        _atomic_write(self.file, json.dumps(self.data, ensure_ascii=False))
+        day = time.strftime("%Y-%m-%d")
+        bk = self.root / "backup" / f"dati-{day}.json"
+        if not bk.exists():
+            shutil.copy2(self.file, bk)
+            olds = sorted((self.root / "backup").glob("dati-*.json"))
+            for o in olds[:-7]:
+                o.unlink(missing_ok=True)
+
+    # ------------------------------------------------------------ documenti
+    def put(self, coll: str, obj: dict) -> dict:
+        if coll == "sessions":
+            return self.put_session(obj)
+        if coll not in COLLS:
+            raise ValueError("raccolta sconosciuta")
+        if not isinstance(obj, dict) or not ID_RE.match(str(obj.get("id", ""))):
+            raise ValueError("documento senza id valido")
+        with self.lock:
+            self.data[coll][obj["id"]] = obj
+            self._save()
+        return obj
+
+    def delete(self, coll: str, doc_id: str) -> None:
+        if coll == "sessions":
+            with self.lock:
+                self.sessions.pop(doc_id, None)
+                (self.root / "sessioni" / f"{doc_id}.json").unlink(missing_ok=True)
+            return
+        if coll not in COLLS:
+            raise ValueError("raccolta sconosciuta")
+        with self.lock:
+            self.data[coll].pop(doc_id, None)
+            self._save()
+
+    def get(self, coll: str, doc_id: str):
+        if coll == "sessions":
+            return self.sessions.get(doc_id)
+        return self.data.get(coll, {}).get(doc_id)
+
+    def all(self, coll: str) -> list:
+        if coll == "sessions":
+            return list(self.sessions.values())
+        return list(self.data.get(coll, {}).values())
+
+    def put_many(self, coll: str, objs: list) -> None:
+        with self.lock:
+            for o in objs:
+                if ID_RE.match(str(o.get("id", ""))):
+                    self.data[coll][o["id"]] = o
+            self._save()
+
+    def put_session(self, obj: dict) -> dict:
+        if not ID_RE.match(str(obj.get("id", ""))):
+            raise ValueError("sessione senza id valido")
+        with self.lock:
+            self.sessions[obj["id"]] = obj
+            _atomic_write(self.root / "sessioni" / f"{obj['id']}.json", json.dumps(obj, ensure_ascii=False))
+        return obj
+
+    # ------------------------------------------------------------ impostazioni e sessione in corso
+    @property
+    def settings(self) -> dict:
+        return self.data["settings"]
+
+    def update_settings(self, patch: dict) -> dict:
+        with self.lock:
+            for k, v in patch.items():
+                if v is None:
+                    self.data["settings"].pop(k, None)
+                else:
+                    self.data["settings"][k] = v
+            self._save()
+        return self.data["settings"]
+
+    def set_current(self, obj) -> None:
+        with self.lock:
+            self.current = obj
+            path = self.root / "in-corso.json"
+            if obj is None:
+                path.unlink(missing_ok=True)
+            else:
+                _atomic_write(path, json.dumps(obj, ensure_ascii=False))
+
+    # ------------------------------------------------------------ testo dei materiali
+    def text_path(self, mid: str) -> Path:
+        return self.root / "materiali" / f"{mid}.txt"
+
+    def pages_path(self, mid: str) -> Path:
+        return self.root / "materiali" / f"{mid}.pagine.json"
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            st = {c: self.all(c) for c in COLLS}
+            st["sessions"] = sorted(self.sessions.values(), key=lambda s: s.get("at", 0), reverse=True)[:300]
+            st["current"] = self.current
+            settings = dict(self.data["settings"])
+            key = settings.pop("geminiKey", "")
+            settings["geminiKeySet"] = bool(key)
+            settings["geminiKeyHint"] = ("…" + key[-4:]) if key else ""
+            st["settings"] = settings
+            st["home"] = str(self.root)
+            return st

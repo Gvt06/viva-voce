@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="vv-token" content="__VV_TOKEN__">
+<title>Viva voce</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <button class="brand" type="button" data-go="home" aria-label="Viva voce, torna alle materie">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#6a1325"/><g fill="#fbe8ec"><rect x="7" y="13" width="3" height="6" rx="1.5"/><rect x="12" y="9" width="3" height="14" rx="1.5"/><rect x="17" y="6" width="3" height="20" rx="1.5"/><rect x="22" y="11" width="3" height="10" rx="1.5"/></g></svg>
+    Viva voce
+  </button>
+  <nav aria-label="Sezioni">
+    <button type="button" data-go="home">Materie</button>
+    <button type="button" data-go="setup">Interroga</button>
+    <button type="button" data-go="history">Storico</button>
+    <button type="button" data-act="settings">Impostazioni</button>
+  </nav>
+  <span class="ai-chip" id="ai-chip" hidden></span>
+</header>
+<p class="note" id="note" role="status" hidden></p>
+
+<main>
+  <section class="view" id="v-home"><div class="band"><div class="wrap"><p class="mute">Carico le tue materie…</p></div></div></section>
+  <section class="view" id="v-subject" hidden></section>
+  <section class="view" id="v-setup" hidden></section>
+  <section class="view" id="v-session" hidden>
+    <div class="sess">
+      <div class="prof wine">
+        <div class="p-top"><span id="ss-title">Interrogazione</span><span id="ss-prog"></span></div>
+        <div class="p-voice" aria-hidden="true"><i style="--d:0s;--h:34%"></i><i style="--d:.08s;--h:58%"></i><i style="--d:.16s;--h:82%"></i><i style="--d:.24s;--h:46%"></i><i style="--d:.32s;--h:96%"></i><i style="--d:.4s;--h:66%"></i><i style="--d:.48s;--h:38%"></i><i style="--d:.56s;--h:76%"></i><i style="--d:.64s;--h:52%"></i><i style="--d:.72s;--h:90%"></i><i style="--d:.8s;--h:42%"></i><i style="--d:.88s;--h:62%"></i></div>
+        <p class="p-line" id="ss-line" aria-live="polite">Il docente sta entrando in aula…</p>
+        <figure class="p-fig" id="ss-fig" hidden><img id="ss-fig-img" alt=""><figcaption id="ss-fig-cap"></figcaption></figure>
+        <div class="p-tools">
+          <button class="btn sm light" id="ss-repeat" type="button">Ripeti la domanda</button>
+          <button class="btn sm line" id="ss-voice" type="button">Voce: sì</button>
+        </div>
+      </div>
+      <div class="me">
+        <div class="m-top"><span id="ss-timer">0:00</span><span id="ss-words">0 parole</span><span id="ss-state"></span></div>
+        <label for="ans" class="sr">La tua risposta</label>
+        <textarea id="ans" rows="6" placeholder="Rispondi a voce con il microfono oppure scrivi qui…"></textarea>
+        <p class="partial" id="partial" aria-live="polite"></p>
+        <div class="m-actions">
+          <button class="mic" id="mic" type="button" aria-pressed="false" aria-label="Rispondi a voce"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <button class="btn pri" id="send" type="button">Invia risposta</button>
+          <button class="btn" id="idk" type="button">Non lo so</button>
+          <button class="btn" id="rephrase" type="button">Può riformulare?</button>
+        </div>
+        <p class="small mute" id="ss-hint"></p>
+        <div class="err" id="ss-err" hidden><span></span><button class="btn sm" id="ss-retry" type="button">Riprova</button><button class="btn sm" id="ss-quit" type="button">Esci senza voto</button></div>
+        <div class="m-foot"><button class="btn sm" id="ss-end" type="button">Termina e valuta</button></div>
+      </div>
+    </div>
+    <div class="band"><div class="wrap"><h2 class="hlog">Trascrizione</h2><ol class="log" id="ss-log"></ol></div></div>
+  </section>
+  <section class="view" id="v-report" hidden></section>
+  <section class="view" id="v-history" hidden></section>
+  <section class="view" id="v-explain" hidden></section>
+</main>
+
+<div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title" id="m-body"></div></div>
+<div class="lightbox" id="lightbox" hidden><figure><img id="lb-img" alt=""><figcaption id="lb-cap"></figcaption></figure><button class="btn light" type="button" id="lb-close">Chiudi</button></div>
+<script src="/app.js"></script>
+</body>
+</html>

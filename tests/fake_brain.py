@@ -1,0 +1,69 @@
+"""Risposte finte ma realistiche per i test: imitano un'AI che segue le istruzioni di Viva voce."""
+import json
+import re
+
+
+def respond(system: str, text: str, n_images: int = 0) -> str:
+    if "Costruisci le schede degli argomenti" in text and "raccolta di immagini" in text:
+        figs = re.findall(r"^\[(F\d+)\]", text, re.M)
+        existing = re.findall(r"^\[(T\d+)\]", text, re.M)
+        return json.dumps({"argomenti": [], "aggiorna": [{"argomento": existing[0], "punti_nuovi": [], "figure": figs}] if existing else [],
+                           "figure": [{"id": f, "utile": True, "tipo": "grafico", "titolo": f"Grafico caricato {f}", "descrizione": "Assi e curve leggibili.",
+                                       "domande": ["Mi descriva il grafico"]} for f in figs]}, ensure_ascii=False)
+    if "Costruisci le schede degli argomenti" in text:
+        figs = re.findall(r"^\[(F\d+)\]", text, re.M)
+        existing = re.findall(r"^\[(T\d+)\]", text, re.M)
+        tops = [
+            {"titolo": "Ciclo cardiaco: fasi e diagramma di Wiggers", "sintesi": "Le quattro fasi del ciclo e le pressioni.",
+             "punti": ["Contrazione isovolumetrica con valvole chiuse", "Eiezione rapida e lenta", "Rilasciamento isovolumetrico", "Riempimento ventricolare"],
+             "domande": ["Mi descriva le fasi del ciclo cardiaco"], "collegamenti": [], "figure": figs[:1]},
+            {"titolo": "Ciclo pressione-volume e lavoro cardiaco", "sintesi": "Il loop PV del ventricolo sinistro.",
+             "punti": ["Volume telediastolico circa 120 ml", "Volume telesistolico circa 50 ml", "Area del loop = lavoro sistolico"],
+             "domande": ["Cosa rappresenta l'area del ciclo PV?"], "collegamenti": [], "figure": figs[1:3]},
+        ]
+        if not figs:
+            tops = [{"titolo": "Contrazione isovolumetrica", "sintesi": "Valvole chiuse, pressione che sale.",
+                     "punti": ["Tutte le valvole chiuse", "La pressione ventricolare supera quella aortica"], "domande": ["Cosa succede nella contrazione isovolumetrica?"],
+                     "collegamenti": [], "figure": []}]
+        fdesc = []
+        for k, f in enumerate(figs):
+            useful = k != 1  # la seconda figura (foto) è decorativa
+            fdesc.append({"id": f, "utile": useful, "tipo": "grafico" if useful else "immagine",
+                          "titolo": ["Diagramma di Wiggers: pressioni nel ciclo cardiaco", "Foto ecocardiografica", "Ciclo pressione-volume del ventricolo sinistro",
+                                     "Curva di Frank-Starling (scansione)", "Valori normali", "Curva di Frank-Starling"][k % 6],
+                          "descrizione": "Asse x tempo in secondi, asse y pressione in mmHg. Tre curve: aortica, ventricolare sinistra, atriale sinistra. La ventricolare supera l'aortica a 0,16 s: si apre la valvola aortica.",
+                          "domande": ["Mi indichi sul grafico l'apertura della valvola aortica"]})
+        out = {"argomenti": tops, "figure": fdesc}
+        if existing:
+            out["aggiorna"] = [{"argomento": existing[0], "punti_nuovi": ["Punto aggiunto dalle slide"], "figure": figs[-1:]}]
+        return json.dumps(out, ensure_ascii=False)
+    if "VOCI DEL PROGRAMMA" in text:
+        return "```json\n" + json.dumps({"argomenti": [{"titolo": "Regolazione della pressione arteriosa", "sintesi": "Barocettori e sistema RAA.",
+                                                       "punti": ["Barocettori carotidei e aortici", "Sistema renina-angiotensina-aldosterone"],
+                                                       "domande": ["Come si regola la pressione a breve termine?"], "collegamenti": []}]}, ensure_ascii=False) + "\n```"
+    if "Hai appena interrogato" in text:
+        return "Ecco il verbale:\n" + json.dumps({"voto": 26, "lode": False, "giudizio": "Buona preparazione, lettura dei grafici da migliorare.",
+                                               "argomenti": [{"id": "A1", "punteggio": 72, "commento": "Fasi corrette.", "lacune": ["Apertura della valvola aortica sul grafico"]},
+                                                             {"id": "A2", "punteggio": 85, "commento": "Bene.", "lacune": []},
+                                                             {"id": "A9", "punteggio": 5, "commento": "inesistente", "lacune": []}],
+                                               "punti_forza": ["Terminologia precisa"], "da_ripassare": ["Wiggers: punti di apertura e chiusura delle valvole"],
+                                               "esposizione": ["Parti dagli assi quando descrivi un grafico"], "domande_ripasso": ["Quando si chiude la mitrale?"]}, ensure_ascii=False)
+    if "Spiega allo studente" in text:
+        g = "[[G1]]\n" if "[G1]" in text else ""
+        return ("Il ciclo cardiaco si divide in sistole e diastole.\n\n" + g +
+                "Nel grafico, l'asse orizzontale è il tempo e quello verticale la pressione.\n- Contrazione isovolumetrica\n- Eiezione\n\nDomanda: quando si apre la valvola aortica?\nDomanda: cosa rappresenta l'incisura dicrota?")
+    if "conduce l'esame orale" in system:
+        answers = text.count("[Risposta dello studente") + text.count("[Lo studente dice")
+        rephrase = text.rstrip().endswith("riformulare la domanda.]\n=== FINE CONVERSAZIONE ===\nScrivi ora la tua prossima risposta come assistente.")
+        has_fig = "[G1]" in system
+        fine = answers >= 3
+        say = "Va bene, abbiamo finito. Può andare." if fine else f"Domanda {answers + 1}: guardi questo grafico e mi dica cosa succede." if answers == 0 and has_fig else f"Domanda {answers + 1}: mi parli del ciclo cardiaco."
+        valuta = None
+        if answers:
+            valuta = {"argomento": "A1" if answers % 2 else "A2", "punteggio": 5 if answers == 1 else 8, "corretto": ["Ha citato le fasi"],
+                      "mancante": ["Apertura della valvola aortica"], "errori": [], "risposta_modello": "Nel diagramma di Wiggers la valvola aortica si apre quando…",
+                      "figura_spiegazione": "G1" if has_fig else None}
+        data = {"valuta": valuta, "azione": "apertura" if answers == 0 else "nuova_domanda", "argomento": "A1", "principale": answers + 1,
+                "figura": "G1" if (answers == 0 and has_fig) else None, "fine": fine}
+        return f"DOCENTE: {say}\n<<<JSON>>>\n" + json.dumps(data, ensure_ascii=False)
+    return "ok"

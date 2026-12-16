@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Finto comando `claude` per i test: risponde come Claude Code (-p, stream-json) senza contattare nessuno."""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from fake_brain import respond  # noqa: E402
+
+LOG = os.environ.get("FAKE_CLAUDE_LOG")
+args = sys.argv[1:]
+
+if "--help" in args:
+    print("Usage: claude [options]\n  -p, --print\n  --input-format <format>\n  --output-format <format>\n  --include-partial-messages\n"
+          "  --tools <tools...>\n  --strict-mcp-config\n  --no-session-persistence\n  --disable-slash-commands\n  --model <model>\n  --verbose")
+    sys.exit(0)
+if args[:1] == ["--version"]:
+    print("0.0.0-finto (Claude Code)")
+    sys.exit(0)
+if args[:2] == ["auth", "login"]:  # l'accesso vero si fa nel browser: qui lo simulo
+    time.sleep(2)
+    if os.environ.get("FAKE_CLAUDE_LOGIN_FILE"):
+        open(os.environ["FAKE_CLAUDE_LOGIN_FILE"], "w").close()
+    print("Login successful")
+    sys.exit(0)
+if args[:2] == ["auth", "status"]:
+    logged = os.environ.get("FAKE_CLAUDE_LOGGED", "1") == "1" or os.path.exists(os.environ.get("FAKE_CLAUDE_LOGIN_FILE") or "\0")
+    print(json.dumps({"loggedIn": logged, "authMethod": "claude.ai" if logged else "none"}))
+    sys.exit(0)
+
+if "-p" in args:
+    sysprompt = ""
+    if "--system-prompt-file" in args:
+        with open(args[args.index("--system-prompt-file") + 1], encoding="utf-8") as f:
+            sysprompt = f.read()
+    line = sys.stdin.buffer.readline().decode("utf-8")
+    msg = json.loads(line)
+    content = msg["message"]["content"]
+    text = "".join(c.get("text", "") for c in content if c.get("type") == "text")
+    n_img = sum(1 for c in content if c.get("type") == "image")
+    if LOG:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"args": args, "images": n_img, "chars": len(text), "has_api_key": "ANTHROPIC_API_KEY" in os.environ}) + "\n")
+    mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
+    print(json.dumps({"type": "system", "subtype": "init", "tools": [], "model": "fake"}), flush=True)
+    if mode == "logout":
+        print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Not logged in"}]}, "error": "authentication_failed"}), flush=True)
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login"}), flush=True)
+        sys.exit(1)
+    if mode == "limit":
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|1767225600"}), flush=True)
+        sys.exit(1)
+    out = respond(sysprompt, text, n_img)
+    acc = ""
+    for i in range(0, len(out), 30):
+        d = out[i:i + 30]
+        acc += d
+        print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": d}}}), flush=True)
+        time.sleep(0.003)
+    print(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": out}]}}), flush=True)
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": out, "session_id": "x"}), flush=True)
+    sys.exit(0)
+print("interactive mode not supported in fake", file=sys.stderr)
+sys.exit(2)

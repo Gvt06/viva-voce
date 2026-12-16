@@ -1,0 +1,633 @@
+"""Server locale: serve l'interfaccia, salva i dati e fa da ponte verso l'AI.
+
+Ascolta solo su 127.0.0.1. Ogni richiesta che cambia qualcosa deve portare l'intestazione
+X-VV-Token con il codice generato all'avvio, così un sito esterno non può usare il programma.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import sys
+import mimetypes
+import re
+import secrets
+import threading
+import time
+import traceback
+import urllib.parse
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import ingest
+from .ai import AIError, Router, parse_json
+from .store import COLLS, ID_RE, Store
+
+# Nell'eseguibile (PyInstaller) i file dell'interfaccia stanno nella cartella interna del pacchetto.
+WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "web"
+FIG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
+MAX_UPLOAD = 300 * 1024 * 1024
+PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
+VERSION = "1.1.0"
+
+
+def rid(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:12]}"
+
+
+class App:
+    def __init__(self, root: Path):
+        self.root = root
+        self.store = Store(root)
+        self.router = Router(root / "ai-lavoro", self.store.settings)
+        self.token = secrets.token_urlsafe(24)
+        self.jobs: dict[str, dict] = {}
+        self.port = 0
+        self.last_seen = time.time()   # ultima richiesta della finestra (battito ogni 15 s)
+        self.bye_at: float | None = None  # la finestra ha detto che si sta chiudendo
+        self.quit = threading.Event()
+
+    def touch(self) -> None:
+        self.last_seen = time.time()
+        self.bye_at = None
+
+    def busy(self) -> bool:
+        return any(j["status"] == "running" for j in self.jobs.values())
+
+    def start_job(self, kind: str, fn, message: str) -> str:
+        """Lavoro lungo in un thread; la pagina lo segue con /api/jobs/<id>."""
+        jid = rid("job")
+        job = {"id": jid, "kind": kind, "status": "running", "i": 0, "n": 0, "message": message, "error": None, "code": None,
+               "result": None, "cancel": threading.Event(), "at": time.time()}
+        self.jobs[jid] = job
+
+        def run():
+            try:
+                job["result"] = fn(job)
+                job["status"] = "done"
+            except AIError as e:
+                job.update(status="error", error=e.message, code=e.code)
+            except Exception as e:  # pragma: no cover
+                traceback.print_exc()
+                job.update(status="error", error=f"Errore inatteso: {e}", code="internal")
+        threading.Thread(target=run, daemon=True).start()
+        return jid
+
+    # ------------------------------------------------------------ caricamento materiali
+    def ingest(self, subject_id: str, name: str, data: bytes) -> dict:
+        if not self.store.get("subjects", subject_id):
+            raise ValueError("Materia non trovata.")
+        mid = rid("m")
+        ex = ingest.read_any(name, data, self.root / "figure", mid)
+        if len(ex.text.strip()) < 200 and not ex.figures:
+            raise ValueError(f"«{name}»: poco o nessun testo leggibile. Se è una scansione senza grafici, incolla il testo.")
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else "txt"
+        (self.root / "materiali" / f"{mid}.{ext if re.match(r'^[a-z0-9]{1,6}$', ext) else 'bin'}").write_bytes(data)
+        return self._save_material(subject_id, mid, name, ex)
+
+    def ingest_images(self, subject_id: str, name: str, items: list[tuple[str, bytes]]) -> dict:
+        """Più immagini scelte insieme diventano un solo materiale: una sola analisi le collega agli argomenti."""
+        if not self.store.get("subjects", subject_id):
+            raise ValueError("Materia non trovata.")
+        if not items:
+            raise ValueError("Nessuna immagine ricevuta.")
+        mid = rid("m")
+        ex = ingest.read_images(items, self.root / "figure", mid)
+        return self._save_material(subject_id, mid, name or items[0][0], ex)
+
+    def _save_material(self, subject_id: str, mid: str, name: str, ex) -> dict:
+        text = ex.text
+        self.store.text_path(mid).write_text(text, "utf-8")
+        self.store.pages_path(mid).write_text(json.dumps(ex.pages, ensure_ascii=False), "utf-8")
+        now = int(time.time() * 1000)
+        figs = []
+        for k, f in enumerate(ex.figures):
+            figs.append({"id": rid("f"), "materialId": mid, "subjectId": subject_id, "page": f.page, "file": f.file,
+                         "w": f.width, "h": f.height, "kind": f.kind, "caption": f.caption, "context": f.context,
+                         "useful": None, "title": "", "desc": "", "questions": [], "at": now + k})
+        mat = {"id": mid, "subjectId": subject_id, "name": re.sub(r"\.[^.]+$", "", name)[:120], "kind": ex.kind,
+               "chars": len(text), "pages": len(ex.pages) if ex.kind in PAGED else 0, "figures": len(figs),
+               "at": now, "analyzedAt": None, "topicCount": 0, "warnings": ex.warnings}
+        if figs:
+            self.store.put_many("figures", figs)
+        self.store.put("materials", mat)
+        return {"material": mat, "figures": figs, "warnings": ex.warnings}
+
+    def add_text(self, subject_id: str, name: str, text: str) -> dict:
+        return self.ingest(subject_id, (name or "Testo incollato") + ".txt", text.encode("utf-8"))
+
+    def delete_material(self, mid: str) -> None:
+        mat = self.store.get("materials", mid)
+        if not mat:
+            return
+        figs = [f for f in self.store.all("figures") if f.get("materialId") == mid]
+        fig_ids = {f["id"] for f in figs}
+        for t in self.store.all("topics"):
+            if t.get("materialId") == mid:
+                self.store.delete("topics", t["id"])
+            elif fig_ids & set(t.get("figures") or []):
+                t = dict(t, figures=[x for x in t["figures"] if x not in fig_ids])
+                self.store.put("topics", t)
+        for f in figs:
+            self.store.delete("figures", f["id"])
+            (self.root / "figure" / f["file"]).unlink(missing_ok=True)
+        for p in (self.root / "materiali").glob(f"{mid}.*"):
+            p.unlink(missing_ok=True)
+        self.store.delete("materials", mid)
+
+    # ------------------------------------------------------------ analisi
+    def start_analysis(self, mid: str) -> str:
+        jid = rid("job")
+        job = {"id": jid, "kind": "analysis", "materialId": mid, "status": "running", "i": 0, "n": 0, "message": "Preparo il materiale…",
+               "error": None, "code": None, "result": None, "cancel": threading.Event(), "at": time.time()}
+        self.jobs[jid] = job
+        threading.Thread(target=self._analyze, args=(job,), daemon=True).start()
+        return jid
+
+    def _segments(self, mat: dict, pages: list[str], figs: list[dict]):
+        if mat.get("kind") not in PAGED:
+            text = self.store.text_path(mat["id"]).read_text("utf-8")
+            return [(t, []) for t in _split_text(text, 30000)]
+        segs, cur, chars, cf = [], [], 0, []
+        for i, ptxt in enumerate(pages):
+            pf = [f for f in figs if f["page"] == i + 1]
+            if cur and (chars + len(ptxt) > 28000 or len(cf) + len(pf) > 10):
+                segs.append((cur, cf))
+                cur, chars, cf = [], 0, []
+            cur.append(i)
+            chars += len(ptxt)
+            cf += pf
+        if cur:
+            segs.append((cur, cf))
+        return [("\n\n".join(f"[Pagina {i + 1}]\n{pages[i].strip()}" for i in idx), cf[:14]) for idx, cf in segs]
+
+    def _analyze(self, job: dict) -> None:
+        mid = job["materialId"]
+        try:
+            mat = self.store.get("materials", mid)
+            subj = mat and self.store.get("subjects", mat["subjectId"])
+            if not mat or not subj:
+                raise ValueError("Materiale non trovato.")
+            pages = []
+            if self.store.pages_path(mid).exists():
+                pages = json.loads(self.store.pages_path(mid).read_text("utf-8"))
+            figs = sorted([f for f in self.store.all("figures") if f.get("materialId") == mid], key=lambda f: (f["page"], f["at"]))
+            segs = self._segments(mat, pages, figs)
+            job["n"] = len(segs)
+            provider = self.router.pick()
+            if not provider:
+                raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega Claude Code o Gemini.")
+            new_topics, fig_updates, updates = [], {}, []
+            last_call = 0.0
+            others = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"] and t.get("materialId") != mid]
+            others.sort(key=lambda t: t.get("at", 0))
+            others = others[:80]
+            tcode = {f"T{i + 1}": t["id"] for i, t in enumerate(others)}
+            for i, (text, sfigs) in enumerate(segs):
+                if job["cancel"].is_set():
+                    raise AIError("cancelled", "Annullato.")
+                job["i"] = i
+                job["message"] = f"Analisi della parte {i + 1} di {len(segs)}" + (f", con {len(sfigs)} figure" if sfigs else "")
+                fcode = {f"F{k + 1}": f for k, f in enumerate(sfigs)}
+                prompt = analysis_prompt(subj, mat, i + 1, len(segs), text, fcode, others)
+                images = [self.root / "figure" / f["file"] for f in sfigs]
+                if provider.name == "gemini":
+                    wait = 13 - (time.time() - last_call)
+                    if wait > 0:
+                        time.sleep(wait)
+                for attempt in range(2):
+                    try:
+                        last_call = time.time()
+                        raw = provider.complete(system=ANALYSIS_SYSTEM, messages=[{"role": "user", "content": prompt}],
+                                                tier="default", images=images, want_json=True, cancel=job["cancel"])
+                        data = parse_json(raw)
+                        break
+                    except AIError as e:
+                        if attempt == 0 and e.code in ("rate_limited", "invalid_json", "upstream") and "domani" not in e.message:
+                            job["message"] = "Rallento e riprovo…"
+                            time.sleep(35 if e.code == "rate_limited" else 3)
+                            continue
+                        raise
+                if not isinstance(data, dict):
+                    data = {"argomenti": data if isinstance(data, list) else []}
+                for fd in data.get("figure") or []:
+                    f = fcode.get(str(fd.get("id", "")).strip())
+                    if f:
+                        fig_updates[f["id"]] = fd
+                for a in data.get("argomenti") or []:
+                    figs_ids = [fcode[c]["id"] for c in _codes(a.get("figure")) if c in fcode]
+                    new_topics.append((a, figs_ids))
+                for u in data.get("aggiorna") or []:
+                    t_id = tcode.get(str(u.get("argomento", "")).strip())
+                    if t_id:
+                        updates.append((t_id, _strs(u.get("punti_nuovi")), [fcode[c]["id"] for c in _codes(u.get("figure")) if c in fcode]))
+            self._apply(subj, mat, new_topics, fig_updates, updates)
+            job["status"] = "done"
+            job["result"] = {"topics": len(new_topics), "figures": sum(1 for v in fig_updates.values() if v.get("utile") is not False), "updated": len(updates)}
+            job["message"] = "Analisi completata."
+        except AIError as e:
+            job["status"] = "cancelled" if e.code == "cancelled" else "error"
+            job["error"], job["code"] = e.message, e.code
+        except Exception as e:  # pragma: no cover
+            traceback.print_exc()
+            job["status"], job["error"], job["code"] = "error", f"Errore inatteso: {e}", "internal"
+
+    def _apply(self, subj, mat, new_topics, fig_updates, updates) -> None:
+        mid = mat["id"]
+        figs = {f["id"]: f for f in self.store.all("figures") if f.get("materialId") == mid}
+        changed_figs = []
+        for fid, fd in fig_updates.items():
+            f = dict(figs[fid])
+            f.update({"useful": fd.get("utile") is not False, "type": str(fd.get("tipo") or f.get("kind") or "")[:30],
+                      "title": str(fd.get("titolo") or "")[:160], "desc": str(fd.get("descrizione") or "")[:2500],
+                      "questions": _strs(fd.get("domande"))[:3]})
+            changed_figs.append(f)
+        if changed_figs:
+            self.store.put_many("figures", changed_figs)
+        useful = {f["id"] for f in self.store.all("figures") if f.get("materialId") == mid and f.get("useful") is not False}
+        # argomenti già ricavati da questo materiale: tengo i progressi di quelli con lo stesso titolo
+        old = {t["title"].lower(): t for t in self.store.all("topics") if t.get("materialId") == mid}
+        keep = set()
+        now = int(time.time() * 1000)
+        out = []
+        for k, (a, fids) in enumerate(new_topics):
+            nt = _norm_topic(a, subj["id"], mid, now + k)
+            nt["figures"] = [x for x in fids if x in useful]
+            prev = old.get(nt["title"].lower())
+            if prev:
+                keep.add(prev["id"])
+                nt = dict(prev, summary=nt["summary"], points=nt["points"], questions=nt["questions"], links=nt["links"], figures=nt["figures"])
+            out.append(nt)
+        for t in old.values():
+            if t["id"] not in keep:
+                self.store.delete("topics", t["id"])
+        if out:
+            self.store.put_many("topics", out)
+        for t_id, pts, fids in updates:
+            t = self.store.get("topics", t_id)
+            if not t:
+                continue
+            pts_old = list(t.get("points") or [])
+            low = {p.lower() for p in pts_old}
+            pts_new = pts_old + [p for p in pts if p.lower() not in low]
+            fl = list(dict.fromkeys(list(t.get("figures") or []) + [x for x in fids if x in useful]))
+            mats = list(dict.fromkeys(list(t.get("materials") or []) + [mid]))
+            self.store.put("topics", dict(t, points=pts_new[:24], figures=fl, materials=mats))
+        cur = self.store.get("materials", mid)
+        if cur:
+            self.store.put("materials", dict(cur, analyzedAt=now, topicCount=len(out), linked=len(updates)))
+
+
+# ------------------------------------------------------------------ istruzioni per l'analisi
+ANALYSIS_SYSTEM = ("Sei un docente universitario italiano di Medicina e Chirurgia. Prepari schede d'esame orale precise e fedeli "
+                   "al materiale del corso. Rispondi sempre e solo con JSON valido, in italiano.")
+
+
+def analysis_prompt(subj: dict, mat: dict, i: int, n: int, text: str, fcode: dict, others: list) -> str:
+    notes = f"\nIl docente interroga così: {subj['notes']} Tienine conto nei punti." if subj.get("notes") else ""
+    part = f"la parte {i} di {n} di " if n > 1 else ""
+    kinds = {"raster": "immagine", "vettoriale": "disegno vettoriale", "tabella": "tabella", "pagina": "pagina intera scansionata",
+             "misto": "immagine con disegni", "immagine": "immagine caricata dallo studente"}
+    only_images = mat.get("kind") == "immagini"
+    figs = "\n".join(
+        f"[{c}] pagina {f['page']}, {kinds.get(f['kind'], f['kind'])}" + (f", didascalia: {f['caption']}" if f.get("caption") else "")
+        + (f", titolo della slide: {f['context']}" if f.get("context") else "") for c, f in fcode.items()) or "(nessuna figura in questa parte)"
+    existing = ""
+    if others:
+        lst = "\n".join(f"[T{k + 1}] {t['title']}" for k, t in enumerate(others))
+        existing = (f"\nARGOMENTI GIÀ PRESENTI IN QUESTA MATERIA (ricavati da altri materiali):\n{lst}\n"
+                    "Se questo materiale tratta un argomento già presente, non creare un doppione: mettilo in \"aggiorna\" con il codice T, "
+                    "i punti nuovi che questo materiale aggiunge (anche nessuno) e le figure che lo illustrano. Crea argomenti nuovi solo per ciò che manca.\n")
+    what = ("una raccolta di immagini (grafici, schemi, tabelle) caricate dallo studente; il testo di ogni «pagina» è solo il nome del file"
+            if only_images else "un materiale del corso (sbobina di lezione o slide)")
+    many = ("Da 0 a 6 argomenti: prima collega ogni figura agli argomenti già presenti che illustra (in \"aggiorna\"); crea un argomento nuovo "
+            "solo se una figura tratta qualcosa che manca e ne ricavi abbastanza per interrogare." if only_images
+            else "Da 2 a 10 argomenti secondo la densità del testo. Ignora saluti, parti organizzative e divagazioni.")
+    return f"""Qui sotto c'è {part}{what}, materia «{subj['name']}». Costruisci le schede degli argomenti su cui puoi interrogare lo studente all'orale e collega a ogni argomento i grafici e le figure che lo illustrano.{notes}
+
+Regole:
+- Usa solo i contenuti presenti nel testo e nelle immagini allegate, senza aggiungere argomenti esterni. Correggi i termini tecnici storpiati dalla trascrizione.
+- Un argomento è ciò che si chiede in una domanda d'esame orale (per esempio "Ciclo cardiaco: fasi e diagramma di Wiggers", non "Fisiologia cardiaca"). {many}
+- Per ogni argomento: "titolo" breve e specifico; "sintesi" in una o due frasi; "punti": da 5 a 12 punti che una risposta completa deve toccare, ognuno una frase breve con i dettagli specifici (nomi, numeri, classificazioni, meccanismi, eccezioni, correlazioni cliniche); "domande": due o tre domande come le farebbe il docente all'orale; "collegamenti": da zero a tre; "figure": i codici delle figure che illustrano quell'argomento.
+{existing}
+FIGURE
+Le figure F1, F2… sono allegate come immagini, nello stesso ordine dell'elenco qui sotto. Guardale una per una e per ciascuna scrivi in "figure":
+- "utile": false se è decorativa (logo, foto generica, sfondo, icona) o illeggibile; true se aiuta a spiegare o a interrogare;
+- "tipo": grafico, schema, tabella, immagine o pagina;
+- "titolo": breve, che dica cosa mostra (per esempio "Diagramma di Wiggers: pressioni nel ciclo cardiaco");
+- "descrizione": cosa mostra, in modo preciso, così che chi non la vede possa capirla e valutare una risposta: assi con unità di misura, curve o strutture, fasi e punti notevoli con i valori, cosa dimostra. Da 3 a 8 frasi;
+- "domande": una o due domande d'esame che si fanno guardando la figura (per esempio "Mi indichi sul grafico la fase di eiezione e mi spieghi perché la pressione aortica sale").
+Se una figura è una pagina scansionata, leggine anche il testo e usalo per gli argomenti.
+
+ELENCO DELLE FIGURE
+{figs}
+
+Rispondi solo con JSON:
+{{"argomenti": [{{"titolo": "…", "sintesi": "…", "punti": ["…"], "domande": ["…"], "collegamenti": ["…"], "figure": ["F1"]}}],
+ "aggiorna": [{{"argomento": "T1", "punti_nuovi": ["…"], "figure": ["F2"]}}],
+ "figure": [{{"id": "F1", "utile": true, "tipo": "grafico", "titolo": "…", "descrizione": "…", "domande": ["…"]}}]}}
+
+MATERIALE «{mat['name']}»:
+\"\"\"
+{text}
+\"\"\""""
+
+
+def _strs(x) -> list[str]:
+    return [str(v).strip() for v in x if str(v or "").strip()] if isinstance(x, list) else []
+
+
+def _codes(x) -> list[str]:
+    return [s.upper() for s in _strs(x)]
+
+
+def _norm_topic(a: dict, sid: str, mid: str, at: int) -> dict:
+    a = a if isinstance(a, dict) else {}
+    return {"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid], "src": "materiale",
+            "title": str(a.get("titolo") or "Argomento").strip()[:160], "summary": str(a.get("sintesi") or "").strip()[:700],
+            "points": [p[:400] for p in _strs(a.get("punti"))[:16]], "questions": [p[:300] for p in _strs(a.get("domande"))[:5]],
+            "links": [p[:300] for p in _strs(a.get("collegamenti"))[:4]], "figures": [],
+            "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": at}
+
+
+def _split_text(text: str, mx: int) -> list[str]:
+    out, cur = [], ""
+    for p in re.split(r"\n\s*\n", text):
+        while len(p) > mx:
+            cut = p.rfind(". ", 0, mx)
+            cut = cut if cut > mx * 0.5 else mx
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(p[:cut + 1])
+            p = p[cut + 1:]
+        if cur and len(cur) + len(p) + 2 > mx:
+            out.append(cur)
+            cur = ""
+        cur += ("\n\n" if cur else "") + p
+    if cur.strip():
+        out.append(cur)
+    return [s for s in out if s.strip()]
+
+
+# ------------------------------------------------------------------ HTTP
+def make_handler(app: App):
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "VivaVoce"
+
+        def log_message(self, *a):  # silenzio nel terminale
+            pass
+
+        # -------------------------------------------------------- utilità
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").split(":")[0]
+            return host in ("127.0.0.1", "localhost")
+
+        def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _err(self, code: int, msg: str, ecode: str = "error"):
+            self._json({"error": msg, "code": ecode}, code)
+
+        def _body(self) -> bytes:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_UPLOAD:
+                raise ValueError("File troppo grande.")
+            return self.rfile.read(n) if n else b""
+
+        def _jbody(self):
+            b = self._body()
+            return json.loads(b.decode("utf-8")) if b else None
+
+        def _auth(self) -> bool:
+            if not self._host_ok() or self.headers.get("X-VV-Token") != app.token:
+                self._err(403, "Richiesta non autorizzata.", "forbidden")
+                return False
+            app.touch()
+            return True
+
+        # -------------------------------------------------------- GET
+        def do_GET(self):
+            if not self._host_ok():
+                return self._err(403, "Host non valido.", "forbidden")
+            path = urllib.parse.urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                html = (WEB / "index.html").read_text("utf-8").replace("__VV_TOKEN__", app.token).replace("__VV_VERSION__", VERSION)
+                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8",
+                                  {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:"})
+            if path in ("/app.js", "/style.css"):
+                f = WEB / path[1:]
+                ctype = "text/javascript" if path.endswith(".js") else "text/css"  # fisso: su Windows il registro può sbagliare
+                return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
+            if path.startswith("/figure/"):
+                name = path.rsplit("/", 1)[-1]
+                f = app.root / "figure" / name
+                if FIG_RE.match(name) and f.exists():
+                    return self._send(200, f.read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
+                return self._err(404, "Figura non trovata.")
+            if path == "/api/ping":
+                return self._json({"app": "vivavoce", "version": VERSION})
+            if not self._auth():
+                return
+            if path == "/api/alive":
+                return self._json({"ok": True, "home": str(app.root)})
+            if path == "/api/state":
+                return self._json(app.store.snapshot())
+            if path == "/api/providers":
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                return self._json(app.router.statuses(refresh=q.get("refresh") == ["1"]))
+            m = re.match(r"^/api/jobs/([\w-]+)$", path)
+            if m:
+                j = app.jobs.get(m.group(1))
+                if not j:
+                    return self._err(404, "Lavoro non trovato.")
+                return self._json({k: v for k, v in j.items() if k != "cancel"})
+            m = re.match(r"^/api/text/([\w-]+)$", path)
+            if m:
+                p = app.store.text_path(m.group(1))
+                return self._json({"text": p.read_text("utf-8") if p.exists() else ""})
+            return self._err(404, "Non trovato.")
+
+        # -------------------------------------------------------- scritture
+        def do_PUT(self):
+            if not self._auth():
+                return
+            path = urllib.parse.urlparse(self.path).path
+            try:
+                m = re.match(r"^/api/doc/(\w+)/([A-Za-z0-9_.~:@+-]+)$", path)
+                if m:
+                    coll, did = m.groups()
+                    obj = self._jbody()
+                    if coll not in COLLS + ("sessions",) or not isinstance(obj, dict) or obj.get("id") != did:
+                        return self._err(400, "Documento non valido.")
+                    app.store.put(coll, obj)
+                    return self._json({"ok": True})
+                if path == "/api/settings":
+                    patch = self._jbody() or {}
+                    allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
+                               "claudeModel", "claudeQuickModel", "claudePath", "onboarded"}
+                    app.store.update_settings({k: v for k, v in patch.items() if k in allowed})
+                    if "claudePath" in patch:
+                        app.router.claude._bin = None
+                    return self._json({"ok": True, "settings": app.store.snapshot()["settings"]})
+                if path == "/api/current":
+                    app.store.set_current(self._jbody())
+                    return self._json({"ok": True})
+                return self._err(404, "Non trovato.")
+            except ValueError as e:
+                return self._err(400, str(e))
+
+        def do_DELETE(self):
+            if not self._auth():
+                return
+            path = urllib.parse.urlparse(self.path).path
+            m = re.match(r"^/api/doc/(\w+)/([A-Za-z0-9_.~:@+-]+)$", path)
+            if m:
+                coll, did = m.groups()
+                if coll == "materials":
+                    app.delete_material(did)
+                elif coll in COLLS + ("sessions",):
+                    app.store.delete(coll, did)
+                else:
+                    return self._err(400, "Raccolta non valida.")
+                return self._json({"ok": True})
+            if path == "/api/current":
+                app.store.set_current(None)
+                return self._json({"ok": True})
+            return self._err(404, "Non trovato.")
+
+        def do_POST(self):
+            u = urllib.parse.urlparse(self.path)
+            path, q = u.path, urllib.parse.parse_qs(u.query)
+            if path == "/api/bye":  # navigator.sendBeacon non può mandare intestazioni: token nella query
+                self._body()
+                if self._host_ok() and q.get("t", [""])[0] == app.token:
+                    app.bye_at = time.time()
+                return self._send(204, b"", "text/plain")
+            if not self._auth():
+                return
+            try:
+                if path == "/api/upload":
+                    data = self._body()
+                    res = app.ingest(q.get("subject", [""])[0], q.get("name", ["file"])[0], data)
+                    return self._json(res)
+                if path == "/api/upload-images":
+                    b = self._jbody() or {}
+                    files = b.get("files") or []
+                    if not isinstance(files, list) or len(files) > 80:
+                        return self._err(400, "Al massimo 80 immagini per volta.")
+                    items = [(str(f.get("name") or f"immagine-{k + 1}.png"), base64.b64decode(str(f.get("data") or ""), validate=False))
+                             for k, f in enumerate(files) if isinstance(f, dict)]
+                    return self._json(app.ingest_images(str(b.get("subject", "")), str(b.get("name", ""))[:120], items))
+                if path == "/api/paste":
+                    b = self._jbody() or {}
+                    return self._json(app.add_text(str(b.get("subject", "")), str(b.get("name", "")), str(b.get("text", ""))))
+                m = re.match(r"^/api/materials/([\w-]+)/analyze$", path)
+                if m:
+                    if not app.store.get("materials", m.group(1)):
+                        return self._err(404, "Materiale non trovato.")
+                    running = [j for j in app.jobs.values() if j["status"] == "running" and j.get("kind", "analysis") == "analysis"]
+                    if running:
+                        return self._err(409, "C'è già un'analisi in corso: aspetta che finisca.", "busy")
+                    return self._json({"job": app.start_analysis(m.group(1))})
+                m = re.match(r"^/api/jobs/([\w-]+)/cancel$", path)
+                if m:
+                    j = app.jobs.get(m.group(1))
+                    if j:
+                        j["cancel"].set()
+                    return self._json({"ok": True})
+                if path == "/api/ai":
+                    return self._ai(self._jbody() or {})
+                if path == "/api/quit":
+                    self._json({"ok": True})
+                    app.quit.set()
+                    return
+                if path == "/api/claude/install":
+                    if any(j["status"] == "running" and j.get("kind") == "install" for j in app.jobs.values()):
+                        return self._err(409, "Installazione già in corso.", "busy")
+                    return self._json({"job": app.start_job("install", lambda job: app.router.claude.install(job),
+                                                            "Scarico Claude Code dal sito di Anthropic…")})
+                if path == "/api/claude/login":
+                    app.router.claude.open_login(app.root)
+                    return self._json({"ok": True})
+                return self._err(404, "Non trovato.")
+            except ValueError as e:
+                return self._err(400, str(e))
+            except AIError as e:
+                return self._err(502, e.message, e.code)
+
+        # -------------------------------------------------------- AI in streaming
+        def _ai(self, b: dict):
+            system = str(b.get("system") or "")
+            msgs = [{"role": "assistant" if m.get("role") == "assistant" else "user", "content": str(m.get("content") or "")}
+                    for m in (b.get("messages") or []) if str(m.get("content") or "").strip()]
+            if not msgs or msgs[-1]["role"] != "user":
+                return self._err(400, "Richiesta non valida.")
+            images = []
+            for fid in (b.get("figures") or [])[:6]:
+                f = app.store.get("figures", str(fid))
+                if f and (app.root / "figure" / f["file"]).exists():
+                    images.append(app.root / "figure" / f["file"])
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            cancel = threading.Event()
+            last = [0.0, 0]
+
+            def emit(obj) -> bool:
+                try:
+                    self.wfile.write(b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n\n")
+                    self.wfile.flush()
+                    return True
+                except Exception:
+                    cancel.set()
+                    return False
+
+            def on_text(t: str):
+                now = time.time()
+                if now - last[0] > 0.08 or len(t) - last[1] > 300:
+                    last[0], last[1] = now, len(t)
+                    emit({"t": "text", "text": t})
+
+            emit({"t": "start"})
+            try:
+                text, who = app.router.complete(system=system, messages=msgs, tier=str(b.get("tier") or "default"),
+                                                images=images or None, want_json=bool(b.get("json")), on_text=on_text, cancel=cancel)
+                emit({"t": "done", "text": text, "provider": who})
+            except AIError as e:
+                emit({"t": "error", "code": e.code, "message": e.message})
+            except Exception as e:  # pragma: no cover
+                traceback.print_exc()
+                emit({"t": "error", "code": "internal", "message": f"Errore inatteso: {e}"})
+
+    return H
+
+
+def serve(root: Path, port: int = 8765) -> tuple[ThreadingHTTPServer, App]:
+    app = App(root)
+    handler = make_handler(app)
+    last_err = None
+    for p in [port] + list(range(port + 1, port + 30)) + [0]:
+        try:
+            httpd = ThreadingHTTPServer(("127.0.0.1", p), handler)
+            httpd.daemon_threads = True
+            app.port = httpd.server_address[1]
+            return httpd, app
+        except OSError as e:
+            last_err = e
+    raise RuntimeError(f"Nessuna porta libera: {last_err}")

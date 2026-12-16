@@ -1,0 +1,85 @@
+# Viva voce
+
+Simulatore d'esame orale. Carichi slide e sbobine, Viva voce ritaglia i grafici e ricava gli argomenti d'esame. Poi un docente AI ti interroga a voce: ti mostra i grafici e ti chiede di interpretarli, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi, con il verbale di cosa ripassare.
+
+Funziona sul tuo computer: i dati restano lì.
+
+## Installazione
+
+Non serve installare altro: Python e le librerie sono già dentro.
+
+**Windows 10 o 11**
+
+1. Apri `Viva voce Setup.exe`.
+2. Se compare «Windows ha protetto il PC», premi «Ulteriori informazioni» e poi «Esegui comunque».
+3. Premi «Avanti» e poi «Fine».
+
+Viva voce si apre da solo, e trovi la sua icona sul desktop e nel menu Start. Non servono permessi di amministratore.
+
+**Mac**
+
+Scegli il file giusto: `Viva voce Mac Apple Silicon.dmg` per i Mac con chip M1 o successivi, `Viva voce Mac Intel.dmg` per quelli più vecchi.
+
+1. Apri il `.dmg` e trascina «Viva voce» nella cartella Applicazioni.
+2. Apri l'app. La prima volta macOS la blocca, perché non è firmata da Apple.
+3. Vai in Impostazioni di Sistema, poi Privacy e sicurezza, scorri in basso e premi «Apri comunque». Serve solo la prima volta.
+
+Se macOS dice che l'app è «danneggiata», apri il Terminale e scrivi:
+`xattr -dr com.apple.quarantine "/Applications/Viva voce.app"`
+
+**Su tutti i sistemi**
+
+Viva voce si apre in una finestra di Edge o di Chrome; sul Mac, se mancano entrambi, usa Safari. Quando chiudi la finestra, il programma si chiude da solo dopo pochi secondi.
+
+## Collegare l'AI
+
+**Claude Code** (piano Pro, Max, Ultra, Team o Enterprise)
+
+1. Nella schermata iniziale premi «Collega Claude Code». Viva voce scarica e installa il programma ufficiale di Anthropic.
+2. Si apre la pagina di accesso: entra con il tuo account Claude.
+3. Torna su Viva voce, che diventa verde da solo.
+
+Viva voce non vede né salva le tue credenziali. Le interrogazioni consumano i limiti d'uso del tuo piano.
+
+**Gemini** (gratis)
+
+1. Apri [aistudio.google.com/apikey](https://aistudio.google.com/apikey), accedi con Google e crea una chiave.
+2. Copia la chiave. In Viva voce vai su Impostazioni, incollala e premi «Salva chiave».
+
+I limiti giornalieri sono bassi. Inoltre Google può usare i testi inviati per migliorare i propri servizi.
+
+## Come si usa
+
+1. **Crea una materia.** Se scrivi come interroga il tuo professore, il docente lo imita.
+2. **Aggiungi il materiale.** Puoi caricare PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. I grafici dei PDF vengono ritagliati da soli.
+3. **Ricava argomenti e grafici.** L'AI divide il materiale in argomenti d'esame, con i punti attesi. Poi descrive ogni grafico e lo collega all'argomento giusto.
+4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Rispondi a voce con il microfono oppure scrivendo.
+5. **Leggi il verbale.** Contiene il voto in trentesimi, le lacune di ogni argomento e cosa ripassare.
+
+Su ogni argomento trovi anche «Spiegamelo con i grafici».
+
+**Grafici da altri programmi**, come pagine web o app interattive: fai gli screenshot e caricali come immagini. Se li scegli insieme diventano un solo materiale. In alternativa apri la pagina, premi Ctrl+P e salvala come PDF.
+
+## Dove sono i dati
+
+I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup o per cambiare computer, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.
+
+Solo due cose escono dal computer:
+
+- i testi e le immagini inviati all'AI che hai scelto (Anthropic oppure Google);
+- l'audio della dettatura, che il browser trascrive con i servizi di Microsoft (Edge), Google (Chrome) o Apple (Safari).
+
+## Problemi frequenti
+
+- **Il microfono non funziona.** Quando il browser chiede l'accesso al microfono, premi «Consenti». Sul Mac controlla anche Impostazioni di Sistema, poi Privacy e sicurezza, poi Microfono.
+- **Compare «Viva voce non risponde».** Il programma si è chiuso: riaprilo dalla sua icona.
+- **Compare «Limite gratuito di Gemini raggiunto».** Aspetta il giorno dopo, oppure collega Claude Code.
+- **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.
+
+## Per chi sviluppa
+
+- **Avvio da sorgente:** `uv run vivavoce.py`. In alternativa usa i file «Avvia Viva voce», che scaricano da soli uv e Python.
+- **Collaudi:** `uv run tests/run_all.py`.
+- **Installatori:** si costruiscono con `.github/workflows/costruisci.yml` oppure con `packaging/costruisci-windows.ps1` e `packaging/costruisci-mac.sh`.
+
+Tutti i dettagli sono in `CLAUDE.md`.

@@ -1,0 +1,32 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pymupdf>=1.24,<2", "python-docx>=1.1,<2", "matplotlib", "numpy", "pillow", "playwright==1.63.0"]
+# ///
+"""Tutti i collaudi, senza consumare il piano Claude né quote Gemini (AI finte).
+
+    uv run tests/run_all.py            # la prima volta: uv run --with playwright==1.63.0 playwright install chromium
+    uv run tests/run_all.py --no-ui    # senza il collaudo dell'interfaccia nel browser
+"""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+work = Path(tempfile.mkdtemp(prefix="vv-tests-"))
+samples, shots = work / "samples", work / "screenshot"
+steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
+         ("motore + Claude Code finto", ["test_backend.py", samples]),
+         ("via gratuita Gemini finta", ["test_gemini.py", samples])]
+if "--no-ui" not in sys.argv:
+    steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))
+    steps.append(("primo avvio: Claude Code con un clic", ["e2e_setup.py", shots]))
+failed = []
+for title, (script, *args) in steps:
+    print(f"\n=== {title} ===", flush=True)
+    if subprocess.run([sys.executable, str(HERE / script), *map(str, args)]).returncode:
+        failed.append(title)
+print("\n" + ("TUTTO OK" if not failed else "FALLITI: " + ", ".join(failed)))
+if "--no-ui" not in sys.argv:
+    print("Screenshot dell'interfaccia:", shots)
+sys.exit(1 if failed else 0)

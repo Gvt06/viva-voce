@@ -1,0 +1,323 @@
+"""Lettura dei materiali: testo per pagina e grafici dai PDF, testo da Word e file di testo.
+
+I grafici dei PDF si trovano in due modi:
+- immagini raster inserite nella pagina (foto, grafici esportati come immagine);
+- disegni vettoriali (assi, curve, tabelle disegnate) raggruppati con cluster_drawings.
+Ogni riquadro viene allargato per includere le etichette vicine (assi, legende) e
+salvato come PNG. Le pagine senza testo che sono una sola immagine (scansioni)
+diventano una figura intera: l'AI le legge dall'immagine.
+"""
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+try:
+    import pymupdf as fitz  # PyMuPDF >= 1.24
+except ImportError:  # pragma: no cover
+    import fitz  # type: ignore
+
+CAPTION_RE = re.compile(r"^\s*(fig\.?|figura|grafico|tabella|schema|immagine|tab\.)\s*\d*", re.I)
+
+
+@dataclass
+class Figure:
+    page: int                 # numero di pagina, da 1
+    rect: tuple               # x0, y0, x1, y1 in punti
+    kind: str                 # "raster", "vettoriale", "tabella", "misto", "pagina", "immagine"
+    file: str = ""            # nome del PNG salvato
+    width: int = 0
+    height: int = 0
+    caption: str = ""         # didascalia trovata vicino al grafico
+    context: str = ""         # titolo della pagina / testo vicino
+
+
+@dataclass
+class Extracted:
+    pages: list[str] = field(default_factory=list)   # testo di ogni pagina
+    figures: list[Figure] = field(default_factory=list)
+    kind: str = "testo"                               # "pdf", "docx", "testo"
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        if self.kind == "pdf":
+            return "\n\n".join(f"[Pagina {i + 1}]\n{t.strip()}" for i, t in enumerate(self.pages) if t.strip())
+        return "\n\n".join(self.pages)
+
+
+def clean(t: str) -> str:
+    t = t.replace("\r", "").replace(" ", " ")
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r" ?\n ?", "\n", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    return t.strip()
+
+
+# ---------------------------------------------------------------- rettangoli
+
+def _merge(rects: list, gap: float) -> list:
+    """Unisce i rettangoli che si toccano o distano meno di gap."""
+    rects = [fitz.Rect(r) for r in rects]
+    changed = True
+    while changed:
+        changed = False
+        out: list = []
+        for r in rects:
+            for i, o in enumerate(out):
+                grown = fitz.Rect(o.x0 - gap, o.y0 - gap, o.x1 + gap, o.y1 + gap)
+                if grown.intersects(r):
+                    out[i] = o | r
+                    changed = True
+                    break
+            else:
+                out.append(fitz.Rect(r))
+        rects = out
+    return rects
+
+
+def _expand_with_labels(r, words, page_rect, margin: float = 18):
+    """Allarga il riquadro alle parole brevi appena fuori dal bordo (assi, unità, legende)."""
+    r = fitz.Rect(r)
+    for _ in range(2):
+        zone = fitz.Rect(r.x0 - margin, r.y0 - margin, r.x1 + margin, r.y1 + margin)
+        for w in words:
+            wr = fitz.Rect(w[:4])
+            if wr.intersects(zone) and not wr in r and len(w[4]) <= 24:
+                r |= wr
+    return (r + (-4, -4, 4, 4)) & page_rect
+
+
+def _page_title(page) -> str:
+    """Il testo con il carattere più grande nella metà alta della pagina."""
+    best, size = "", 0.0
+    try:
+        d = page.get_text("dict")
+    except Exception:
+        return ""
+    h = page.rect.height
+    for b in d.get("blocks", []):
+        for line in b.get("lines", []):
+            spans = line.get("spans", [])
+            txt = "".join(s.get("text", "") for s in spans).strip()
+            if not txt or len(txt) < 3:
+                continue
+            sz = max((s.get("size", 0) for s in spans), default=0)
+            if line["bbox"][1] < h * 0.45 and sz > size + 0.5:
+                best, size = txt, sz
+    return best[:160]
+
+
+def _caption(r, words) -> str:
+    """Didascalia sotto o sopra il grafico (riga che inizia con Fig., Figura, Grafico…)."""
+    lines: dict = {}
+    for w in words:
+        wr = fitz.Rect(w[:4])
+        below = 0 <= wr.y0 - r.y1 <= 40
+        above = 0 <= r.y0 - wr.y1 <= 30
+        if (below or above) and wr.x1 > r.x0 - 20 and wr.x0 < r.x1 + 20:
+            key = (w[5], w[6])  # blocco, riga
+            lines.setdefault(key, []).append(w)
+    for key in sorted(lines):
+        txt = " ".join(w[4] for w in sorted(lines[key], key=lambda w: w[0]))
+        if CAPTION_RE.match(txt):
+            return txt[:200]
+    return ""
+
+
+def find_figures(page, min_frac: float = 0.02):
+    """Restituisce una lista di (Rect, tipo) dei grafici della pagina."""
+    pr = page.rect
+    parea = pr.width * pr.height
+    words = page.get_text("words")
+    text_len = sum(len(w[4]) for w in words)
+    cands = []
+
+    images = []
+    try:
+        infos = page.get_image_info(xrefs=True)
+    except Exception:
+        infos = []
+    for info in infos:
+        r = fitz.Rect(info["bbox"]) & pr
+        if r.is_empty or r.width < 36 or r.height < 36:
+            continue
+        images.append(r)
+
+    # pagina scansionata: quasi niente testo e un'immagine che copre la pagina
+    if text_len < 40 and any(r.get_area() > 0.6 * parea for r in images):
+        return [(fitz.Rect(pr), fitz.Rect(pr), "pagina")]
+
+    for r in images:
+        if min_frac * parea <= r.get_area() <= 0.95 * parea:
+            cands.append((r, "raster"))
+
+    try:
+        drawings = page.get_drawings()
+    except Exception:
+        drawings = []
+    # gli sfondi a pagina intera unirebbero tutto in un solo blocco: li tolgo
+    drawings = [d for d in drawings if fitz.Rect(d["rect"]).get_area() < 0.85 * parea]
+    if drawings:
+        try:
+            clusters = page.cluster_drawings(drawings=drawings, x_tolerance=10, y_tolerance=10)
+        except Exception:
+            clusters = [fitz.Rect(d["rect"]) for d in drawings]
+        for c in clusters:
+            r = fitz.Rect(c) & pr
+            if r.is_empty or r.width < 60 or r.height < 40:
+                continue
+            area = r.get_area()
+            if area < min_frac * parea or area > 0.9 * parea:
+                continue
+            inside = [d for d in drawings if fitz.Rect(d["rect"]).intersects(r)]
+            paths = len(inside)
+            items = sum(len(d.get("items", [])) for d in inside)
+            kinds = {it[0] for d in inside for it in d.get("items", [])}
+            txt_area = sum(fitz.Rect(w[:4]).get_area() for w in words if fitz.Rect(w[:4]) in r)
+            if paths <= 2 and items < 30:
+                continue  # una cornice, una barra o una forma decorativa
+            if paths <= 4 and txt_area > 0.08 * area:
+                continue  # un riquadro che contiene testo
+            if kinds <= {"re", "qu"} and paths < 6:
+                continue  # pochi rettangoli: non è una tabella
+            cands.append((r, "tabella" if kinds <= {"re", "qu", "l"} and paths >= 6 and "c" not in kinds and txt_area > 0.05 * area else "vettoriale"))
+
+    if not cands:
+        return []
+    merged = _merge([r for r, _ in cands], gap=10)
+    out = []
+    for m in merged:
+        ks = {k for r, k in cands if fitz.Rect(r).intersects(m)}
+        kind = "misto" if len(ks) > 1 else (ks.pop() if ks else "vettoriale")
+        if m.get_area() > 0.92 * parea:
+            m = fitz.Rect(pr)
+        out.append((m, _expand_with_labels(m, words, pr), kind))
+    return out
+
+
+def _render(page, rect, path: Path, max_px: int = 1400) -> tuple[int, int]:
+    longest = max(rect.width, rect.height) / 72.0
+    dpi = max(72, min(220, int(max_px / max(longest, 0.1))))
+    pix = page.get_pixmap(clip=rect, dpi=dpi, alpha=False)
+    pix.save(str(path))
+    return pix.width, pix.height
+
+
+# ---------------------------------------------------------------- lettori
+
+def read_pdf(data: bytes, fig_dir: Path, prefix: str, progress=None) -> Extracted:
+    ex = Extracted(kind="pdf")
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    doc = fitz.open(stream=data, filetype="pdf")
+    n = doc.page_count
+    for pno in range(n):
+        page = doc[pno]
+        txt = clean(page.get_text("text"))
+        ex.pages.append(txt)
+        try:
+            found = find_figures(page)
+        except Exception as e:  # una pagina strana non blocca tutto
+            ex.warnings.append(f"pagina {pno + 1}: {e}")
+            found = []
+        if found:
+            words = page.get_text("words")
+            title = _page_title(page)
+            for k, (core, r, kind) in enumerate(found):
+                name = f"{prefix}-p{pno + 1}-{k + 1}.png"
+                w, h = _render(page, r, fig_dir / name)
+                ex.figures.append(Figure(page=pno + 1, rect=tuple(round(v, 1) for v in r), kind=kind, file=name,
+                                         width=w, height=h, caption=_caption(core, words), context=title))
+        if progress:
+            progress(pno + 1, n)
+    if sum(len(p) for p in ex.pages) < 50 * max(1, n) and not ex.figures:
+        ex.warnings.append("Il PDF contiene pochissimo testo leggibile.")
+    return ex
+
+
+def read_docx(data: bytes) -> Extracted:
+    import docx  # python-docx
+    d = docx.Document(io.BytesIO(data))
+    parts = []
+    for p in d.paragraphs:
+        if p.text.strip():
+            parts.append(p.text)
+    for t in d.tables:
+        for row in t.rows:
+            cells = [c.text.strip() for c in row.cells]
+            if any(cells):
+                parts.append(" | ".join(cells))
+    ex = Extracted(kind="docx", pages=[clean("\n".join(parts))])
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if any(n.startswith("word/media/") for n in z.namelist()):
+                ex.warnings.append("Le immagini dei file Word non vengono lette: per i grafici esporta il documento in PDF.")
+    except Exception:
+        pass
+    return ex
+
+
+def read_text(data: bytes, ext: str) -> Extracted:
+    for enc in ("utf-8", "utf-16", "cp1252", "latin-1"):
+        try:
+            t = data.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if ext in ("html", "htm"):
+        t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", t, flags=re.S | re.I)
+        t = re.sub(r"<br\s*/?>|</p>|</div>|</li>|</h\d>", "\n", t, flags=re.I)
+        t = re.sub(r"<[^>]+>", " ", t)
+        import html as _h
+        t = _h.unescape(t)
+    return Extracted(kind="testo", pages=[clean(t)])
+
+
+SUPPORTED = ("pdf", "docx", "txt", "md", "markdown", "html", "htm", "srt", "vtt", "csv", "rtf")
+IMAGES = ("png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp")
+
+
+def read_images(items: list[tuple[str, bytes]], fig_dir: Path, prefix: str) -> Extracted:
+    """Immagini sciolte (screenshot, grafici esportati): una «pagina» per immagine, titolo dal nome del file."""
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    ex = Extracted(kind="immagini")
+    for k, (name, data) in enumerate(items, 1):
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else "png"
+        title = re.sub(r"[_\-]+", " ", Path(name).stem).strip() or f"Immagine {k}"
+        try:
+            src = fitz.open(stream=data, filetype="jpg" if ext == "jpeg" else ext)
+            r = src[0].rect
+            doc = fitz.open()
+            page = doc.new_page(width=r.width, height=r.height)
+            page.insert_image(page.rect, stream=data)
+            z = min(2.0, 1400 / max(r.width, r.height, 1))
+            pix = page.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False)  # le trasparenze diventano bianco
+        except Exception:
+            ex.warnings.append(f"«{name}»: immagine non leggibile, salvala in PNG o JPG.")
+            continue
+        fname = f"{prefix}-p{k}-1.png"
+        pix.save(str(fig_dir / fname))
+        ex.pages.append(f"Immagine: {title}")
+        ex.figures.append(Figure(page=len(ex.pages), rect=(0, 0, round(r.width, 1), round(r.height, 1)), kind="immagine",
+                                 file=fname, width=pix.width, height=pix.height, caption=title))
+    if not ex.figures:
+        raise ValueError("Nessuna immagine leggibile: usa PNG o JPG.")
+    return ex
+
+
+def read_any(name: str, data: bytes, fig_dir: Path, prefix: str, progress=None) -> Extracted:
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext == "pdf" or data[:5] == b"%PDF-":
+        return read_pdf(data, fig_dir, prefix, progress)
+    if ext == "docx":
+        return read_docx(data)
+    if ext in SUPPORTED or not ext:
+        return read_text(data, ext)
+    if ext in IMAGES:
+        return read_images([(name, data)], fig_dir, prefix)
+    if ext in ("ppt", "pptx", "key", "odp"):
+        raise ValueError(f"«{name}»: esporta le slide in PDF e caricale così (i grafici vengono estratti dal PDF).")
+    raise ValueError(f"«{name}»: formato non supportato. Usa PDF, immagini (PNG, JPG), Word (.docx) o testo.")

@@ -1,0 +1,124 @@
+# Collaudi su Windows, Mac e Linux, poi installatori pronti da scaricare:
+#   Windows: "Viva voce Setup.exe"    Mac: "Viva voce Mac Apple Silicon.dmg" (e Intel, se disponibile)
+# Parte a ogni push su main e a mano (Actions > costruisci > Run workflow).
+# Con un tag (git tag v1.1.0 && git push --tags) pubblica anche una Release con i file da condividere.
+name: costruisci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  collaudo:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Browser per il collaudo dell'interfaccia
+        run: uv run --with playwright==1.63.0 playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: Collaudi (AI finte, nessun costo)
+        run: uv run tests/run_all.py
+
+  windows:
+    needs: collaudo
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pyinstaller>=6.10,<8" "pymupdf>=1.24,<2" "python-docx>=1.1,<2"
+      - name: Eseguibile
+        run: python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
+      - name: Prova dell'eseguibile vero
+        run: python packaging/smoke_test.py dist/VivaVoce/VivaVoce.exe tests/fixtures/prova_grafici.pdf
+      - name: Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Installatore
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path vv/server.py -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\windows\VivaVoce.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Prova dell'installatore (installa, avvia, disinstalla)
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath "dist\Viva voce Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $exe = "$env:LOCALAPPDATA\Programs\Viva voce\VivaVoce.exe"
+          if (-not (Test-Path $exe)) { Write-Error "VivaVoce.exe non installato"; exit 1 }
+          python packaging/smoke_test.py "$exe" tests/fixtures/prova_grafici.pdf
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Programs\Viva voce\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Viva voce Windows
+          path: dist/Viva voce Setup.exe
+
+  mac:
+    needs: collaudo
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pyinstaller>=6.10,<8" "pymupdf>=1.24,<2" "python-docx>=1.1,<2"
+      - name: App
+        run: python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
+      - name: Prova dell'app vera
+        run: python packaging/smoke_test.py "dist/Viva voce.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
+      - name: Disco di installazione
+        run: bash packaging/mac/crea_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Viva voce Mac Apple Silicon
+          path: dist/Viva voce Mac Apple Silicon.dmg
+
+  pubblica:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Viva voce ${{ github.ref_name }}
+          files: out/*
+          body: |
+            Windows: scarica "Viva voce Setup.exe" e aprilo (se compare «Windows ha protetto il PC»: Ulteriori informazioni > Esegui comunque).
+            Mac con chip Apple (M1 o successivi): scarica il .dmg "Apple Silicon", trascina l'app in Applicazioni e aprila
+            (la prima volta: Impostazioni di Sistema > Privacy e sicurezza > Apri comunque).
+
+  # Mac con processore Intel: non blocca la release, aggiunge il suo .dmg quando il server Intel di GitHub è disponibile.
+  mac-intel:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: pubblica
+    runs-on: macos-15-intel
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pyinstaller>=6.10,<8" "pymupdf>=1.24,<2" "python-docx>=1.1,<2"
+      - run: python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
+      - run: python packaging/smoke_test.py "dist/Viva voce.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
+      - run: bash packaging/mac/crea_dmg.sh
+      - run: gh release upload "${{ github.ref_name }}" "dist/Viva voce Mac Intel.dmg" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

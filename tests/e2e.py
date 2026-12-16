@@ -1,0 +1,215 @@
+"""Collaudo dell'interfaccia: server vero + finto Claude Code + voce e microfono simulati nel browser.
+Uso: python3 tests/e2e.py <cartella-pdf-di-prova> <cartella-screenshot>"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLES = Path(sys.argv[1])
+OUT = Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True)
+PORT = 8813
+HOME = tempfile.mkdtemp(prefix="vv-e2e-")
+env = dict(os.environ, VIVAVOCE_HOME=HOME, PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"],
+           FAKE_CLAUDE_LOG=HOME + "/claude.log", FAKE_CLAUDE_PY=sys.executable)
+env.pop("ANTHROPIC_API_KEY", None)
+srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+URL = f"http://127.0.0.1:{PORT}/"
+for _ in range(50):
+    try:
+        urllib.request.urlopen(URL + "api/ping", timeout=1); break
+    except Exception:
+        time.sleep(0.2)
+
+import re  # noqa: E402
+_tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL, timeout=10).read().decode()).group(1)
+_prov = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/providers?refresh=1", headers={"X-VV-Token": _tok}), timeout=30).read())
+if [p for p in _prov["providers"] if p["name"] == "claude"][0].get("version") != "0.0.0-finto":
+    srv.terminate()
+    sys.exit("Il comando claude trovato non è quello finto dei test: mi fermo per non consumare il tuo piano.")
+
+MOCK = r"""
+(() => {
+  window.__spoken = []; window.__srStarts = 0;
+  class U { constructor(t){ this.text=t; this.lang=''; this.voice=null; this.rate=1; } }
+  window.SpeechSynthesisUtterance = U;
+  const voices = [{name:'Microsoft Elsa - Italian (Italy)', lang:'it-IT'}, {name:'Microsoft Isabella Online (Natural) - Italian (Italy)', lang:'it-IT'}, {name:'Google US English', lang:'en-US'}];
+  const synth = {getVoices: () => voices, cancel(){}, addEventListener(){}, speak(u){ window.__spoken.push({text: u.text, voice: u.voice && u.voice.name, lang: u.lang}); setTimeout(() => { u.onstart && u.onstart(); setTimeout(() => u.onend && u.onend(), 15); }, 5); }};
+  Object.defineProperty(window, 'speechSynthesis', {value: synth, configurable: true});
+  class SR { start(){ window.__srStarts++; setTimeout(() => { const r = [{transcript: 'nel diagramma di Wiggers la valvola aortica si apre a 0,16 secondi'}]; r.isFinal = true; this.onresult && this.onresult({resultIndex: 0, results: [r]}); }, 60); } stop(){ setTimeout(() => this.onend && this.onend(), 30); } }
+  window.SpeechRecognition = SR; window.webkitSpeechRecognition = SR;
+})();
+"""
+
+errors, fails = [], []
+def ok(c, m):
+    print(("  ok: " if c else "  FAIL: ") + m, flush=True)
+    if not c: fails.append(m)
+
+def turn_ready(page, n, timeout=20000):
+    page.wait_for_function(f"document.querySelector('#ss-line').textContent.includes('Domanda {n}') && document.querySelector('#ss-state').textContent === 'Tocca a te'", timeout=timeout)
+
+try:
+    with sync_playwright() as pw:
+        try:
+            b = pw.chromium.launch()
+        except Exception as e:
+            if "Executable doesn't exist" not in str(e):
+                raise
+            print("Manca il browser dei test. Installalo una volta con:\n  uv run --with playwright==1.63.0 playwright install chromium")
+            sys.exit(2)
+        ctx = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True)  # solo per gli strumenti del test: la pagina vera resta senza eval
+        ctx.add_init_script(MOCK)
+        page = ctx.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+        page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)))
+        page.goto(URL)
+        page.wait_for_selector("#v-home h1")
+        page.wait_for_function("document.querySelector('#ai-chip').textContent.includes('Claude Code')", timeout=15000)
+        print("1 home + AI detection")
+        ok("Crea la prima materia" in page.inner_text("#v-home h1"), "empty state")
+        ok(page.inner_text("#ai-chip") == "AI: Claude Code", "Claude Code detected automatically")
+        page.screenshot(path=str(OUT / "01-home-empty.png"))
+
+        print("2 subject + upload sbobina and slides")
+        page.click("[data-act=preset][data-i='2']")
+        page.wait_for_selector("#f-name")
+        page.click("#f-save")
+        page.wait_for_selector("#f-files", state="attached")
+        page.set_input_files("#f-files", [str(SAMPLES / "sbobina_cardio.pdf"), str(SAMPLES / "slide_cardio.pdf")])
+        page.click("#f-add")
+        page.wait_for_function("document.querySelectorAll('#v-subject .mat').length === 2 && [...document.querySelectorAll('#v-subject .mat')].every(m => /\\d+ argoment[oi] ricavat/.test(m.textContent))", timeout=60000)
+        page.wait_for_function("!document.querySelector('.busybar')", timeout=30000)
+        mats = page.inner_text("#v-subject .mats")
+        ok("5 grafici" in mats, f"slides: 5 useful figures listed")
+        ok(page.locator("#v-subject .topics > li").count() >= 3, f"topics: {page.locator('#v-subject .topics > li').count()}")
+        ok("1 arricchito" in mats, "slides enriched topics from the sbobina")
+        page.screenshot(path=str(OUT / "02-subject.png"), full_page=True)
+
+        print("2b loose images (screenshots, exported graphs)")
+        page.click("[data-act=addMat] >> nth=0")
+        page.wait_for_selector("#f-files", state="attached")
+        page.set_input_files("#f-files", [str(SAMPLES / "grafico_wiggers.png"), str(SAMPLES / "curva_frank-starling.jpg")])
+        page.click("#f-add")
+        page.wait_for_function("(() => { const m = document.querySelectorAll('#v-subject .mat'); return m.length === 3 && /2 immagini/.test(m[2].textContent) && /\\d+ argoment[oi] ricavat/.test(m[2].textContent) && !document.querySelector('.busybar'); })()", timeout=60000)
+        ok(page.locator("#v-subject .topics > li").count() == 3, "images linked to existing topics, no duplicates")
+        ok("2 grafici collegati" in page.inner_text("#note"), f"note: {page.inner_text('#note')}")
+
+        print("3 figures modal + topic figures + explanation")
+        page.click("#v-subject .mat >> nth=1 >> [data-act=figs]")
+        page.wait_for_selector(".sheet .figs")
+        ok(page.locator(".sheet .fig").count() == 6 and page.locator(".sheet .fig.off").count() == 1, "6 figures, 1 marked decorative")
+        page.screenshot(path=str(OUT / "03-figures.png"))
+        page.click(".sheet [data-act=close]")
+        page.click("[data-act=tf][data-k=figs]")
+        page.click("#v-subject .th >> nth=0")
+        ok(page.locator("#v-subject .tb .fig").count() >= 1, "topic shows its figures")
+        page.click("#v-subject .tb [data-act=explain]")
+        page.wait_for_function("document.querySelector('#ex-state') && document.querySelector('#ex-state').textContent.includes('pronta')", timeout=20000)
+        ok(page.locator("#ex-body figure img").count() == 1, "explanation embeds the figure")
+        ok(page.locator("#ex-body .q").count() == 2, "explanation ends with 2 check questions")
+        page.screenshot(path=str(OUT / "04-explain.png"), full_page=True)
+        log = [json.loads(l) for l in open(HOME + "/claude.log")]
+        ok(log[-1]["images"] >= 1, f"explanation call sent the figure image ({log[-1]['images']})")
+
+        print("4 training session with figure, mic and feedback")
+        page.click(".top nav >> text=Interroga")
+        page.wait_for_selector("#v-setup h1")
+        page.click("[data-act=mode][data-k=allenamento]")
+        page.click("[data-act=how][data-k=mine]")
+        topic_boxes = page.locator("[data-pick]")
+        for i in range(topic_boxes.count()):
+            if "grafici" in page.locator(".pk em").nth(i).inner_text() and not topic_boxes.nth(i).is_checked():
+                topic_boxes.nth(i).check()
+        page.click("[data-act=nq][data-k='2']")
+        page.screenshot(path=str(OUT / "05-setup.png"), full_page=True)
+        page.click("[data-act=start]")
+        turn_ready(page, 1)
+        ok(page.is_visible("#ss-fig"), "professor shows the figure with the question")
+        ok(page.evaluate("window.__spoken.length") >= 1 and "Isabella" in (page.evaluate("window.__spoken[0].voice") or ""), f"spoken with natural Italian voice: {page.evaluate('window.__spoken[0]')}")
+        page.screenshot(path=str(OUT / "06-session-figure.png"))
+        page.click("#mic")
+        page.wait_for_function("document.querySelector('#ans').value.includes('Wiggers')", timeout=5000)
+        page.click("#mic")
+        turn_ready(page, 2)
+        ok(page.locator("#ss-log .fb").count() == 1, "feedback card after the answer")
+        ok(page.locator("#ss-log .fb details[open] img").count() == 1, "model answer shows the explaining figure")
+        ok(not page.is_visible("#ss-fig"), "figure hidden on the next main question")
+        page.screenshot(path=str(OUT / "07-feedback.png"), full_page=True)
+        page.fill("#ans", "La contrazione isovolumetrica avviene a valvole chiuse")
+        page.keyboard.press("Control+Enter")
+        turn_ready(page, 3)
+        page.click("#idk")
+        page.wait_for_selector("#v-report .stamp", timeout=30000)
+        ok(page.inner_text("#v-report .stamp b") == "26", "report grade 26")
+        ok(page.locator("#v-report .arg").count() == 2, "unknown topic code dropped")
+        ok(page.locator("[data-act=repGaps]").count() == 1, "review-gaps button")
+        page.screenshot(path=str(OUT / "08-report.png"), full_page=True)
+
+        print("5 mastery, history, resume after reload")
+        page.click(".top nav >> text=Materie")
+        page.click("#v-home .card [data-act=open]")
+        pcs = page.locator("#v-subject .th .pc").all_inner_texts()
+        ok("72%" in pcs or "85%" in pcs, f"mastery updated {[p for p in pcs if p != '—']}")
+        page.click(".top nav >> text=Interroga")
+        page.click("[data-act=mode][data-k=esame]")
+        page.click("[data-act=start]")
+        turn_ready(page, 1)
+        page.fill("#ans", "prima risposta")
+        page.click("#send")
+        turn_ready(page, 2)
+        time.sleep(0.4)
+        page.reload()
+        page.wait_for_selector("[data-act=resume]", timeout=15000)
+        page.click("[data-act=resume]")
+        page.wait_for_selector("#v-session:not([hidden])")
+        ok("Domanda 2" in page.inner_text("#ss-line"), "resumed at question 2")
+        page.click("#ss-end"); page.click("#a-yes")
+        page.wait_for_selector("#v-report .stamp", timeout=30000)
+        page.click(".top nav >> text=Storico")
+        ok(page.locator("#v-history tbody tr").count() == 2, "two reports in history")
+
+        print("6 settings: AI cards, voices, provider switch")
+        page.click(".top nav >> text=Impostazioni")
+        page.wait_for_selector(".prov")
+        ok("in uso" in page.inner_text(".prov >> nth=0"), "Claude Code card marked in use")
+        ok(page.locator("#st-voice option").count() == 3, "Italian voices listed (2 + automatic)")
+        page.screenshot(path=str(OUT / "09-settings.png"), full_page=True)
+        page.click("[data-act=prov][data-k=gemini]")
+        page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI non collegata'", timeout=10000)
+        ok(True, "switching to Gemini without key disconnects the AI")
+        page.click("[data-act=prov][data-k=auto]")
+        page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI: Claude Code'", timeout=10000)
+        page.keyboard.press("Escape")
+
+        print("7 layout: mobile and dark")
+        for name, sel in [("home", ".top nav >> text=Materie"), ("history", ".top nav >> text=Storico")]:
+            page.click(sel); time.sleep(0.2)
+            page.set_viewport_size({"width": 390, "height": 844}); time.sleep(0.2)
+            sw = page.evaluate("document.documentElement.scrollWidth")
+            ok(sw <= 390, f"{name} fits 390px ({sw})")
+            page.screenshot(path=str(OUT / f"10-mobile-{name}.png"), full_page=True)
+            page.set_viewport_size({"width": 1280, "height": 900})
+        page.click(".top nav >> text=Materie")
+        page.click("#v-home .card [data-act=open]")
+        page.set_viewport_size({"width": 390, "height": 844}); time.sleep(0.2)
+        ok(page.evaluate("document.documentElement.scrollWidth") <= 390, "subject fits 390px")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.emulate_media(color_scheme="dark")
+        page.click(".top nav >> text=Materie"); time.sleep(0.2)
+        page.screenshot(path=str(OUT / "11-dark-home.png"), full_page=True)
+        b.close()
+finally:
+    srv.terminate()
+    out = srv.stdout.read().decode(errors="replace")
+print("\nserver output:", out[-300:])
+print("RESULT:", "ALL OK" if not fails and not errors else f"{len(fails)} failed, {len(errors)} console errors")
+for e in errors[:10]:
+    print(" - console:", e[:300])
+sys.exit(1 if fails or errors else 0)

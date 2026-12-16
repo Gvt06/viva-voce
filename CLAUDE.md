@@ -1,0 +1,76 @@
+# Viva voce: note per Claude Code
+
+Simulatore d'esame orale per studenti di Medicina. Legge PDF, immagini, Word e testo, ed estrae testo e grafici. Poi un'AI ricava gli argomenti d'esame e descrive i grafici. Infine un docente AI interroga a voce, mostra i grafici e dà il voto in trentesimi.
+
+È un programma locale: un server Python con stdlib + PyMuPDF + python-docx, e un'interfaccia web senza build, aperta in una finestra di Edge o Chrome. I testi dell'interfaccia e i prompt sono in italiano.
+
+Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` su Mac. Python e le librerie sono già dentro.
+
+## Comandi
+
+- **Avvio da sorgente:** `uv run vivavoce.py`.
+  - Opzioni: `--no-browser`, `--port 8765`, `--browser predefinito`, `--resta-aperto`.
+  - Dati in `~/VivaVoce`; la variabile `VIVAVOCE_HOME` cambia la cartella.
+- **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
+  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`) e un installer finto (`tests/fake_installer.py`).
+  - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
+  - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
+  - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
+- **Eseguibile:** `python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build`.
+  - Va lanciato sul sistema di destinazione, con pyinstaller, `pymupdf<2` e python-docx installati.
+  - Per provarlo: `python packaging/smoke_test.py <eseguibile> tests/fixtures/prova_grafici.pdf`.
+- **Installatori completi:**
+  - Windows: `packaging/costruisci-windows.ps1`. Installa da solo uv e Inno Setup.
+  - Mac: `packaging/costruisci-mac.sh`.
+
+## Struttura
+
+| File | Cosa fa |
+|---|---|
+| `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra Edge o Chrome. Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
+| `vv/ingest.py` | Lettura dei materiali. `find_figures` ritaglia grafici raster, vettoriali (cluster_drawings), tabelle e pagine scansionate, poi aggiunge le etichette vicine e la didascalia. `read_images` gestisce le immagini sciolte |
+| `vv/store.py` | Archivio JSON in `~/VivaVoce`: `dati.json`, `figure/`, `materiali/`, `sessioni/`, `backup/` con 7 giorni di copie, e `registro.txt` |
+| `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Gemini` usa la REST v1beta in SSE. `Router` sceglie: auto, claude o gemini |
+| `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
+| `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il microfono, il collegamento di Claude Code con un clic e il battito ogni 15 s |
+| `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
+| `.github/workflows/costruisci.yml` | Collaudi su Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. Con un tag `v*` pubblica la Release; il Mac Intel si aggiunge dopo, se il suo server è disponibile |
+
+Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `argomento`, `principale`, `figura` e `fine`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
+
+Le figure hanno codici diversi a seconda della fase:
+
+- nell'analisi sono F1, F2…;
+- nell'interrogazione e nella spiegazione sono G1, G2…;
+- gli argomenti già esistenti sono T1, T2….
+
+## Rilasciare una nuova versione
+
+1. Aggiorna `VERSION` in `vv/server.py`, e il valore predefinito in `packaging/windows/VivaVoce.iss`.
+2. `git commit`, poi `git tag vX.Y.Z && git push && git push --tags`.
+3. Il workflow costruisce, prova e pubblica la Release con `Viva voce Setup.exe` e i `.dmg`.
+
+## Regole da rispettare
+
+- **Claude Code**:
+  - Si usa solo il `claude` ufficiale, installato con l'installer di Anthropic e collegato dall'utente con il proprio account, tramite `claude auth login` nel suo terminale.
+  - Non implementare login Claude.ai, OAuth, né lettura o copia di token e credenziali.
+  - Il processo figlio toglie `ANTHROPIC_API_KEY` e `ANTHROPIC_AUTH_TOKEN`, per non far scattare la fatturazione a consumo.
+  - Non usare `--bare`.
+  - Riferimento: https://code.claude.com/docs/en/legal-and-compliance
+- **Dipendenze**: il programma usa solo stdlib + `pymupdf<2` + `python-docx`. PyMuPDF 2.x aggiunge circa 50 MB di dipendenze inutili. Il frontend non ha build.
+- **CSP rigida**: niente script inline, `eval` o risorse esterne nella pagina.
+- **Testo letto ad alta voce**: niente markdown né simboli.
+- **Eseguibile**:
+  - Niente UPX e niente onefile, perché fanno scattare gli antivirus.
+  - Non c'è console: i messaggi vanno in `registro.txt`.
+  - Nell'app senza console, i processi figli vanno avviati con `stdin=DEVNULL`.
+- **Firma**: gli eseguibili non sono firmati, quindi al primo avvio compaiono SmartScreen (Windows) e Gatekeeper (Mac). Per toglierli servono un certificato di firma per Windows (gratuito con SignPath se il progetto è open source) e l'Apple Developer Program con notarizzazione.
+
+## Prossimi passi possibili
+
+- **Grafici di CardioFisio Interattiva** (HTML dell'utente):
+  - Estrarli con un browser automatico, ritagliando gli elementi SVG e canvas con i loro titoli.
+  - Valutare un import HTML generico nell'app: iframe su un'altra porta, script di cattura e postMessage.
+- **OCR** per i PDF scansionati.
+- **Esportazione in Anki** delle domande e delle lacune.
