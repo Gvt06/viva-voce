@@ -47,6 +47,46 @@ Le figure hanno codici diversi a seconda della fase:
 - nell'interrogazione e nella spiegazione sono G1, G2…;
 - gli argomenti già esistenti sono T1, T2….
 
+## Stato al 16 dicembre 2026
+
+**Versione 1.2.1**
+- Pubblicate su GitHub (Releases): `Viva.voce.Setup.exe` e `Viva.voce.Mac.Intel.dmg`.
+- Il `.dmg` Apple Silicon di questa versione manca. Il job `collaudo-mac` non ha trovato un server Mac e GitHub l'ha annullato dopo 15 minuti. Il prossimo push lo ricostruisce; se ricapita, usa «Re-run failed jobs» o metti `macos-15` al posto di `macos-latest`.
+
+**Verificato da GitHub**
+- Collaudi su Windows, Mac e Linux.
+- Eseguibili veri: avvio, grafici da PDF, chiusura.
+- Installazione, avvio e disinstallazione del Setup su Windows.
+
+**Verificato su un PC Windows vero**
+- Installazione e interfaccia.
+- Gemini gratuito risponde, ma spesso dà errori di sovraccarico: meglio Claude Code.
+- La dettatura di Edge non trascriveva: dalla 1.2.1 si apre Chrome, e compare un avviso con il livello del microfono.
+
+**Ancora da provare su Windows**
+- «Collega Claude Code»: installazione, e finestra `claude auth login` aperta con `os.startfile`.
+- Interrogazione con Haiku e analisi con Sonnet tramite Claude Code.
+- Dettatura in Chrome.
+- Chiusura automatica.
+- Aggiornamento sopra la versione installata.
+
+**Ancora da provare su un Mac**
+- «Apri comunque».
+- Il lanciatore `--server`.
+- Safari o Chrome.
+- Il microfono.
+
+**Prossimi lavori proposti**
+- Revisione di sicurezza: server locale e token, importazione dei `.vivavoce`, comandi eseguiti, CSP.
+- Dettatura integrata, indipendente dal browser.
+- OCR.
+- Esportazione in Anki.
+
+**Come si lavora**
+- Lo sviluppo continua con Claude Code in PowerShell su Windows.
+- Si usa il piano Claude Pro: niente servizi a pagamento.
+- Ogni modifica va collaudata con `uv run tests/run_all.py` prima del push.
+
 ## Rilasciare una nuova versione
 
 1. Aggiorna `VERSION` in `vv/server.py`, e il valore predefinito in `packaging/windows/VivaVoce.iss`.
