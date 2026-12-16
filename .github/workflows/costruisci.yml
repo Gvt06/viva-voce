@@ -1,13 +1,13 @@
 # Collaudi su Windows, Mac e Linux, poi installatori pronti da scaricare:
 #   Windows: "Viva voce Setup.exe"    Mac: "Viva voce Mac Apple Silicon.dmg" (e Intel, se disponibile)
 # Parte a ogni push su main e a mano (Actions > costruisci > Run workflow).
-# Se tutto passa pubblica la Release «Viva voce <VERSION>» (VERSION in vv/server.py) con i file da condividere:
-# per una nuova versione basta cambiare VERSION; con la stessa versione i file della Release vengono aggiornati.
+# Pubblica la Release «Viva voce v<VERSION>» (VERSION in vv/server.py): prima il Setup per Windows,
+# poi i .dmg per Mac appena pronti (i server Mac di GitHub a volte hanno code lunghe e non devono bloccare Windows).
+# Con la stessa versione i file della Release vengono aggiornati; per una nuova versione basta cambiare VERSION.
 name: costruisci
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 env:
@@ -18,22 +18,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  collaudo:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  collaudo-linux:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Browser per il collaudo dell'interfaccia
-        run: uv run --with playwright==1.63.0 playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - run: uv run --with playwright==1.63.0 playwright install --with-deps chromium
+      - name: Collaudi (AI finte, nessun costo)
+        run: uv run tests/run_all.py
+
+  collaudo-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --with playwright==1.63.0 playwright install chromium
+      - name: Collaudi (AI finte, nessun costo)
+        run: uv run tests/run_all.py
+
+  collaudo-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --with playwright==1.63.0 playwright install chromium
       - name: Collaudi (AI finte, nessun costo)
         run: uv run tests/run_all.py
 
   windows:
-    needs: collaudo
+    needs: [collaudo-linux, collaudo-windows]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +81,7 @@ jobs:
           path: dist/Viva voce Setup.exe
 
   mac:
-    needs: collaudo
+    needs: collaudo-mac
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,7 +101,7 @@ jobs:
           path: dist/Viva voce Mac Apple Silicon.dmg
 
   pubblica:
-    needs: [windows, mac]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,8 +113,8 @@ jobs:
         run: echo "tag=v$(grep -oP 'VERSION = "\K[^"]+' vv/server.py)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
+          name: Viva voce Windows
           path: out
-          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.v.outputs.tag }}
@@ -113,9 +126,23 @@ jobs:
           body: |
             Windows: scarica "Viva voce Setup.exe" e aprilo (se compare «Windows ha protetto il PC»: Ulteriori informazioni > Esegui comunque).
             Mac con chip Apple (M1 o successivi): scarica il .dmg "Apple Silicon", trascina l'app in Applicazioni e aprila
-            (la prima volta: Impostazioni di Sistema > Privacy e sicurezza > Apri comunque).
+            (la prima volta: Impostazioni di Sistema > Privacy e sicurezza > Apri comunque). I .dmg compaiono qui appena pronti.
 
-  # Mac con processore Intel: non blocca la release, aggiunge il suo .dmg quando il server Intel di GitHub è disponibile.
+  pubblica-mac:
+    needs: [mac, pubblica]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Viva voce Mac Apple Silicon
+          path: out
+      - run: gh release upload "${{ needs.pubblica.outputs.tag }}" "out/Viva voce Mac Apple Silicon.dmg" --clobber -R "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Mac con processore Intel: non blocca nulla, aggiunge il suo .dmg quando il server Intel di GitHub è disponibile.
   mac-intel:
     needs: pubblica
     runs-on: macos-15-intel
