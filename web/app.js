@@ -217,11 +217,74 @@ function speak(text, force) {
 }
 function stopVoice() { if (synth) { speakTok++; synth.cancel(); } document.body.classList.remove('speaking'); }
 let rec = null, listening = false, wantListen = false, sendAfterStop = false, endWaiters = [];
+/* livello del microfono: distingue «il microfono non sente» da «la dettatura non trascrive» */
+const meter = {stream: null, ctx: null, raf: 0, voiceSince: 0, firstVoiceAt: 0};
+async function meterStart() {
+  try {
+    meter.stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (!listening) { meterStop(); return; }
+    meter.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const an = meter.ctx.createAnalyser();
+    an.fftSize = 1024;
+    meter.ctx.createMediaStreamSource(meter.stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const tick = () => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += v * v;
+      const rms = Math.sqrt(sum / buf.length), now = performance.now();
+      if (rms > 0.02) {
+        if (!meter.voiceSince) meter.voiceSince = now;
+        if (!meter.firstVoiceAt && now - meter.voiceSince > 250) meter.firstVoiceAt = now;
+      } else meter.voiceSince = 0;
+      const lv = $('#mic-level');
+      if (lv) lv.style.width = Math.min(100, Math.round(rms * 700)) + '%';
+      meter.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch { /* nessun accesso diretto al microfono: lo segnala la dettatura */ }
+}
+function meterStop() {
+  cancelAnimationFrame(meter.raf);
+  meter.stream?.getTracks().forEach(t => t.stop());
+  meter.ctx?.close().catch(() => {});
+  Object.assign(meter, {stream: null, ctx: null, raf: 0, voiceSince: 0, firstVoiceAt: 0});
+  const lv = $('#mic-level'); if (lv) lv.style.width = '0';
+}
+const IS_EDGE = /Edg\//.test(navigator.userAgent), IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent);
+const OS_DICTATION = IS_MAC
+  ? 'oppure clicca nella casella della risposta e usa la Dettatura del Mac (premi due volte il tasto fn, o il tasto con il microfono).'
+  : 'oppure clicca nella casella della risposta e premi il tasto Windows + H: detti con la digitazione vocale di Windows.';
+let dictT = 0, gotText = false, silenceHint = false;
+function dictFail(code) {
+  clearInterval(dictT);
+  wantListen = false;
+  try { rec?.abort(); } catch {}
+  note(`La dettatura ${IS_EDGE ? 'di Edge' : 'del browser'} non sta trascrivendo${code ? ' (' + code + ')' : ''}. `
+    + (IS_EDGE ? 'Installa Google Chrome e riapri Viva voce: lo userà da solo, ' : 'Riprova tra poco, ') + OS_DICTATION, true);
+  $('#ans').focus();
+}
+function dictWatch() {
+  const t0 = performance.now();
+  clearInterval(dictT);
+  dictT = setInterval(() => {
+    if (!listening) { clearInterval(dictT); return; }
+    const now = performance.now();
+    if (!gotText && meter.firstVoiceAt && now - meter.firstVoiceAt > 7000) dictFail('');
+    else if (!gotText && meter.stream && !meter.firstVoiceAt && now - t0 > 20000 && !silenceHint) {
+      silenceHint = true;
+      note(IS_MAC ? 'Non sento la tua voce: controlla il microfono in Impostazioni di Sistema > Suono > Ingresso, e in Privacy e sicurezza > Microfono.'
+        : 'Non sento la tua voce: controlla che il microfono giusto sia quello predefinito (Impostazioni > Sistema > Audio > Input) e che le app possano usarlo (Privacy e sicurezza > Microfono).', true);
+    }
+  }, 500);
+}
 function micStart() {
   if (!SR) return;
   stopVoice();
+  gotText = false; silenceHint = false;
   rec = new SR(); rec.lang = 'it-IT'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   rec.onresult = e => {
+    gotText = true;
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
@@ -230,18 +293,19 @@ function micStart() {
     $('#partial').textContent = interim;
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { wantListen = false; note('Microfono non consentito: permettilo dall\'icona nella barra degli indirizzi del browser, oppure scrivi la risposta.', true); }
-    else if (e.error === 'network') { wantListen = false; note('La dettatura del browser ha bisogno di internet.', true); }
-    else if (e.error === 'audio-capture') { wantListen = false; note('Non trovo un microfono collegato.', true); }
+    if (e.error === 'not-allowed') { wantListen = false; note('Microfono non consentito: permettilo dal lucchetto o dall\'icona del microfono del browser, oppure scrivi la risposta.', true); }
+    else if (e.error === 'audio-capture') { wantListen = false; note('Non trovo un microfono collegato: collegane uno o scrivi la risposta.', true); }
+    else if (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') dictFail(e.error === 'network' ? 'servizio non raggiungibile' : e.error);
   };
   rec.onend = () => {
     if (wantListen) { try { rec.start(); return; } catch {} }
-    listening = false; $('#partial').textContent = ''; updMic(); updSession();
+    listening = false; clearInterval(dictT); meterStop(); $('#partial').textContent = ''; updMic(); updSession();
     endWaiters.splice(0).forEach(f => f());
     if (sendAfterStop) { sendAfterStop = false; if (S.settings.autoSend && $('#ans').value.trim()) sendAnswer(); }
   };
   wantListen = true; listening = true;
   try { rec.start(); } catch { listening = false; }
+  if (listening) { meterStart(); dictWatch(); }
   updMic(); updSession();
 }
 function micStop(send) { wantListen = false; sendAfterStop = !!send; try { rec?.stop(); } catch {} }
@@ -260,7 +324,7 @@ function micClick() {
   if (!SR || !s || s.status !== 'answer') return;
   if (listening) micStop(true); else micStart();
 }
-function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); }
+function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); document.body.classList.toggle('listening', listening); }
 
 /* ================================================================ istruzioni per l'AI */
 const figLine = (code, f) => `[${code}] ${f.title || f.caption || 'Figura a pagina ' + f.page}${f.desc ? ': ' + f.desc : ''}${f.questions?.length ? ' Domande possibili: ' + f.questions.join(' | ') : ''}`;

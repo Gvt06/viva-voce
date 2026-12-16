@@ -4,3 +4,11 @@ __pycache__/
 .DS_Store
 build/
 dist/
+# materiale del corso: resta fuori dal repository
+strumenti/cardiofisio/CardioFisio.html
+strumenti/cardiofisio/img/
+strumenti/cardiofisio/img2/
+strumenti/cardiofisio/dati*.json
+strumenti/cardiofisio/scelte*.json
+strumenti/cardiofisio/screens.json
+strumenti/cardiofisio/*.vivavoce

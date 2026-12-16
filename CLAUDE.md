@@ -2,7 +2,7 @@
 
 Simulatore d'esame orale per studenti di Medicina. Legge PDF, immagini, Word e testo, ed estrae testo e grafici. Poi un'AI ricava gli argomenti d'esame e descrive i grafici. Infine un docente AI interroga a voce, mostra i grafici e dà il voto in trentesimi.
 
-È un programma locale: un server Python con stdlib + PyMuPDF + python-docx, e un'interfaccia web senza build, aperta in una finestra di Edge o Chrome. I testi dell'interfaccia e i prompt sono in italiano.
+È un programma locale: un server Python con stdlib + PyMuPDF + python-docx, e un'interfaccia web senza build, aperta in una finestra di Chrome (Edge se Chrome manca: la sua dettatura in Italia dal 2026 spesso non trascrive). I testi dell'interfaccia e i prompt sono in italiano.
 
 Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` su Mac. Python e le librerie sono già dentro.
 
@@ -13,6 +13,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Dati in `~/VivaVoce`; la variabile `VIVAVOCE_HOME` cambia la cartella.
 - **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
   - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`) e un installer finto (`tests/fake_installer.py`).
+  - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
   - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
@@ -27,14 +28,14 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 
 | File | Cosa fa |
 |---|---|
-| `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra Edge o Chrome. Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
+| `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra (Chrome, poi Edge, poi il browser predefinito). Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
 | `vv/ingest.py` | Lettura dei materiali. `find_figures` ritaglia grafici raster, vettoriali (cluster_drawings), tabelle e pagine scansionate, poi aggiunge le etichette vicine e la didascalia. `read_images` gestisce le immagini sciolte |
 | `vv/store.py` | Archivio JSON in `~/VivaVoce`: `dati.json`, `figure/`, `materiali/`, `sessioni/`, `backup/` con 7 giorni di copie, e `registro.txt` |
 | `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Gemini` usa la REST v1beta in SSE. `Router` sceglie: auto, claude o gemini |
 | `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
-| `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il microfono, il collegamento di Claude Code con un clic e il battito ogni 15 s |
+| `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`) |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
-| `.github/workflows/costruisci.yml` | Collaudi su Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. Con un tag `v*` pubblica la Release; il Mac Intel si aggiunge dopo, se il suo server è disponibile |
+| `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti |
 
 Le materie si possono condividere come file `.vivavoce`. È uno zip che contiene `pacchetto.json` (`formato: "vivavoce-pacchetto"`, `versione: 1`, con le chiavi `materia`, `materiali`, `figure` e `argomenti`) e la cartella `figure/<chiave>.png`. Nel file, argomenti e figure si collegano con chiavi locali (m1, f1…). Le funzioni sono `App.export_pack` (senza progressi né file originali) e `App.import_pack`, che crea nuovi id, controlla le dimensioni e accetta solo PNG; le rotte sono `GET /api/export/<materia>` e `POST /api/import[?subject=]`. I materiali importati hanno `kind: "pacchetto"` e non si rianalizzano.
 
@@ -73,8 +74,7 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
 
 ## Prossimi passi possibili
 
-- **Grafici di CardioFisio Interattiva** (HTML dell'utente):
-  - Estrarli con un browser automatico, ritagliando gli elementi SVG e canvas con i loro titoli.
-  - Valutare un import HTML generico nell'app: iframe su un'altra porta, script di cattura e postMessage.
+- **CardioFisio**: già convertito in materia pronta con `strumenti/cardiofisio/` (vedi il LEGGIMI). Se CardioFisio cambia, rigenera il pacchetto con quegli script.
+- **Dettatura integrata**, indipendente dal browser: Whisper locale, oppure Gemini con l'audio per chi usa Gemini.
 - **OCR** per i PDF scansionati.
 - **Esportazione in Anki** delle domande e delle lacune.

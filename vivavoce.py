@@ -46,10 +46,11 @@ def already_running(root: Path) -> int | None:
 
 
 def app_browser() -> str | None:
-    """Chrome o Edge: hanno dettatura e voci italiane. Su Windows preferisce Edge (voci «Natural»)."""
+    """Chrome prima di tutto: la sua dettatura è affidabile (quella di Edge in Italia dal 2026 spesso non trascrive).
+    Edge resta la riserva su Windows, dove c'è sempre."""
     if sys.platform == "win32":
         import winreg
-        for exe in ("msedge.exe", "chrome.exe"):
+        for exe in ("chrome.exe", "msedge.exe"):
             for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
                 try:
                     with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as k:
@@ -59,7 +60,7 @@ def app_browser() -> str | None:
                 except OSError:
                     pass
         for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
-            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+            for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
                 if base and (Path(base) / rel).exists():
                     return str(Path(base) / rel)
         return None

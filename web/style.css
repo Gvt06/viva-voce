@@ -251,3 +251,6 @@ th{font-size:14px;color:var(--mute)}
 .prov details summary{cursor:pointer;color:var(--mute)}
 .closed{min-height:100vh;display:grid;place-content:center;text-align:center;gap:10px;padding:24px}
 .closed h1{font-size:clamp(28px,4vw,40px)}
+.lvl{display:inline-block;width:64px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;vertical-align:middle;opacity:0;transition:opacity .2s}
+.listening .lvl{opacity:1}
+#mic-level{display:block;height:100%;width:0;background:var(--ok);transition:width .08s linear}

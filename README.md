@@ -29,7 +29,7 @@ Se macOS dice che l'app è «danneggiata», apri il Terminale e scrivi:
 
 **Su tutti i sistemi**
 
-Viva voce si apre in una finestra di Edge o di Chrome; sul Mac, se mancano entrambi, usa Safari. Quando chiudi la finestra, il programma si chiude da solo dopo pochi secondi.
+Viva voce si apre in una finestra di Google Chrome; se Chrome manca usa Edge, e sul Mac anche Safari. Consigliamo Chrome, perché la dettatura di Edge in Italia spesso non trascrive. Quando chiudi la finestra, il programma si chiude da solo dopo pochi secondi.
 
 ## Collegare l'AI
 
@@ -79,6 +79,9 @@ Solo due cose escono dal computer:
 ## Problemi frequenti
 
 - **Il microfono non funziona.** Quando il browser chiede l'accesso al microfono, premi «Consenti». Sul Mac controlla anche Impostazioni di Sistema, poi Privacy e sicurezza, poi Microfono.
+- **La barra del volume si muove ma non compare il testo.** La dettatura del browser non risponde; capita spesso con Edge. Installa Google Chrome e riapri Viva voce. Nel frattempo clicca nella casella della risposta e detta con il sistema:
+  - Windows: tasto Windows + H;
+  - Mac: premi due volte il tasto fn.
 - **Compare «Viva voce non risponde».** Il programma si è chiuso: riaprilo dalla sua icona.
 - **Compare «Limite gratuito di Gemini raggiunto».** Aspetta il giorno dopo, oppure collega Claude Code.
 - **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.

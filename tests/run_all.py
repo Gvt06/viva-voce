@@ -21,6 +21,7 @@ steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
 if "--no-ui" not in sys.argv:
     steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))
     steps.append(("primo avvio: Claude Code con un clic", ["e2e_setup.py", shots]))
+    steps.append(("dettatura che non trascrive", ["e2e_dettatura.py", shots]))
 failed = []
 for title, (script, *args) in steps:
     print(f"\n=== {title} ===", flush=True)
