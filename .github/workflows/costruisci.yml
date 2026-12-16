@@ -1,7 +1,8 @@
 # Collaudi su Windows, Mac e Linux, poi installatori pronti da scaricare:
 #   Windows: "Viva voce Setup.exe"    Mac: "Viva voce Mac Apple Silicon.dmg" (e Intel, se disponibile)
 # Parte a ogni push su main e a mano (Actions > costruisci > Run workflow).
-# Con un tag (git tag v1.1.0 && git push --tags) pubblica anche una Release con i file da condividere.
+# Se tutto passa pubblica la Release «Viva voce <VERSION>» (VERSION in vv/server.py) con i file da condividere:
+# per una nuova versione basta cambiare VERSION; con la stessa versione i file della Release vengono aggiornati.
 name: costruisci
 on:
   push:
@@ -11,6 +12,10 @@ on:
 
 env:
   PYTHONUTF8: "1"
+
+concurrency:
+  group: costruisci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   collaudo:
@@ -83,19 +88,27 @@ jobs:
           path: dist/Viva voce Mac Apple Silicon.dmg
 
   pubblica:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "tag=v$(grep -oP 'VERSION = "\K[^"]+' vv/server.py)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: Viva voce ${{ github.ref_name }}
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Viva voce ${{ steps.v.outputs.tag }}
+          make_latest: true
+          overwrite_files: true
           files: out/*
           body: |
             Windows: scarica "Viva voce Setup.exe" e aprilo (se compare «Windows ha protetto il PC»: Ulteriori informazioni > Esegui comunque).
@@ -104,7 +117,6 @@ jobs:
 
   # Mac con processore Intel: non blocca la release, aggiunge il suo .dmg quando il server Intel di GitHub è disponibile.
   mac-intel:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: pubblica
     runs-on: macos-15-intel
     continue-on-error: true
@@ -119,6 +131,6 @@ jobs:
       - run: python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
       - run: python packaging/smoke_test.py "dist/Viva voce.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
       - run: bash packaging/mac/crea_dmg.sh
-      - run: gh release upload "${{ github.ref_name }}" "dist/Viva voce Mac Intel.dmg" --clobber
+      - run: gh release upload "${{ needs.pubblica.outputs.tag }}" "dist/Viva voce Mac Intel.dmg" --clobber
         env:
           GH_TOKEN: ${{ github.token }}

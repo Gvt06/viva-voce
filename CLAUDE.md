@@ -49,8 +49,10 @@ Le figure hanno codici diversi a seconda della fase:
 ## Rilasciare una nuova versione
 
 1. Aggiorna `VERSION` in `vv/server.py`, e il valore predefinito in `packaging/windows/VivaVoce.iss`.
-2. `git commit`, poi `git tag vX.Y.Z && git push && git push --tags`.
-3. Il workflow costruisce, prova e pubblica la Release con `Viva voce Setup.exe` e i `.dmg`.
+2. Fai commit e push su `main`.
+3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`.
+
+A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo.
 
 ## Regole da rispettare
 
