@@ -51,6 +51,7 @@ if "-p" in args:
     if mode == "limit":
         print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|1767225600"}), flush=True)
         sys.exit(1)
+    time.sleep(float(os.environ.get("FAKE_CLAUDE_DELAY") or 0))  # per i test che agiscono mentre l'analisi è a metà
     out = respond(sysprompt, text, n_img)
     acc = ""
     for i in range(0, len(out), 30):

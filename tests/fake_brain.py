@@ -21,7 +21,11 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
              "punti": ["Volume telediastolico circa 120 ml", "Volume telesistolico circa 50 ml", "Area del loop = lavoro sistolico"],
              "domande": ["Cosa rappresenta l'area del ciclo PV?"], "collegamenti": [], "figure": figs[1:3]},
         ]
-        if not figs:
+        sez = re.search(r"§SEZIONE-(\d+)", text)
+        if sez:  # testo lungo dei test: un argomento per sezione, così le parti danno argomenti diversi
+            tops = [{"titolo": f"Sezione {sez.group(1)}", "sintesi": "Prova.", "punti": ["Punto uno", "Punto due"],
+                     "domande": ["Mi parli della sezione"], "collegamenti": [], "figure": []}]
+        elif not figs:
             tops = [{"titolo": "Contrazione isovolumetrica", "sintesi": "Valvole chiuse, pressione che sale.",
                      "punti": ["Tutte le valvole chiuse", "La pressione ventricolare supera quella aortica"], "domande": ["Cosa succede nella contrazione isovolumetrica?"],
                      "collegamenti": [], "figure": []}]

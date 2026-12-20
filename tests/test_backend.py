@@ -145,6 +145,91 @@ try:
     s, b = call("POST", "/api/upload?subject=subj-1&name=deck.pptx", raw=b"PK\x03\x04")
     ok(s == 400 and "PDF" in json.loads(b)["error"], "PowerPoint: chiede di esportare in PDF")
 
+    print("analisi parte per parte")
+    call("PUT", "/api/doc/subjects/subj-lungo", {"id": "subj-lungo", "name": "Testo lungo", "notes": "", "style": "equilibrato", "at": 2})
+    lungo = "\n\n".join(f"§SEZIONE-{k} " + "Frase di fisiologia sul cuore e sui suoi meccanismi. " * 40 for k in range(1, 7) for _ in range(12))
+    s, b = call("POST", "/api/paste", {"subject": "subj-lungo", "name": "Dispensa lunga", "text": lungo})
+    mid_l = json.loads(b)["material"]["id"]
+    n_log = len(claude_log())
+    os.environ["FAKE_CLAUDE_DELAY"] = "1.2"
+    job = json.loads(call("POST", f"/api/materials/{mid_l}/analyze")[1])["job"]
+    st = {}
+    for _ in range(80):
+        time.sleep(0.25)
+        st = json.loads(call("GET", f"/api/jobs/{job}")[1])
+        if st.get("topics", 0) >= 1 or st["status"] != "running":
+            break
+    mine = [t for t in state()["topics"] if t["subjectId"] == "subj-lungo"]
+    ok(st["status"] == "running" and st["n"] >= 3 and len(mine) >= 1, f"argomenti salvati mentre l'analisi continua (parte {st['i'] + 1} di {st['n']}, {len(mine)} argomenti)")
+    ok(claude_log()[n_log]["chars"] < 12000, f"prima parte piccola: {claude_log()[n_log]['chars']} caratteri")
+    call("POST", f"/api/jobs/{job}/cancel")
+    for _ in range(40):
+        time.sleep(0.25)
+        st = json.loads(call("GET", f"/api/jobs/{job}")[1])
+        if st["status"] != "running":
+            break
+    mat_l = [m for m in state()["materials"] if m["id"] == mid_l][0]
+    kept = [t for t in state()["topics"] if t["subjectId"] == "subj-lungo"]
+    ok(st["status"] == "cancelled" and kept and mat_l.get("partial") and mat_l.get("doneParts", 0) >= 1,
+       f"annullata a metà: restano {len(kept)} argomenti, parti fatte {mat_l.get('doneParts')}")
+    os.environ["FAKE_CLAUDE_DELAY"] = "0"
+    n_log = len(claude_log())
+    s, b = call("POST", f"/api/materials/{mid_l}/analyze?resume=1")
+    job = json.loads(b)["job"]
+    for _ in range(120):
+        time.sleep(0.25)
+        st = json.loads(call("GET", f"/api/jobs/{job}")[1])
+        if st["status"] != "running":
+            break
+    mat_l2 = [m for m in state()["materials"] if m["id"] == mid_l][0]
+    ok(st["status"] == "done" and len(claude_log()) - n_log == st["n"] - mat_l["doneParts"] and not mat_l2.get("partial") and mat_l2.get("analyzedAt"),
+       f"ripresa dalla parte {mat_l['doneParts'] + 1}: {len(claude_log()) - n_log} chiamate su {st['n']} parti")
+    all_l = [t for t in state()["topics"] if t["subjectId"] == "subj-lungo"]
+    ok({t["id"] for t in kept} <= {t["id"] for t in all_l} and mat_l2["topicCount"] == len(all_l) >= 3,
+       f"dopo la ripresa: {len(all_l)} argomenti, nessuno perso")
+    t0 = all_l[0]
+    call("PUT", f"/api/doc/topics/{t0['id']}", dict(t0, mastery=77, attempts=2))
+    call("PUT", "/api/doc/topics/stale-1", {"id": "stale-1", "subjectId": "subj-lungo", "materialId": mid_l, "title": "Argomento che non c'è più",
+                                             "points": [], "figures": [], "mastery": 0, "attempts": 0})
+    st = analyze(mid_l)
+    after_l = {t["id"]: t for t in state()["topics"] if t["subjectId"] == "subj-lungo"}
+    ok(st["status"] == "done" and after_l.get(t0["id"], {}).get("mastery") == 77, "rianalisi: stesso argomento, padronanza conservata")
+    ok("stale-1" not in after_l and len(after_l) == len(all_l), "rianalisi riuscita: tolto l'argomento non più ritrovato")
+
+    def start_and_wait_first(mid):
+        os.environ["FAKE_CLAUDE_DELAY"] = "1.2"
+        jb = json.loads(call("POST", f"/api/materials/{mid}/analyze")[1])["job"]
+        for _ in range(80):
+            time.sleep(0.25)
+            if json.loads(call("GET", f"/api/jobs/{jb}")[1]).get("topics", 0) >= 1:
+                break
+        return jb
+
+    def wait_job(jb):
+        for _ in range(160):
+            time.sleep(0.25)
+            s_ = json.loads(call("GET", f"/api/jobs/{jb}")[1])
+            if s_["status"] != "running":
+                return s_
+        return s_
+
+    mid_2 = json.loads(call("POST", "/api/paste", {"subject": "subj-lungo", "name": "Seconda dispensa", "text": lungo})[1])["material"]["id"]
+    call("POST", f"/api/jobs/{start_and_wait_first(mid_2)}/cancel")
+    time.sleep(1.5)
+    m2 = [m for m in state()["materials"] if m["id"] == mid_2][0]
+    call("PUT", f"/api/doc/materials/{mid_2}", dict(m2, segKey="parti-di-una-versione-vecchia"))
+    os.environ["FAKE_CLAUDE_DELAY"] = "0"
+    n_log = len(claude_log())
+    st = wait_job(json.loads(call("POST", f"/api/materials/{mid_2}/analyze?resume=1")[1])["job"])
+    ok(st["status"] == "done" and len(claude_log()) - n_log == st["n"], f"parti cambiate: la ripresa riparte da capo ({len(claude_log()) - n_log} chiamate su {st['n']})")
+    jb = start_and_wait_first(mid_2)
+    call("DELETE", f"/api/doc/materials/{mid_2}")
+    st = wait_job(jb)
+    os.environ["FAKE_CLAUDE_DELAY"] = "0"
+    time.sleep(1.5)
+    ok(st["status"] == "cancelled" and not [t for t in state()["topics"] if t.get("materialId") == mid_2],
+       f"materiale eliminato durante l'analisi: analisi fermata ({st['status']}), nessun argomento orfano")
+
     print("materie pronte da condividere")
     before = state()
     n_t = len([t for t in before["topics"] if t["subjectId"] == "subj-1"])

@@ -82,7 +82,7 @@ Ogni fase: realizzazione, collaudi nuovi, `uv run tests/run_all.py`, revisione d
 | Fase | Contenuto | Stato |
 |---|---|---|
 | 1 | D + E: pagina materia con «Altro», menu in alto a tre voci, versione 1.3.0 | fatta. La revisione ha aggiunto: Escape e uscita del focus chiudono «Altro»; etichetta «Torna all'interrogazione» nel menu in alto da ogni pagina; nessun ridisegno della materia con «Altro» aperto. Corretto anche un difetto: «Personalizza» dopo «Li scelgo io» lasciava «Inizia» spento |
-| 2 | B nel server: analisi che salva parte per parte, annullamento che conserva, ripresa | da fare |
+| 2 | B nel server: analisi che salva parte per parte, annullamento che conserva, ripresa | fatta. `_apply_part` aggiunge o aggiorna per titolo, `_finalize` toglie gli orfani solo a fine analisi riuscita, `?resume=1` riparte da `doneParts`. La revisione ha aggiunto: impronta delle parti (`segKey`, altrimenti si riparte da capo), eliminazione del materiale che ferma l'analisi senza lasciare orfani, scritture sotto il lock dello store, titoli ripetuti che uniscono i punti. Resta come prima: se una rianalisi rinomina un argomento, quello vecchio sparisce con i suoi progressi |
 | 3 | B nell'interfaccia: «Interrogami sui primi N» durante l'analisi, prima parte piccola | da fare |
 | 4 | A: home con zona di trascinamento e programma incollato, nome automatico | da fare |
 | 5 | C + L + ripetere a voce | da fare |

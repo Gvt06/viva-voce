@@ -6,6 +6,7 @@ X-VV-Token con il codice generato all'avvio, così un sito esterno non può usar
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import sys
@@ -29,6 +30,7 @@ from .store import COLLS, ID_RE, Store
 WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "web"
 FIG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
 MAX_UPLOAD = 300 * 1024 * 1024
+FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
 VERSION = "1.3.0"
@@ -241,38 +243,48 @@ class App:
         mat = self.store.get("materials", mid)
         if not mat:
             return
-        figs = [f for f in self.store.all("figures") if f.get("materialId") == mid]
-        fig_ids = {f["id"] for f in figs}
-        for t in self.store.all("topics"):
-            if t.get("materialId") == mid:
-                self.store.delete("topics", t["id"])
-            elif fig_ids & set(t.get("figures") or []):
-                t = dict(t, figures=[x for x in t["figures"] if x not in fig_ids])
-                self.store.put("topics", t)
-        for f in figs:
-            self.store.delete("figures", f["id"])
-            (self.root / "figure" / f["file"]).unlink(missing_ok=True)
+        for j in self.jobs.values():  # un'analisi in corso di questo materiale si ferma
+            if j.get("materialId") == mid and j["status"] == "running":
+                j["cancel"].set()
+        with self.store.lock:  # l'analisi scrive sotto lo stesso lock: niente argomenti orfani a metà eliminazione
+            figs = [f for f in self.store.all("figures") if f.get("materialId") == mid]
+            fig_ids = {f["id"] for f in figs}
+            self.store.delete("materials", mid)
+            for t in self.store.all("topics"):
+                if t.get("materialId") == mid:
+                    self.store.delete("topics", t["id"])
+                elif fig_ids & set(t.get("figures") or []):
+                    t = dict(t, figures=[x for x in t["figures"] if x not in fig_ids])
+                    self.store.put("topics", t)
+            for f in figs:
+                self.store.delete("figures", f["id"])
+                (self.root / "figure" / f["file"]).unlink(missing_ok=True)
         for p in (self.root / "materiali").glob(f"{mid}.*"):
             p.unlink(missing_ok=True)
-        self.store.delete("materials", mid)
 
     # ------------------------------------------------------------ analisi
-    def start_analysis(self, mid: str) -> str:
+    def start_analysis(self, mid: str, resume: bool = False) -> str:
         jid = rid("job")
         job = {"id": jid, "kind": "analysis", "materialId": mid, "status": "running", "i": 0, "n": 0, "message": "Preparo il materiale…",
-               "error": None, "code": None, "result": None, "cancel": threading.Event(), "at": time.time()}
+               "error": None, "code": None, "result": None, "cancel": threading.Event(), "at": time.time(), "topics": 0, "resume": resume}
         self.jobs[jid] = job
         threading.Thread(target=self._analyze, args=(job,), daemon=True).start()
         return jid
 
     def _segments(self, mat: dict, pages: list[str], figs: list[dict]):
+        """Parti da mandare all'AI. La prima è piccola: i primi argomenti arrivano presto e si può già interrogare."""
         if mat.get("kind") not in PAGED:
             text = self.store.text_path(mat["id"]).read_text("utf-8")
-            return [(t, []) for t in _split_text(text, 30000)]
+            chunks = _split_text(text, 30000)
+            if chunks and len(chunks[0]) > FIRST_PART * 1.5:
+                head = _split_text(chunks[0], FIRST_PART)
+                chunks = [head[0], "\n\n".join(head[1:])] + chunks[1:]
+            return [(t, []) for t in chunks if t.strip()]
         segs, cur, chars, cf = [], [], 0, []
         for i, ptxt in enumerate(pages):
             pf = [f for f in figs if f["page"] == i + 1]
-            if cur and (chars + len(ptxt) > 28000 or len(cf) + len(pf) > 10):
+            max_chars, max_figs = (FIRST_PART, FIRST_FIGS) if not segs else (28000, 10)
+            if cur and (chars + len(ptxt) > max_chars or len(cf) + len(pf) > max_figs):
                 segs.append((cur, cf))
                 cur, chars, cf = [], 0, []
             cur.append(i)
@@ -283,7 +295,11 @@ class App:
         return [("\n\n".join(f"[Pagina {i + 1}]\n{pages[i].strip()}" for i in idx), cf[:14]) for idx, cf in segs]
 
     def _analyze(self, job: dict) -> None:
+        """Analizza parte per parte e salva subito ogni parte: si può interrogare prima che finisca.
+        Se si annulla o va male a metà, gli argomenti già pronti restano e il materiale si può riprendere."""
         mid = job["materialId"]
+        run = {"seen": [], "touched": set(), "linked": set(), "figs": 0, "new": 0}
+        mat = None
         try:
             mat = self.store.get("materials", mid)
             subj = mat and self.store.get("subjects", mat["subjectId"])
@@ -295,16 +311,30 @@ class App:
             figs = sorted([f for f in self.store.all("figures") if f.get("materialId") == mid], key=lambda f: (f["page"], f["at"]))
             segs = self._segments(mat, pages, figs)
             job["n"] = len(segs)
+            # impronta delle parti: si riprende solo se sono ancora le stesse (testo, figure e regole di divisione)
+            run["key"] = hashlib.sha1(json.dumps([[t, [f["id"] for f in sf]] for t, sf in segs]).encode("utf-8")).hexdigest()
+            try:
+                done = int(mat.get("doneParts") or 0)
+            except (TypeError, ValueError):
+                done = 0
+            start = 0
+            if job.get("resume") and mat.get("partial") and mat.get("segKey") == run["key"] and 0 < done < len(segs):
+                start = done
+                run["seen"] = [x for x in mat.get("seenTopics") or [] if isinstance(x, str)]
+                run["touched"] = set(run["seen"])
+                run["linked"] = {x for x in mat.get("linkedTopics") or [] if isinstance(x, str)}
+            job["topics"] = len(run["seen"])
             provider = self.router.pick()
             if not provider:
                 raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega Claude Code o Gemini.")
-            new_topics, fig_updates, updates = [], {}, []
             last_call = 0.0
             others = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"] and t.get("materialId") != mid]
             others.sort(key=lambda t: t.get("at", 0))
             others = others[:80]
             tcode = {f"T{i + 1}": t["id"] for i, t in enumerate(others)}
             for i, (text, sfigs) in enumerate(segs):
+                if i < start:
+                    continue
                 if job["cancel"].is_set():
                     raise AIError("cancelled", "Annullato.")
                 job["i"] = i
@@ -331,20 +361,27 @@ class App:
                         raise
                 if not isinstance(data, dict):
                     data = {"argomenti": data if isinstance(data, list) else []}
+                fig_updates = {}
                 for fd in data.get("figure") or []:
-                    f = fcode.get(str(fd.get("id", "")).strip())
+                    f = fcode.get(str(fd.get("id", "")).strip()) if isinstance(fd, dict) else None
                     if f:
                         fig_updates[f["id"]] = fd
-                for a in data.get("argomenti") or []:
-                    figs_ids = [fcode[c]["id"] for c in _codes(a.get("figure")) if c in fcode]
-                    new_topics.append((a, figs_ids))
+                new_topics = [(a, [fcode[c]["id"] for c in _codes(a.get("figure")) if c in fcode])
+                              for a in data.get("argomenti") or [] if isinstance(a, dict)]
+                updates = []
                 for u in data.get("aggiorna") or []:
-                    t_id = tcode.get(str(u.get("argomento", "")).strip())
+                    t_id = tcode.get(str(u.get("argomento", "")).strip()) if isinstance(u, dict) else None
                     if t_id:
                         updates.append((t_id, _strs(u.get("punti_nuovi")), [fcode[c]["id"] for c in _codes(u.get("figure")) if c in fcode]))
-            self._apply(subj, mat, new_topics, fig_updates, updates)
+                if not self.store.get("materials", mid):  # eliminato durante l'analisi: non scrivo più niente
+                    raise AIError("cancelled", "Annullato.")
+                self._apply_part(subj, mid, run, new_topics, fig_updates, updates)
+                self._mark(mid, partial=True, doneParts=i + 1, segKey=run["key"], seenTopics=run["seen"], linkedTopics=sorted(run["linked"]),
+                           topicCount=len(run["seen"]), linked=len(run["linked"]))
+                job["topics"] = len(run["seen"])
+            self._finalize(mid, run)
             job["status"] = "done"
-            job["result"] = {"topics": len(new_topics), "figures": sum(1 for v in fig_updates.values() if v.get("utile") is not False), "updated": len(updates)}
+            job["result"] = {"topics": run["new"], "figures": run["figs"], "updated": len(run["linked"])}
             job["message"] = "Analisi completata."
         except AIError as e:
             job["status"] = "cancelled" if e.code == "cancelled" else "error"
@@ -353,50 +390,76 @@ class App:
             traceback.print_exc()
             job["status"], job["error"], job["code"] = "error", f"Errore inatteso: {e}", "internal"
 
-    def _apply(self, subj, mat, new_topics, fig_updates, updates) -> None:
-        mid = mat["id"]
-        figs = {f["id"]: f for f in self.store.all("figures") if f.get("materialId") == mid}
-        changed_figs = []
-        for fid, fd in fig_updates.items():
-            f = dict(figs[fid])
-            f.update({"useful": fd.get("utile") is not False, "type": str(fd.get("tipo") or f.get("kind") or "")[:30],
-                      "title": str(fd.get("titolo") or "")[:160], "desc": str(fd.get("descrizione") or "")[:2500],
-                      "questions": _strs(fd.get("domande"))[:3]})
-            changed_figs.append(f)
-        if changed_figs:
-            self.store.put_many("figures", changed_figs)
-        useful = {f["id"] for f in self.store.all("figures") if f.get("materialId") == mid and f.get("useful") is not False}
-        # argomenti già ricavati da questo materiale: tengo i progressi di quelli con lo stesso titolo
-        old = {t["title"].lower(): t for t in self.store.all("topics") if t.get("materialId") == mid}
-        keep = set()
-        now = int(time.time() * 1000)
-        out = []
-        for k, (a, fids) in enumerate(new_topics):
-            nt = _norm_topic(a, subj["id"], mid, now + k)
-            nt["figures"] = [x for x in fids if x in useful]
-            prev = old.get(nt["title"].lower())
-            if prev:
-                keep.add(prev["id"])
-                nt = dict(prev, summary=nt["summary"], points=nt["points"], questions=nt["questions"], links=nt["links"], figures=nt["figures"])
-            out.append(nt)
-        for t in old.values():
-            if t["id"] not in keep:
-                self.store.delete("topics", t["id"])
-        if out:
-            self.store.put_many("topics", out)
-        for t_id, pts, fids in updates:
-            t = self.store.get("topics", t_id)
-            if not t:
-                continue
-            pts_old = list(t.get("points") or [])
-            low = {p.lower() for p in pts_old}
-            pts_new = pts_old + [p for p in pts if p.lower() not in low]
-            fl = list(dict.fromkeys(list(t.get("figures") or []) + [x for x in fids if x in useful]))
-            mats = list(dict.fromkeys(list(t.get("materials") or []) + [mid]))
-            self.store.put("topics", dict(t, points=pts_new[:24], figures=fl, materials=mats))
-        cur = self.store.get("materials", mid)
-        if cur:
-            self.store.put("materials", dict(cur, analyzedAt=now, topicCount=len(out), linked=len(updates)))
+    def _mark(self, mid: str, **fields) -> None:
+        with self.store.lock:
+            cur = self.store.get("materials", mid)
+            if cur:
+                self.store.put("materials", dict(cur, **fields))
+
+    def _apply_part(self, subj, mid, run, new_topics, fig_updates, updates) -> None:
+        """Salva una parte: figure descritte, argomenti nuovi o aggiornati (per titolo, tenendo i progressi),
+        punti e figure aggiunti agli argomenti di altri materiali. Non cancella niente: lo fa _finalize alla fine."""
+        # sotto il lock dello store: la pagina può salvare padronanza e progressi nello stesso momento
+        with self.store.lock:
+            if not self.store.get("materials", mid):
+                return
+            figs = {f["id"]: f for f in self.store.all("figures") if f.get("materialId") == mid}
+            changed_figs = []
+            for fid, fd in fig_updates.items():
+                if fid not in figs:
+                    continue
+                f = dict(figs[fid])
+                f.update({"useful": fd.get("utile") is not False, "type": str(fd.get("tipo") or f.get("kind") or "")[:30],
+                          "title": str(fd.get("titolo") or "")[:160], "desc": str(fd.get("descrizione") or "")[:2500],
+                          "questions": _strs(fd.get("domande"))[:3]})
+                changed_figs.append(f)
+                run["figs"] += f["useful"]
+            if changed_figs:
+                self.store.put_many("figures", changed_figs)
+            useful = {f["id"] for f in self.store.all("figures") if f.get("materialId") == mid and f.get("useful") is not False}
+            mine = {t["title"].lower(): t for t in self.store.all("topics") if t.get("materialId") == mid}
+            now = int(time.time() * 1000)
+            out = {}
+            for k, (a, fids) in enumerate(new_topics):
+                nt = _norm_topic(a, subj["id"], mid, now + k)
+                fl = [x for x in fids if x in useful]
+                prev = out.get(nt["title"].lower()) or mine.get(nt["title"].lower())
+                if prev:
+                    # stesso titolo: tengo id e progressi; se l'ho già toccato in questa analisi unisco punti e figure
+                    pts = nt["points"]
+                    if prev["id"] in run["touched"]:
+                        fl = list(dict.fromkeys(list(prev.get("figures") or []) + fl))
+                        pts = _merge(prev.get("points"), pts)[:24]
+                    nt = dict(prev, summary=nt["summary"] or prev.get("summary", ""), points=pts, questions=nt["questions"], links=nt["links"], figures=fl)
+                else:
+                    nt["figures"] = fl
+                    run["new"] += 1
+                out[nt["title"].lower()] = nt
+                if nt["id"] not in run["touched"]:
+                    run["touched"].add(nt["id"])
+                    run["seen"].append(nt["id"])
+            if out:
+                self.store.put_many("topics", list(out.values()))
+            for t_id, pts, fids in updates:
+                t = self.store.get("topics", t_id)
+                if not t:
+                    continue
+                fl = list(dict.fromkeys(list(t.get("figures") or []) + [x for x in fids if x in useful]))
+                mats = list(dict.fromkeys(list(t.get("materials") or []) + [mid]))
+                self.store.put("topics", dict(t, points=_merge(t.get("points"), pts)[:24], figures=fl, materials=mats))
+                run["linked"].add(t_id)
+
+    def _finalize(self, mid: str, run: dict) -> None:
+        """Analisi riuscita: tolgo gli argomenti di questo materiale che la nuova analisi non ha ritrovato."""
+        keep = set(run["seen"])
+        with self.store.lock:
+            if not self.store.get("materials", mid):
+                return
+            for t in self.store.all("topics"):
+                if t.get("materialId") == mid and t["id"] not in keep:
+                    self.store.delete("topics", t["id"])
+            self._mark(mid, analyzedAt=int(time.time() * 1000), topicCount=len(keep), linked=len(run["linked"]),
+                       partial=False, doneParts=0, segKey="", seenTopics=[], linkedTopics=[])
 
 
 # ------------------------------------------------------------------ istruzioni per l'analisi
@@ -456,6 +519,16 @@ MATERIALE «{mat['name']}»:
 
 def _strs(x) -> list[str]:
     return [str(v).strip() for v in x if str(v or "").strip()] if isinstance(x, list) else []
+
+
+def _merge(old, new) -> list[str]:
+    """Punti vecchi più quelli nuovi, senza doppioni (maiuscole e minuscole non contano)."""
+    out, low = [], set()
+    for p in list(old or []) + list(new or []):
+        if isinstance(p, str) and p.strip() and p.lower() not in low:
+            low.add(p.lower())
+            out.append(p)
+    return out
 
 
 def _codes(x) -> list[str]:
@@ -669,7 +742,7 @@ def make_handler(app: App):
                     running = [j for j in app.jobs.values() if j["status"] == "running" and j.get("kind", "analysis") == "analysis"]
                     if running:
                         return self._err(409, "C'è già un'analisi in corso: aspetta che finisca.", "busy")
-                    return self._json({"job": app.start_analysis(m.group(1))})
+                    return self._json({"job": app.start_analysis(m.group(1), resume=q.get("resume") == ["1"])})
                 m = re.match(r"^/api/jobs/([\w-]+)/cancel$", path)
                 if m:
                     j = app.jobs.get(m.group(1))
