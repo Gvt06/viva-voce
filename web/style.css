@@ -61,6 +61,9 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}
 .card{border:1.5px solid var(--line);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:14px;background:var(--card)}
 .card-top{display:flex;gap:14px;align-items:center}
+.card .exam{font-weight:700;color:var(--wine,#6b1424)}
+.linkb{justify-self:start;align-self:start;background:none;border:0;padding:4px 0;font:inherit;font-size:14px;font-weight:700;color:var(--hot);text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:32px}
+.linkb:disabled{color:var(--mute);cursor:default}
 .card h3{font-size:21px;margin-bottom:4px}
 .ring{flex:none}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(20px,3vw,44px)}

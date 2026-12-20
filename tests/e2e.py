@@ -202,6 +202,7 @@ try:
 
         print("5 mastery, history, resume after reload")
         page.click(".top nav >> text=Materie")
+        ok("lacune aperte: ripassali" in page.inner_text("#v-home .card"), "home card: open gaps with a one-click review")
         page.click("#v-home .card [data-act=open]")
         pcs = page.locator("#v-subject .th .pc").all_inner_texts()
         ok("72%" in pcs or "85%" in pcs, f"mastery updated {[p for p in pcs if p != '—']}")
@@ -211,6 +212,17 @@ try:
         page.screenshot(path=str(OUT / "05b-subject-more.png"))
         page.keyboard.press("Escape")
         ok(not page.is_visible(".more .menu"), "Escape closes «Altro»")
+        import datetime  # noqa: E402
+        exam = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+        page.click(".more summary")
+        page.click(".more [data-act=editSubj]")
+        page.fill("#f-exam", exam)
+        page.click("#f-save")
+        page.click(".top nav >> text=Materie")
+        ok("Esame tra 3 giorni" in page.inner_text("#v-home .card") and "al giorno" in page.inner_text("#v-home .card"),
+           f"home card: days to the exam and topics per day ({page.inner_text('#v-home .card .exam')})")
+        page.screenshot(path=str(OUT / "05c-home-exam.png"))
+        page.click("#v-home .card [data-act=open]")
         page.click(".more summary")
         page.click(".more [data-act=custom]")
         page.wait_for_selector("#v-setup h1")
@@ -236,6 +248,9 @@ try:
         page.wait_for_selector("#v-report .stamp", timeout=30000)
         page.click(".top nav >> text=Storico")
         ok(page.locator("#v-history tbody tr").count() == 2, "two reports in history")
+        last_day = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+        dues = page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}}).then(r => r.json()).then(s => s.topics.map(t => t.due).filter(Boolean))")
+        ok(dues and all(d <= last_day for d in dues), f"spaced review never after the day before the exam: {dues}")
 
         print("5b share a subject: export and import")
         page.click(".top nav >> text=Materie")

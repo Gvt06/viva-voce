@@ -458,7 +458,20 @@ function subjStats(id) {
   const gaps = ts.filter(t => t.gaps?.length).length;
   const figs = [...S.figures.values()].filter(f => f.subjectId === id && f.useful !== false && f.desc).length;
   const last = [...S.sessions.values()].filter(s => s.subjectId === id).sort((a, b) => b.at - a.at)[0];
-  return {n: ts.length, mastery, due, fresh, gaps, figs, last};
+  // data dell'esame: quanti giorni mancano e quanti argomenti non ancora padroneggiati vanno fatti ogni giorno
+  const ex = validDay(S.subjects.get(id)?.exam), days = ex ? dayDiff(t0, ex) : -1;
+  const todo = ts.filter(t => !t.attempts || (t.mastery || 0) < 75).length;
+  const exam = days >= 0 ? {days, todo, perDay: todo ? Math.ceil(todo / Math.max(1, days)) : 0} : null;
+  return {n: ts.length, mastery, due, fresh, gaps, figs, last, exam};
+}
+// una data vera (non solo nella forma: «2026-02-31» no)
+const validDay = v => { v = String(v || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return ''; const [y, m, d] = v.split('-').map(Number); return dstr(new Date(y, m - 1, d)) === v ? v : ''; };
+/* ripasso spaziato con la data dell'esame: mai dopo il giorno prima dell'esame (con l'esame domani o oggi: oggi) */
+function capDue(due, subjectId) {
+  const ex = validDay(S.subjects.get(subjectId)?.exam), t0 = today();
+  if (!ex || ex < t0) return due;
+  const last = addDays(ex, -1), cap = last < t0 ? t0 : last;
+  return due > cap ? cap : due;
 }
 function status(t) {
   if (!t.attempts) return 'Mai interrogato';
@@ -482,7 +495,7 @@ async function applyMastery(rep) {
     const sc = a.score, mastery = t.attempts ? Math.round((t.mastery || 0) * 0.4 + sc * 0.6) : sc;
     const pi = t.interval || 0;
     const iv = Math.min(60, sc >= 90 ? Math.max(7, Math.round(pi * 2.5)) : sc >= 75 ? Math.max(3, Math.round(pi * 1.8)) : sc >= 60 ? 2 : 1);
-    await put('topics', {...t, mastery, attempts: (t.attempts || 0) + 1, last: sc, lastAt: Date.now(), interval: iv, due: addDays(today(), iv), gaps: a.gaps, hist: [...(Array.isArray(t.hist) ? t.hist : []), {d: today(), s: sc}].slice(-12)});
+    await put('topics', {...t, mastery, attempts: (t.attempts || 0) + 1, last: sc, lastAt: Date.now(), interval: iv, due: capDue(addDays(today(), iv), t.subjectId), gaps: a.gaps, hist: [...(Array.isArray(t.hist) ? t.hist : []), {d: today(), s: sc}].slice(-12)});
   }
 }
 function normReport(r, s) {
@@ -788,6 +801,7 @@ function modalSubject(preset, existing) {
   // nuova materia: basta il nome; come interroga il docente e lo stile sono facoltativi, in una sezione chiusa
   openModal(`<h2 id="m-title">${existing ? 'Modifica materia' : 'Nuova materia'}</h2>
   <label>Nome<input type="text" id="f-name" maxlength="80" value="${esc(o.name || '')}" placeholder="Per esempio: Fisiologia cardiovascolare"></label>
+  <label>Data dell'esame <span class="small mute">(facoltativa: i ripassi si fermano al giorno prima)</span><input type="date" id="f-exam" min="${today()}" value="${esc(validDay(o.exam) || '')}"></label>
   <details class="opt"${existing || o.notes ? ' open' : ''}><summary>Come interroga il docente <span class="small mute">(facoltativo, rende le domande più fedeli)</span></summary>
   <p class="small mute">Esempi:</p><div class="presets">${PRESETS.map((p, i) => `<button class="btn sm" type="button" data-act="presetFill" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>
   <label class="sr" for="f-notes">Come interroga il docente</label><textarea id="f-notes" rows="4" maxlength="1500" placeholder="Per esempio: parte sempre da un grafico; vuole meccanismo, regolazione e correlazioni cliniche.">${esc(o.notes || '')}</textarea>
@@ -796,9 +810,13 @@ function modalSubject(preset, existing) {
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-save">${existing ? 'Salva' : 'Crea materia'}</button></div>`);
   $('#f-save').onclick = async () => {
     const name = $('#f-name').value.trim(); if (!name) { msg('Dai un nome alla materia.'); return; }
-    const data = {name: name.slice(0, 80), notes: $('#f-notes').value.trim().slice(0, 1500), style: $('#f-style').value};
+    const data = {name: name.slice(0, 80), notes: $('#f-notes').value.trim().slice(0, 1500), style: $('#f-style').value, exam: null};
+    const ex = $('#f-exam').value;
+    if (ex) { if (!validDay(ex) || ex < today()) { msg("La data dell'esame deve essere oggi o più avanti."); return; } data.exam = ex; }
     const s = existing ? {...existing, ...data} : {id: rid('subj'), ...data, at: Date.now()};
     closeModal(); await put('subjects', s);
+    // nuova data dell'esame: anche i ripassi già fissati non vanno oltre il giorno prima
+    if (s.exam) for (const t of topicsOf(s.id)) { const d = t.due && capDue(t.due, s.id); if (d && d !== t.due) await put('topics', {...t, due: d}); }
     if (!existing) { go('subject', s.id); modalMaterial(s.id); }
   };
 }
@@ -1113,6 +1131,8 @@ function renderHome() {
     <div class="grid">${subs.map(s => { const st = subjStats(s.id); return `<article class="card">
       <div class="card-top">${ring(st.mastery)}<div><h3>${esc(s.name)}</h3><p class="small mute">${plural(st.n, 'argomento', 'argomenti')} · ${st.due + st.fresh} da fare${st.figs ? ` · ${plural(st.figs, 'grafico', 'grafici')}` : ''}${st.gaps ? ` · ${st.gaps} con lacune` : ''}${st.last ? ` · ultimo voto ${esc(gradeTxt(st.last.report))}` : ''}</p></div></div>
       ${st.n ? '' : '<p class="small mute">Aggiungi materiale o argomenti per iniziare.</p>'}
+      ${st.exam ? `<p class="small exam">${st.exam.days === 0 ? "L'esame è oggi: in bocca al lupo!" : `Esame tra ${plural(st.exam.days, 'giorno', 'giorni')}${st.exam.todo ? `: ${plural(st.exam.perDay, 'argomento', 'argomenti')} al giorno per arrivare pronto` : st.n ? ': sei pronto su tutto' : ''}`}</p>` : ''}
+      ${st.gaps && st.n ? `<button class="linkb" type="button" data-act="gapsQuick" data-id="${esc(s.id)}" aria-label="Ripassa le lacune di ${esc(s.name)}"${aiReady() ? '' : ' disabled title="Collega prima un\'AI"'}>${plural(st.gaps, 'argomento con lacune aperte', 'argomenti con lacune aperte')}: ripassali</button>` : ''}
       <div class="row"><button class="btn pri" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn" type="button" data-act="open" data-id="${esc(s.id)}">Apri</button></div>
     </article>`; }).join('')}</div>
   </div></section>
@@ -1514,6 +1534,7 @@ const ACT = {
   resumeEnd: () => resume(true),
   resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
   openRep: (b, id) => { const d = S.sessions.get(id); if (d) go('report', d); },
+  gapsQuick: (b, id) => { const ids = topicsOf(id).filter(t => t.gaps?.length).sort((x, y) => (x.mastery || 0) - (y.mastery || 0)).map(t => t.id).slice(0, 5); if (ids.length) quick(id, 'lacune', ids); },
   repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
   repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, how: 'rec', picked: [], preview: [], key: ''}; go('setup'); },
   repCopy: () => S.rep && copyReport(S.rep),
