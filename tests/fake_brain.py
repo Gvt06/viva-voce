@@ -61,13 +61,15 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         rephrase = text.rstrip().endswith("riformulare la domanda.]\n=== FINE CONVERSAZIONE ===\nScrivi ora la tua prossima risposta come assistente.")
         has_fig = "[G1]" in system
         fine = answers >= 3
-        say = "Va bene, abbiamo finito. Può andare." if fine else f"Domanda {answers + 1}: guardi questo grafico e mi dica cosa succede." if answers == 0 and has_fig else f"Domanda {answers + 1}: mi parli del ciclo cardiaco."
+        free = "ARGOMENTO A PIACERE" in system and answers == 0
+        say = "Va bene, abbiamo finito. Può andare." if fine else "Domanda 1: mi porti un argomento a piacere." if free \
+            else f"Domanda {answers + 1}: guardi questo grafico e mi dica cosa succede." if answers == 0 and has_fig else f"Domanda {answers + 1}: mi parli del ciclo cardiaco."
         valuta = None
         if answers:
             valuta = {"argomento": "A1" if answers % 2 else "A2", "punteggio": 5 if answers == 1 else 8, "corretto": ["Ha citato le fasi"],
                       "mancante": ["Apertura della valvola aortica"], "errori": [], "risposta_modello": "Nel diagramma di Wiggers la valvola aortica si apre quando…",
                       "figura_spiegazione": "G1" if has_fig else None}
-        data = {"valuta": valuta, "azione": "apertura" if answers == 0 else "nuova_domanda", "argomento": "A1", "principale": answers + 1,
-                "figura": "G1" if (answers == 0 and has_fig) else None, "fine": fine}
+        data = {"valuta": valuta, "azione": "apertura" if answers == 0 else "nuova_domanda", "argomento": None if free else "A1", "principale": answers + 1,
+                "figura": "G1" if (answers == 0 and has_fig and not free) else None, "fine": fine}
         return f"DOCENTE: {say}\n<<<JSON>>>\n" + json.dumps(data, ensure_ascii=False)
     return "ok"

@@ -39,7 +39,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 
 Le materie si possono condividere come file `.vivavoce`. È uno zip che contiene `pacchetto.json` (`formato: "vivavoce-pacchetto"`, `versione: 1`, con le chiavi `materia`, `materiali`, `figure` e `argomenti`) e la cartella `figure/<chiave>.png`. Nel file, argomenti e figure si collegano con chiavi locali (m1, f1…). Le funzioni sono `App.export_pack` (senza progressi né file originali) e `App.import_pack`, che crea nuovi id, controlla le dimensioni e accetta solo PNG; le rotte sono `GET /api/export/<materia>` e `POST /api/import[?subject=]`. I materiali importati hanno `kind: "pacchetto"` e non si rianalizzano.
 
-Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `argomento`, `principale`, `figura` e `fine`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
+Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `argomento`, `principale`, `figura` e `fine`. Con l'argomento a piacere (`cfg.free`, solo in modalità esame) la domanda di apertura ha `"argomento": null`, e un argomento scelto che non è nell'elenco si valuta come `A0`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
 
 Le figure hanno codici diversi a seconda della fase:
 
@@ -49,7 +49,15 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato al 20 dicembre 2026
 
-**Versione 1.3.0 in corso**: piano a fasi in `PIANO.md` (obiettivo: dall'installazione all'interrogazione in due minuti). Lì ci sono le idee tenute e scartate, con il motivo, e lo stato di ogni fase. Leggilo prima di continuare.
+**Versione 1.3.0**: le 7 fasi di `PIANO.md` sono fatte e pubblicate (obiettivo: dall'installazione all'interrogazione in due minuti). Lì ci sono le idee tenute e scartate, con il motivo, e lo stato di ogni fase. Leggilo prima di continuare. In breve:
+- Home vuota con una zona di trascinamento: il nome della materia viene dal file, poi caricamento e analisi partono da soli. «Non ho i file: scrivo gli argomenti» per il programma.
+- L'analisi salva parte per parte (`_apply_part`, `_finalize`, ripresa con `segKey`): ci si interroga mentre continua.
+- Pagina della materia con due pulsanti e «Altro»; «Interroga» tolto dal menu in alto.
+- Prova del microfono prima della prima interrogazione; «Può ripetere?» riconosciuto senza AI; «Prossimo ripasso» nel verbale.
+- Data dell'esame facoltativa (`exam` nella materia, non esportata): ripassi fino al giorno prima, argomenti al giorno in home; lacune aperte sulla scheda.
+- Argomento a piacere in modalità esame.
+
+**Da provare a mano sulla 1.3.0**: la prova cronometrata dei due minuti su un PC Windows vero (dal Setup all'interrogazione), il trascinamento dei file nella home, la prova del microfono in Chrome.
 
 **Versione 1.2.1**
 - Pubblicate su GitHub (Releases): `Viva.voce.Setup.exe`, `Viva.voce.Mac.Apple.Silicon.dmg` e `Viva.voce.Mac.Intel.dmg`.
