@@ -51,7 +51,7 @@ Le figure hanno codici diversi a seconda della fase:
 
 **Versione 1.2.1**
 - Pubblicate su GitHub (Releases): `Viva.voce.Setup.exe` e `Viva.voce.Mac.Intel.dmg`.
-- Il `.dmg` Apple Silicon di questa versione manca. Il job `collaudo-mac` non ha trovato un server Mac e GitHub l'ha annullato dopo 15 minuti. Il prossimo push lo ricostruisce; se ricapita, usa «Re-run failed jobs» o metti `macos-15` al posto di `macos-latest`.
+- Il `.dmg` Apple Silicon mancava: con `macos-latest` GitHub non trovava un server Mac e annullava il job `collaudo-mac` dopo 15 minuti. Dal 20 dicembre 2026 `collaudo-mac` e `mac` usano `macos-15`. Se ricapita, usa «Re-run failed jobs».
 
 **Verificato da GitHub**
 - Collaudi su Windows, Mac e Linux.
