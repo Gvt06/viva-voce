@@ -90,3 +90,87 @@ Ogni fase: realizzazione, collaudi nuovi, `uv run tests/run_all.py`, revisione d
 | 7 | Argomento a piacere | fatta. In modalità esame la preparazione ha «Prima domanda: la sceglie il docente / argomento a piacere». Il docente apre chiedendo un argomento a piacere; se non è nell'elenco lo valuta come A0, e il verbale ne tiene conto nel voto |
 
 Dopo la fase 4 va fatta a mano la prova cronometrata dei due minuti su un PC Windows vero.
+
+---
+
+# Versione 1.4.0
+
+Obiettivo: più AI gratuite pronte all'uso, collegamento con un clic delle AI che lo studente ha già, una voce del docente naturale e offline, una grafica nuova. Sempre senza costi e con la prima domanda in due minuti.
+
+## A. Verifica (21 dicembre 2026, solo fonti ufficiali)
+
+| Cosa | Cosa dicono le fonti ufficiali | Decisione |
+|---|---|---|
+| **Codex CLI con account ChatGPT** | Codex è incluso nei piani ChatGPT, anche Free e Go, con limiti diversi per piano ([OpenAI Help](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)). `codex exec` è la modalità non interattiva ufficiale ([Developer commands](https://developers.openai.com/codex/developer-commands)). Login con «Sign in with ChatGPT» o `codex login --device-auth`; `codex login status` dice se si è collegati; le credenziali restano in `~/.codex/auth.json` ([Authentication](https://developers.openai.com/codex/auth)). Installer ufficiale: `irm https://chatgpt.com/codex/install.ps1 \| iex` su Windows, oppure `npm i -g @openai/codex` ([openai/codex](https://github.com/openai/codex)). Nessun divieto di lanciare il CLI ufficiale da un'altra app; per l'automazione OpenAI consiglia le chiavi API | **Tenuto**, come Claude Code: CLI ufficiale, login dell'utente nel suo terminale, Viva voce non legge `auth.json`. Gli strumenti di `codex exec` non si spengono del tutto: si lancia con `--sandbox read-only` in una cartella vuota |
+| **Gemini CLI con account Google** | La documentazione ufficiale ([tos-privacy](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md), [FAQ](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/faq.md)) dice che usare l'OAuth di Gemini CLI da software di terzi viola i termini e può portare alla sospensione dell'account; ci sono stati blocchi reali ([discussione ufficiale](https://github.com/google-gemini/gemini-cli/discussions/20632)). In modalità non interattiva serve un accesso già fatto o una chiave ([Authentication](https://geminicli.com/docs/get-started/authentication/)) | **Scartato**: lo studente rischierebbe il blocco del suo account Google. La strada supportata è la chiave API gratuita, che Viva voce usa già |
+| **Chiave gratuita Gemini** | Livello gratuito con limiti per modello che cambiano spesso ([Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)); nel livello gratuito i testi «sono usati per migliorare i prodotti» Google ([Pricing](https://ai.google.dev/gemini-api/docs/pricing)) | **Tenuto**, con la riga sulla privacy: «Google può usare i testi per addestrare i suoi modelli» |
+| **Chiave gratuita Groq** | Piano gratuito con limiti per minuto e per giorno, per organizzazione ([Rate limits](https://console.groq.com/docs/rate-limits)); non conserva i dati delle richieste per default e non addestra sui dati dei clienti ([Your data](https://console.groq.com/docs/your-data), [Trust Center](https://trust.groq.com/faq)). API compatibile con OpenAI | **Tenuto**: veloce, nessun addestramento |
+| **Chiave gratuita OpenRouter** | Modelli `:free`: 20 richieste al minuto, 50 al giorno senza crediti (1.000 dopo un acquisto di crediti) ([Limits](https://openrouter.ai/docs/api_reference/limits), [Pricing](https://openrouter.ai/pricing)). OpenRouter non addestra; i fornitori che conservano o addestrano si escludono con le impostazioni di privacy ([FAQ](https://openrouter.ai/docs/faq)) | **Tenuto come ultimo ripiego**: 50 richieste al giorno bastano per un'interrogazione, non per un'analisi lunga. Le richieste chiedono `data_collection: deny` |
+| **Kokoro (if_sara, im_nicola)** | Modello Kokoro-82M con licenza Apache-2.0 ([hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)); voci italiane da circa 0,5 MB ciascuna; modello ONNX da circa 90 MB quantizzato. Per l'italiano i fonemi vengono da espeak-ng ([hexgrad/kokoro](https://github.com/hexgrad/kokoro)) | **Candidato**, solo con un motore che includa già espeak-ng (vedi sherpa-onnx) |
+| **Piper italiano** | Voce `it_IT-paola-medium` con licenza CC0 ([model card](https://huggingface.co/rhasspy/piper-voices/blob/main/it/it_IT/paola/medium/MODEL_CARD)), circa 60 MB. I binari autonomi ufficiali di Piper sono fermi al 2023 e quello per Mac Apple Silicon è in realtà x86; le versioni nuove escono solo come pacchetti Python ([piper1-gpl #221](https://github.com/OHF-Voice/piper1-gpl/issues/221)) | **Candidato per il confronto**, ma con sherpa-onnx come motore, non con l'eseguibile di Piper |
+| **sherpa-onnx** (motore) | Progetto Apache-2.0 con binari precompilati per Windows e macOS (x64 e arm64) che fa girare offline sia Kokoro sia le voci Piper, con espeak-ng incluso ([k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)) | **Motore scelto** per la voce offline: un solo eseguibile scaricato alla prima interrogazione, nessuna dipendenza Python nuova |
+| **Gemini TTS con chiave gratuita** | Modelli TTS in anteprima; il livello gratuito ha pochissime richieste al giorno (segnalate 10, [modello](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash-tts)) | **Scartato come voce premium**: un'interrogazione ha 15–30 battute, la quota finirebbe alla prima |
+| **Voci Natural di Microsoft** | Elsa e Cosimo per l'italiano, offline, ma solo nell'Assistente vocale di Windows ([Narrator, appendice A](https://support.microsoft.com/en-us/accessibility/windows/narrator/appendix-a-supported-languages-and-voices)); nessuna via ufficiale per usarle da un'altra app. In Edge le voci «Online (Natural)» arrivano già alla pagina tramite `speechSynthesis` | **Restano come oggi**: se il browser le offre, Viva voce le usa (è la voce attuale, ripiego di tutte le altre). Niente vie non ufficiali |
+
+## Idee della 1.4.0 e critica
+
+Ogni idea è stata criticata da un agente separato (architetto di ECC) che ha letto `vv/ai.py`, `web/app.js` e questo piano.
+
+### Tenute
+
+| Idea | Modifiche chieste dalla critica |
+|---|---|
+| **B1. Fornitori gratuiti con ripiego automatico** (Gemini, Groq, OpenRouter) | Groq e OpenRouter con una sola classe compatibile OpenAI. Il ripiego scatta solo per limite raggiunto o fornitore non raggiungibile, e solo prima del primo pezzo di testo (dopo, il turno riparte intero dal successivo). Le richieste con immagini saltano chi non le legge. OpenRouter: modelli `:free` letti da `/models`, sempre `data_collection: deny`. Avviso discreto «Continuo con Groq». Va detto che le quote gratuite bastano per interrogare, non per analizzare 100 pagine |
+| **B2. «Prendi la chiave gratis» e «Prova collegamento»** | Indirizzi fissi nel codice, non dal client. Chiave mascherata, mai nel registro. La prova fa una sola chiamata leggera |
+| **B3. Riga sulla privacy per fornitore** | Con la data della verifica. Per Gemini gratuito anche «non incollare dati di pazienti» |
+| **C1. Codex (ChatGPT) con un clic** | Etichetta «sperimentale». Installer ufficiale senza npm (lo studente non ha Node.js). Login nel terminale dell'utente. `codex exec --sandbox read-only --skip-git-repo-check` in una cartella vuota, senza `OPENAI_API_KEY` nell'ambiente. Rischio scritto qui: in sola lettura Codex può comunque leggere i file del computer, e un PDF con istruzioni nascoste potrebbe fargliene riportare uno nella risposta (resta sul computer, la rete è chiusa dalla sandbox) |
+| **C3. Schermata unica «Quale AI hai già?»** | Sostituisce la parte AI delle Impostazioni, non si aggiunge. Il rilevamento non fa chiamate AI; la prova parte solo con un clic |
+| **C4. Aggiornamento dalla 1.3.0 senza perdite** | Campi nuovi aggiunti, mai rinominati (`geminiKey`, `provider` restano validi). Collaudo con un `dati.json` della 1.3.0 |
+| **F1. Voce offline predefinita** | Scaricata alla prima interrogazione con barra di avanzamento, SHA256 verificato. Il download non blocca mai: la prima domanda parte con la voce attuale e la nuova subentra quando è pronta. Motore: sherpa-onnx, che fa girare sia Kokoro sia Piper (la critica scartava Kokoro per onnxruntime ed espeak-ng nativi: sherpa-onnx li ha già dentro). Le voci italiane di Kokoro sono valutate «C» dal progetto: decide l'ascolto delle prove |
+| **F3. Docente che parla come una persona** | Il formato `DOCENTE:` / `<<<JSON>>>` non cambia. Collaudo che `sayOf` tolga elenchi e simboli |
+| **E1. Grafica nuova** | Animazioni solo CSS che rispettano «riduci movimento». Font woff2 con licenza OFL inclusi, sotto 150 KB. Niente librerie di coriandoli, nessun suono di default. Anelli di padronanza dai dati che ci sono già. La voce animata segue il livello vero con la voce offline, è generica con quella del browser |
+| **E2. Giorni di studio** | Gentile: «4 giorni su 7 questa settimana», non una serie che si azzera. Niente messaggi di perdita né notifiche; si può nascondere |
+
+### Scartate
+
+| Idea | Perché |
+|---|---|
+| **Gemini CLI con account Google** | I termini lo vietano in modo esplicito e ci sono stati blocchi di account: lo studente rischierebbe Gmail e posta dell'università. Nemmeno come «sperimentale» |
+| **Gemini TTS come voce premium** | Circa 10 richieste al giorno nel livello gratuito: non basta per una sola interrogazione. E nel livello gratuito i testi servono ad addestrare |
+| **Codex via npm** | Richiede Node.js 22, che uno studente non ha |
+| **Eseguibile autonomo di Piper** | Fermo al 2023, quello per Mac Apple Silicon è in realtà x86; sherpa-onnx fa girare le stesse voci |
+
+## Fasi della 1.4.0
+
+| Fase | Contenuto | Stato |
+|---|---|---|
+| A | Verifica sulle fonti ufficiali | fatta (tabella sopra) |
+| B + C | AI gratuite con ripiego, Codex sperimentale, schermata «Quale AI hai già?», aggiornamento dalla 1.3.0 | fatta |
+| D | Prove della voce in `prove-voce/` | da fare |
+| E | Prove della grafica in `prove-grafica/` (3 direzioni, chiaro e scuro) | da fare |
+| — | **Stop: lo studente sceglie voce e grafica** | |
+| F | Voce scelta, docente più parlato, grafica scelta ovunque | da fare |
+| G | Versione 1.4.0 e Release | da fare |
+
+### Fase B + C: come è andata
+
+Fatto:
+- `vv/ai.py`. `OpenAICompat` serve sia Groq sia OpenRouter (solo modelli `:free`, con `data_collection: deny`). `Codex` esegue `codex exec` in sola lettura, in una cartella vuota, con `--ephemeral` e senza `OPENAI_API_KEY`. `Router` prova le AI in ordine (Claude, ChatGPT, Gemini, Groq, OpenRouter) e passa alla successiva solo per limiti, chiavi sbagliate o AI che non rispondono. Il controllo è pigro: la prima pronta risponde senza aspettare le altre.
+- Interrogazione: se un'AI si ferma a metà, il server manda l'evento `switch` e la pagina mostra una nota discreta. La domanda ricomincia con la nuova AI.
+- Analisi: passa anch'essa dal ripiego. Le AI che non leggono le immagini lavorano sul testo invece di fermarsi. Se un modello gratuito rifiuta il formato JSON (errore 400), si riprova senza.
+- Impostazioni: una sola schermata «Quale AI hai già?», con «Con il tuo abbonamento» (Claude, ChatGPT sperimentale) e «Gratis, con una chiave» (Gemini, Groq, OpenRouter). Ogni scheda ha lo stato (✓ Pronto, Da installare, Da collegare), «Prova collegamento», «Prendi la chiave gratis» (pagina ufficiale fissa nel server) e una riga sulla privacy. La scelta manuale sta in una sezione chiusa.
+- Home senza AI: tre schede (Claude, ChatGPT, AI gratuite).
+- Chiavi: validate (niente a capo, massimo 300 caratteri) e mai rimandate alla pagina, che vede solo le ultime 4 cifre.
+
+Collaudi: `tests/test_free.py`, con i finti `tests/fake_openai.py` e `tests/fake_codex/`. Coprono l'aggiornamento da un `dati.json` della 1.3.0 (materie, progressi, verbali e chiave Gemini intatti), le chiavi, il ripiego Gemini → Groq → OpenRouter, l'errore chiaro quando sono tutte ferme, l'assenza di ripieghi con una scelta precisa, Codex in sola lettura e senza chiave API, e l'analisi con ripiego senza formato JSON. L'e2e controlla la nuova schermata.
+
+Revisioni ECC (codice e sicurezza), correzioni applicate:
+- Tolti `claudePath` e `codexPath` dalle impostazioni scrivibili dalla pagina: un client con il token poteva far eseguire un programma qualsiasi.
+- `open_terminal` rifiuta percorsi con caratteri speciali e usa `shlex.quote` su Mac e Linux.
+- Codex: un thread di guardia applica timeout e «Annulla» anche se il processo resta muto. Le immagini vanno subito dopo `exec`, perché `-i` accetta più valori. `shell_environment_policy.inherit=none`. L'elenco delle opzioni non si memorizza se è vuoto.
+- Gli indirizzi di prova (`VIVAVOCE_*_BASE`) valgono solo verso 127.0.0.1 o localhost, così la chiave non parte altrove.
+
+Scartato o rimandato:
+- Selettore dei modelli Gemini nell'interfaccia: tolto per semplicità. Un modello già scelto resta valido.
+- Chiave sbagliata riconosciuta senza chiamata: oggi una chiave scaduta costa una richiesta fallita prima del ripiego. È accettabile, perché il ripiego è immediato.
+- Prompt injection verso Codex: mitigata (sola lettura, cartella vuota, ambiente vuoto, istruzioni di non usare strumenti), ma non eliminata. Per questo Codex resta «sperimentale».

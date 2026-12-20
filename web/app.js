@@ -90,7 +90,8 @@ async function refreshProviders(refresh) {
   updChip();
 }
 const aiReady = () => !!S.prov?.active;
-const aiName = () => S.prov?.active === 'claude' ? 'Claude Code' : S.prov?.active === 'gemini' ? 'Gemini' : '';
+const AI_NAMES = {claude: 'Claude Code', codex: 'ChatGPT', gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter'};
+const aiName = () => AI_NAMES[S.prov?.active] || '';
 function updChip() {
   const c = $('#ai-chip'); c.hidden = !S.prov;
   c.textContent = aiReady() ? 'AI: ' + aiName() : 'AI non collegata';
@@ -122,6 +123,7 @@ async function ai({system, messages, tier = 'default', json = false, figures = [
         if (!chunk.startsWith('data:')) continue;
         let ev; try { ev = JSON.parse(chunk.slice(5)); } catch { continue; }
         if (ev.t === 'text') onText?.(ev.text);
+        else if (ev.t === 'switch') { onText?.(''); note(`${AI_NAMES[ev.provider] || ev.label} prende il posto dell'AI che non rispondeva: continuo con questa.`); }
         else if (ev.t === 'done') done = ev;
         else if (ev.t === 'error') err = ev;
       }
@@ -961,50 +963,70 @@ function fillVoices() {
   loadVoices();
   sel.innerHTML = `<option value="">Automatica${pickVoice() ? ' (' + esc(pickVoice().name) + ')' : ''}</option>` + voices.map(v => `<option value="${esc(v.name)}"${v.name === S.settings.voice ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
 }
+/* «Quale AI hai già?»: abbonamenti (programma ufficiale + accesso nel terminale) e AI gratuite con una chiave.
+   Le righe sulla privacy riassumono le fonti ufficiali verificate il 21 dicembre 2026 (PIANO.md, fase A). */
+const CLI = {
+  claude: {title: 'Claude', plan: 'Serve un piano Claude Pro o superiore: usi il tuo, senza costi in più.', login: 'Accedi al tuo account Claude',
+    cmd: ['irm https://claude.ai/install.ps1 | iex', 'curl -fsSL https://claude.ai/install.sh | bash'], bin: 'claude'},
+  codex: {title: 'ChatGPT', plan: 'Usa il tuo piano ChatGPT, anche quello gratuito (con limiti più bassi). Sperimentale: Codex lavora in sola lettura, in una cartella vuota.',
+    login: 'Accedi con ChatGPT', cmd: ['irm https://chatgpt.com/codex/install.ps1 | iex', 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'], bin: 'codex login'},
+};
+const FREE = {
+  gemini: {title: 'Gemini', privacy: 'Google può usare i testi del livello gratuito per addestrare i suoi modelli: non incollare dati di pazienti.', limits: 'Limiti giornalieri bassi.'},
+  groq: {title: 'Groq', privacy: 'Groq non usa i testi per addestrare e non li conserva.', limits: 'Molto veloce, limiti al minuto e al giorno.'},
+  openrouter: {title: 'OpenRouter', privacy: 'Viva voce chiede solo fornitori che non conservano i testi e non li usano per addestrare.', limits: 'Circa 50 domande al giorno: va bene come riserva.'},
+};
+const pill = st => `<span class="pill${st.ready ? ' ok' : ''}">${st.ready ? '✓ Pronto' : st.installed === false ? 'Da installare' : 'Da collegare'}</span>`;
 function provCard(p, active) {
-  const st = p || {};
-  if (st.name === 'claude') {
-    const win = /Win/.test(navigator.platform || navigator.userAgent), job = S.claudeJob;
-    const manual = `<details class="small"><summary>Preferisci farlo a mano?</summary><p>Copia questo comando in ${win ? 'PowerShell' : 'Terminale'}, poi scrivi <code>claude</code> e accedi:</p>
-      <code class="code" id="cc-cmd">${win ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'}</code>
-      <div class="row"><button class="btn sm" type="button" data-act="copy" data-src="cc-cmd">Copia il comando</button></div></details>`;
-    const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
+  const st = p || {}, inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '';
+  const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
+  const test = S.provTest?.[st.name];
+  const testLine = test ? `<p class="small ${test.ready ? 'ok-t' : 'err-t'}" role="status">${esc(test.detail || '')}</p>` : '';
+  if (CLI[st.name]) {
+    const c = CLI[st.name], win = /Win/.test(navigator.platform || navigator.userAgent), job = S.cliJob?.[st.name], wait = S.loginWait?.[st.name];
+    const manual = `<details class="small"><summary>Preferisci farlo a mano?</summary><p>Copia questo comando in ${win ? 'PowerShell' : 'Terminale'}, poi scrivi <code>${esc(c.bin)}</code> e accedi:</p>
+      <code class="code" id="cmd-${st.name}">${win ? c.cmd[0] : c.cmd[1]}</code>
+      <div class="row"><button class="btn sm" type="button" data-act="copy" data-src="cmd-${st.name}">Copia il comando</button></div></details>`;
     const action = !st.installed
       ? (job?.status === 'running'
-        ? `<p class="small"><b>${esc(job.message || 'Installo Claude Code…')}</b> Di solito bastano un paio di minuti.</p>${busy}`
-        : `<p class="small">Serve un piano Claude Pro o superiore. Viva voce scarica il programma ufficiale di Anthropic, lo installa e ti fa accedere con il tuo account.</p>
-          ${job?.status === 'error' ? `<p class="small err-t">${esc(job.error || '')}</p>` : ''}
-          <div class="row"><button class="btn sm pri" type="button" data-act="ccInstall">Installa Claude Code</button></div>${manual}`)
+        ? `<p class="small"><b>${esc(job.message || 'Installo…')}</b> Di solito bastano un paio di minuti.</p>${busy}`
+        : `${job?.status === 'error' ? `<p class="small err-t">${esc(job.error || '')}</p>` : ''}
+          <div class="row"><button class="btn sm pri" type="button" data-act="cliInstall" data-k="${st.name}">Collega ${c.title}</button></div>${manual}`)
       : !st.ready
-        ? (S.loginWait
+        ? (wait
           ? `<p class="small"><b>Accedi nella pagina che si è aperta nel browser.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}
-            <div class="row"><button class="btn sm" type="button" data-act="ccLogin">Riapri l'accesso</button></div>`
-          : `<div class="row"><button class="btn sm pri" type="button" data-act="ccLogin">Accedi al tuo account Claude</button></div>
-            ${S.loginErr ? `<p class="small err-t">${esc(S.loginErr)}</p>` : ''}`)
-        : '';
-    return `<div class="prov${active === 'claude' ? ' on' : ''}"><b><span class="dot${st.ready ? ' ok' : ''}"></span>Claude Code ${active === 'claude' ? '· in uso' : ''}</b>
-      <p class="small">${esc(st.detail || '')}${st.version ? ' <span class="mute">(' + esc(st.version) + ')</span>' : ''}</p>
-      ${action}
-      ${!st.ready ? '' : `<div class="row"><label style="flex:1 1 220px">Modello per le domande<select id="st-cq">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeQuickModel || 'haiku') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label style="flex:1 1 220px">Modello per analisi e voto<select id="st-cm">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeModel || 'sonnet') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`}
+            <div class="row"><button class="btn sm" type="button" data-act="cliLogin" data-k="${st.name}">Riapri l'accesso</button></div>`
+          : `<div class="row"><button class="btn sm pri" type="button" data-act="cliLogin" data-k="${st.name}">${c.login}</button></div>
+            ${S.loginErr?.[st.name] ? `<p class="small err-t">${esc(S.loginErr[st.name])}</p>` : ''}`)
+        : `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova collegamento</button></div>${testLine}`;
+    const models = st.name === 'claude' && st.ready ? `<details class="small"><summary>Modelli</summary><div class="row"><label style="flex:1 1 220px">Per le domande<select id="st-cq">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeQuickModel || 'haiku') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label style="flex:1 1 220px">Per analisi e voto<select id="st-cm">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeModel || 'sonnet') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div></details>` : '';
+    return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}"><div class="prov-h"><b>${c.title}</b>${st.experimental ? '<span class="tag">sperimentale</span>' : ''}${pill(st)}${inUse}</div>
+      <p class="small mute">${c.plan}</p>
+      ${st.installed ? `<p class="small">${esc(st.detail || '')}${st.version ? ' <span class="mute">(' + esc(st.version) + ')</span>' : ''}</p>` : ''}
+      ${action}${models}
     </div>`;
   }
-  const models = st.models || [];
-  return `<div class="prov${active === 'gemini' ? ' on' : ''}"><b><span class="dot${st.ready ? ' ok' : ''}"></span>Gemini, gratuito ${active === 'gemini' ? '· in uso' : ''}</b>
-    <p class="small">${esc(st.detail || '')}</p>
-    <p class="small">Crea una chiave gratuita su <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (account Google, due minuti) e incollala qui. Nella versione gratuita i limiti al minuto e al giorno sono bassi e Google può usare i testi per migliorare i suoi servizi.</p>
-    <div class="row"><input type="password" id="st-gkey" autocomplete="off" placeholder="${S.settings.geminiKeySet ? 'Chiave salvata ' + esc(S.settings.geminiKeyHint || '') : 'Incolla la chiave'}" style="flex:1 1 240px"><button class="btn sm" type="button" id="st-gsave">Salva chiave</button>${S.settings.geminiKeySet ? '<button class="btn sm" type="button" id="st-gdel">Rimuovi</button>' : ''}</div>
-    ${models.length ? `<div class="row"><label style="flex:1 1 220px">Modello per le domande<select id="st-gq"><option value="">Automatico</option>${models.map(n => `<option${S.settings.geminiQuickModel === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-    <label style="flex:1 1 220px">Modello per analisi e voto<select id="st-gm"><option value="">Automatico</option>${models.map(n => `<option${S.settings.geminiModel === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>` : ''}
+  const f = FREE[st.name] || {title: st.label}, set = S.settings[st.name + 'KeySet'], page = S.prov?.keyPages?.[st.name];
+  return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}"><div class="prov-h"><b>${esc(f.title)}</b><span class="tag free">gratis</span>${pill(st)}${inUse}</div>
+    <p class="small mute">${esc(f.limits || '')} <b>Privacy:</b> ${esc(f.privacy || '')}</p>
+    ${set ? '' : `<div class="row">${page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''}<span class="small mute">Poi copiala e incollala qui sotto.</span></div>`}
+    <div class="row"><label class="sr" for="key-${st.name}">Chiave di ${esc(f.title)}</label><input type="password" id="key-${st.name}" autocomplete="off" spellcheck="false" placeholder="${set ? 'Chiave salvata ' + esc(S.settings[st.name + 'KeyHint'] || '') : 'Incolla la chiave'}" style="flex:1 1 220px">
+      <button class="btn sm${set ? '' : ' pri'}" type="button" data-act="keySave" data-k="${st.name}">${set ? 'Sostituisci' : 'Salva e prova'}</button>
+      ${set ? `<button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova collegamento</button><button class="btn sm" type="button" data-act="keyDel" data-k="${st.name}">Rimuovi</button>` : ''}</div>
+    ${testLine ||(set && !st.ready && st.detail ? `<p class="small err-t">${esc(st.detail)}</p>` : '')}
   </div>`;
 }
 async function modalSettings(refresh) {
   const st = S.settings;
   const body = () => `<h2 id="m-title">Impostazioni</h2>
-  <h3>Intelligenza artificiale</h3>
-  <div class="seg2" role="group" aria-label="AI da usare">${[['auto', 'Automatica'], ['claude', 'Claude Code'], ['gemini', 'Gemini']].map(([k, v]) => `<button type="button" data-act="prov" data-k="${k}" aria-pressed="${(st.provider || 'auto') === k}">${v}</button>`).join('')}</div>
-  <p class="small mute">Automatica: usa Claude Code se è installato e collegato, altrimenti Gemini.</p>
-  ${S.prov ? S.prov.providers.map(p => provCard(p, S.prov.active)).join('') : '<p class="mute small">Controllo le AI disponibili…</p>'}
+  <h3>Quale AI hai già?</h3>
+  <p class="small mute">Basta una. Viva voce usa la prima pronta in quest'ordine; se una è piena o non risponde passa alla successiva, senza fermare l'interrogazione.</p>
+  ${S.prov ? `<p class="lbl">Con il tuo abbonamento</p>${S.prov.providers.filter(p => CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}
+  <p class="lbl">Gratis, con una chiave</p>${S.prov.providers.filter(p => !CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}` : '<p class="mute small">Controllo le AI disponibili…</p>'}
+  <details class="small"><summary>Scegli tu quale AI usare</summary>
+  <div class="seg2" role="group" aria-label="AI da usare">${[['auto', 'Automatica'], ...Object.entries(AI_NAMES)].map(([k, v]) => `<button type="button" data-act="prov" data-k="${k}" aria-pressed="${(st.provider || 'auto') === k}">${v}</button>`).join('')}</div>
+  <p class="small mute">Con una scelta precisa Viva voce usa solo quella, senza ripieghi.</p></details>
   <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
   ${synth ? `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
@@ -1032,16 +1054,18 @@ async function modalSettings(refresh) {
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
     $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
-    $('#st-gq') && ($('#st-gq').onchange = e => saveSettings({geminiQuickModel: e.target.value || null}, true));
-    $('#st-gm') && ($('#st-gm').onchange = e => saveSettings({geminiModel: e.target.value || null}, true));
-    $('#st-gsave') && ($('#st-gsave').onclick = async () => {
-      const k = $('#st-gkey').value.trim(); if (!k) return;
-      try { await api('PUT', '/api/settings', {geminiKey: k}); S.settings.geminiKeySet = true; S.settings.geminiKeyHint = '…' + k.slice(-4); } catch (e) { note(e.message, true); }
-      await refreshProviders(true); rerender();
-    });
-    $('#st-gdel') && ($('#st-gdel').onclick = async () => { await api('PUT', '/api/settings', {geminiKey: null}); S.settings.geminiKeySet = false; await refreshProviders(true); rerender(); });
+    $$('[id^=key-]').forEach(i => { i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ACT.keySave({dataset: {k: i.id.slice(4)}}); } }; });
   };
-  const rerender = () => { if ($('#modal').hidden || $('#m-title')?.textContent !== 'Impostazioni') return; const y = $('#m-body').scrollTop; $('#m-body').innerHTML = body(); wire(); $('#m-body').scrollTop = y; };
+  const rerender = () => {
+    if ($('#modal').hidden || $('#m-title')?.textContent !== 'Impostazioni') return;
+    // il ridisegno arriva da solo (stato delle AI): tengo scorrimento, sezioni aperte e il campo in cui si sta scrivendo
+    const y = $('#m-body').scrollTop, open = $$('#m-body details').map(d => d.open), a = document.activeElement;
+    const typing = a?.matches?.('#m-body input[type=password]') ? {id: a.id, v: a.value} : null;
+    $('#m-body').innerHTML = body(); wire();
+    $$('#m-body details').forEach((d, i) => { if (open[i]) d.open = true; });
+    if (typing) { const i = $('#' + typing.id); if (i) { i.value = typing.v; i.focus(); } }
+    $('#m-body').scrollTop = y;
+  };
   openModal(body()); wire();
   S.rerenderSettings = rerender;
   await refreshProviders(!!refresh); rerender();
@@ -1083,7 +1107,8 @@ function setupAIBand() {
   if (!S.prov || aiReady()) return '';
   return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
     <div class="card"><h3>Hai Claude Pro o superiore?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano, senza costi in più.</p><button class="btn pri" type="button" data-act="connectClaude">Collega Claude Code</button></div>
-    <div class="card"><h3>Gratis con Gemini</h3><ol><li>Apri aistudio.google.com/apikey con il tuo account Google.</li><li>Crea una chiave e copiala.</li><li>Incollala nelle Impostazioni.</li></ol><p class="small mute">Gratuito, con limiti giornalieri.</p><button class="btn" type="button" data-act="settings">Collega Gemini</button></div>
+    <div class="card"><h3>Hai ChatGPT?</h3><ol><li>Premi «Collega ChatGPT»: Viva voce installa Codex, il programma ufficiale di OpenAI.</li><li>Accedi con il tuo account ChatGPT, anche gratuito.</li></ol><p class="small mute">Sperimentale.</p><button class="btn" type="button" data-act="connectCodex">Collega ChatGPT</button></div>
+    <div class="card"><h3>Non hai abbonamenti?</h3><ol><li>Premi «AI gratuite» e poi «Prendi la chiave gratis» su Groq o Gemini.</li><li>Copia la chiave e incollala.</li></ol><p class="small mute">Gratis, con limiti giornalieri.</p><button class="btn" type="button" data-act="settings">AI gratuite</button></div>
   </div></div></section>`;
 }
 function renderHome() {
@@ -1414,40 +1439,70 @@ function quick(sid, mode, ids) {
 }
 const ACT = {
   settings: () => modalSettings(true),
-  connectClaude: async () => {
+  // abbonamenti: un clic installa il programma ufficiale e apre l'accesso nel terminale dell'utente
+  connectClaude: () => ACT.connectCli({dataset: {k: 'claude'}}),
+  connectCodex: () => ACT.connectCli({dataset: {k: 'codex'}}),
+  connectCli: async b => {
+    const k = b.dataset.k;
     await modalSettings(true);
-    const c = S.prov?.providers?.find(p => p.name === 'claude');
-    if (c && !c.installed) ACT.ccInstall(); else if (c && !c.ready) ACT.ccLogin();
+    $(`.prov[data-prov="${k}"]`)?.scrollIntoView({block: 'nearest'});
+    const c = S.prov?.providers?.find(p => p.name === k);
+    if (c && !c.installed) ACT.cliInstall(b); else if (c && !c.ready) ACT.cliLogin(b);
   },
-  ccInstall: async () => {
-    if (S.claudeJob?.status === 'running') return;
-    S.claudeJob = {status: 'running', message: 'Scarico Claude Code dal sito di Anthropic…'}; S.rerenderSettings?.();
+  cliInstall: async b => {
+    const k = b.dataset.k; S.cliJob = S.cliJob || {};
+    if (S.cliJob[k]?.status === 'running') return;
+    S.cliJob[k] = {status: 'running', message: k === 'claude' ? 'Scarico Claude Code dal sito di Anthropic…' : 'Scarico Codex dal sito di OpenAI…'}; S.rerenderSettings?.();
     try {
-      const {job} = await api('POST', '/api/claude/install');
+      const {job} = await api('POST', `/api/${k}/install`);
       for (;;) {
         await sleep(2000);
-        try { S.claudeJob = await api('GET', `/api/jobs/${job}`); } catch { continue; }
-        if (S.claudeJob.status !== 'running') break;
+        try { S.cliJob[k] = await api('GET', `/api/jobs/${job}`); } catch { continue; }
+        if (S.cliJob[k].status !== 'running') break;
       }
-    } catch (e) { S.claudeJob = {status: 'error', error: e.message}; }
+    } catch (e) { S.cliJob[k] = {status: 'error', error: e.message}; }
     await refreshProviders(true); S.rerenderSettings?.(); schedule();
-    const c = S.prov?.providers?.find(p => p.name === 'claude');
-    if (S.claudeJob.status === 'done' && c?.installed && !c.ready) ACT.ccLogin();
+    const c = S.prov?.providers?.find(p => p.name === k);
+    if (S.cliJob[k].status === 'done' && c?.installed && !c.ready) ACT.cliLogin(b);
   },
-  ccLogin: async () => {
-    S.loginErr = '';
-    try { await api('POST', '/api/claude/login'); }
-    catch (e) { S.loginErr = e.message; S.rerenderSettings?.(); return; }
-    if (S.loginWait) return;  // stiamo già aspettando: ho solo riaperto la finestra di accesso
-    S.loginWait = true; S.rerenderSettings?.();
+  cliLogin: async b => {
+    const k = b.dataset.k; S.loginErr = S.loginErr || {}; S.loginWait = S.loginWait || {};
+    S.loginErr[k] = '';
+    try { await api('POST', `/api/${k}/login`); }
+    catch (e) { S.loginErr[k] = e.message; S.rerenderSettings?.(); return; }
+    if (S.loginWait[k]) return;  // stiamo già aspettando: ho solo riaperto la finestra di accesso
+    S.loginWait[k] = true; S.rerenderSettings?.();
     const until = Date.now() + 6 * 60000;
-    while (S.loginWait && Date.now() < until) {
+    while (S.loginWait[k] && Date.now() < until) {
       await sleep(4000);
       await refreshProviders(true);
-      if (S.prov?.providers?.find(p => p.name === 'claude')?.ready) break;
+      if (S.prov?.providers?.find(p => p.name === k)?.ready) break;
     }
-    S.loginWait = false; S.rerenderSettings?.(); schedule();
-    if (aiReady()) note('Claude Code collegato: puoi farti interrogare.');
+    S.loginWait[k] = false; S.rerenderSettings?.(); schedule();
+    if (S.prov?.providers?.find(p => p.name === k)?.ready) note(`${AI_NAMES[k]} collegato: puoi farti interrogare.`);
+  },
+  ccInstall: () => ACT.cliInstall({dataset: {k: 'claude'}}),
+  ccLogin: () => ACT.cliLogin({dataset: {k: 'claude'}}),
+  // AI gratuite: la chiave si incolla, si salva e si prova subito
+  keySave: async b => {
+    const k = b.dataset.k, inp = $(`#key-${k}`), v = inp?.value.trim();
+    if (!v) { inp?.focus(); return; }
+    try { await api('PUT', '/api/settings', {[k + 'Key']: v}); S.settings[k + 'KeySet'] = true; S.settings[k + 'KeyHint'] = '…' + v.slice(-4); }
+    catch (e) { S.provTest = {...S.provTest, [k]: {ready: false, detail: e.message}}; S.rerenderSettings?.(); return; }
+    await ACT.provTest(b);
+  },
+  keyDel: async b => {
+    const k = b.dataset.k;
+    await api('PUT', '/api/settings', {[k + 'Key']: null}); S.settings[k + 'KeySet'] = false;
+    if (S.provTest) delete S.provTest[k];
+    await refreshProviders(true); S.rerenderSettings?.(); schedule();
+  },
+  provTest: async b => {
+    const k = b.dataset.k;
+    S.provTest = {...S.provTest, [k]: {ready: false, detail: 'Provo il collegamento…'}}; S.rerenderSettings?.();
+    let r; try { r = await api('POST', `/api/providers/test/${encodeURIComponent(k)}`); } catch (e) { r = {ready: false, detail: e.message}; }
+    S.provTest[k] = {ready: !!r.ready, detail: r.ready ? `✓ Funziona. ${r.detail || ''}` : (r.detail || 'Non funziona.')};
+    await refreshProviders(false); S.rerenderSettings?.(); schedule();
   },
   importPack: () => {
     const inp = document.createElement('input');

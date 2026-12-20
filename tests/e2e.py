@@ -301,7 +301,15 @@ try:
         page.wait_for_selector(".prov")
         ok("in uso" in page.inner_text(".prov >> nth=0"), "Claude Code card marked in use")
         ok(page.locator("#st-voice option").count() == 3, "Italian voices listed (2 + automatic)")
+        ok("Quale AI hai già?" in page.inner_text("#m-body") and page.locator(".prov").count() == 5, "one screen «Quale AI hai già?» with 5 AIs")
+        ok("✓ Pronto" in page.inner_text(".prov[data-prov=claude]") and "sperimentale" in page.inner_text(".prov[data-prov=codex]").lower(),
+           "Claude «Pronto», ChatGPT marked experimental")
+        free = page.locator(".prov[data-prov=groq]")
+        ok(free.locator("a", has_text="Prendi la chiave gratis").get_attribute("href") == "https://console.groq.com/keys"
+           and "non usa i testi per addestrare" in free.inner_text(), "free AI: official key page and privacy line")
+        ok("addestrare" in page.inner_text(".prov[data-prov=gemini]"), "Gemini privacy line says texts may train Google models")
         page.screenshot(path=str(OUT / "09-settings.png"), full_page=True)
+        page.click("#m-body details:has([data-act=prov]) summary")
         page.click("[data-act=prov][data-k=gemini]")
         page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI non collegata'", timeout=10000)
         ok(True, "switching to Gemini without key disconnects the AI")

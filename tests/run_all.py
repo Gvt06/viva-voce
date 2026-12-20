@@ -17,7 +17,8 @@ work = Path(tempfile.mkdtemp(prefix="vv-tests-"))
 samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
-         ("via gratuita Gemini finta", ["test_gemini.py", samples])]
+         ("via gratuita Gemini finta", ["test_gemini.py", samples]),
+         ("AI gratuite con ripiego, Codex, aggiornamento dalla 1.3.0", ["test_free.py", samples])]
 if "--no-ui" not in sys.argv:
     steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))
     steps.append(("primo avvio: Claude Code con un clic", ["e2e_setup.py", shots]))

@@ -330,10 +330,9 @@ class App:
                 run["touched"] = set(run["seen"])
                 run["linked"] = {x for x in mat.get("linkedTopics") or [] if isinstance(x, str)}
             job["topics"] = len(run["seen"])
-            provider = self.router.pick()
-            if not provider:
-                raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega Claude Code o Gemini.")
-            last_call = 0.0
+            if not self.router.pick():
+                raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")
+            last_call, last_who = 0.0, ""
             others = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"] and t.get("materialId") != mid]
             others.sort(key=lambda t: t.get("at", 0))
             others = others[:80]
@@ -348,15 +347,15 @@ class App:
                 fcode = {f"F{k + 1}": f for k, f in enumerate(sfigs)}
                 prompt = analysis_prompt(subj, mat, i + 1, len(segs), text, fcode, others)
                 images = [self.root / "figure" / f["file"] for f in sfigs]
-                if provider.name == "gemini":
+                if last_who == "gemini":  # il livello gratuito di Gemini vuole poche richieste al minuto
                     wait = 13 - (time.time() - last_call)
                     if wait > 0:
                         time.sleep(wait)
                 for attempt in range(2):
                     try:
                         last_call = time.time()
-                        raw = provider.complete(system=ANALYSIS_SYSTEM, messages=[{"role": "user", "content": prompt}],
-                                                tier="default", images=images, want_json=True, cancel=job["cancel"])
+                        raw, last_who = self.router.complete(system=ANALYSIS_SYSTEM, messages=[{"role": "user", "content": prompt}],
+                                                             tier="default", images=images, want_json=True, cancel=job["cancel"])
                         data = parse_json(raw)
                         break
                     except AIError as e:
@@ -682,10 +681,16 @@ def make_handler(app: App):
                 if path == "/api/settings":
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
-                               "claudeModel", "claudeQuickModel", "claudePath", "onboarded"}
-                    app.store.update_settings({k: v for k, v in patch.items() if k in allowed})
-                    if "claudePath" in patch:
-                        app.router.claude._bin = None
+                               "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
+                               "codexModel", "codexQuickModel", "micChecked"}  # mai percorsi di programmi dal client
+                    for k in ("geminiKey", "groqKey", "openrouterKey"):  # una chiave è una sola riga di testo stampabile
+                        v = patch.get(k)
+                        if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable()):
+                            return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
+                    if patch.get("provider") not in (None, "auto", *app.router.by_name):
+                        return self._err(400, "AI sconosciuta.")
+                    app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
+                                               for k, v in patch.items() if k in allowed})
                     return self._json({"ok": True, "settings": app.store.snapshot()["settings"]})
                 if path == "/api/current":
                     app.store.set_current(self._jbody())
@@ -761,14 +766,22 @@ def make_handler(app: App):
                     self._json({"ok": True})
                     app.quit.set()
                     return
-                if path == "/api/claude/install":
+                m = re.match(r"^/api/(claude|codex)/(install|login)$", path)
+                if m:
+                    cli = getattr(app.router, m.group(1))
+                    if m.group(2) == "login":
+                        cli.open_login(app.root)
+                        return self._json({"ok": True})
                     if any(j["status"] == "running" and j.get("kind") == "install" for j in app.jobs.values()):
                         return self._err(409, "Installazione già in corso.", "busy")
-                    return self._json({"job": app.start_job("install", lambda job: app.router.claude.install(job),
-                                                            "Scarico Claude Code dal sito di Anthropic…")})
-                if path == "/api/claude/login":
-                    app.router.claude.open_login(app.root)
-                    return self._json({"ok": True})
+                    who = "Claude Code dal sito di Anthropic" if m.group(1) == "claude" else "Codex dal sito di OpenAI"
+                    return self._json({"job": app.start_job("install", lambda job: cli.install(job), f"Scarico {who}…")})
+                m = re.match(r"^/api/providers/test/(\w+)$", path)
+                if m:  # «Prova collegamento»: una sola verifica leggera (stato o elenco dei modelli), nessuna domanda all'AI
+                    p = app.router.by_name.get(m.group(1))
+                    if not p:
+                        return self._err(404, "AI sconosciuta.")
+                    return self._json(p.status(refresh=True))
                 return self._err(404, "Non trovato.")
             except ValueError as e:
                 return self._err(400, str(e))
@@ -814,10 +827,15 @@ def make_handler(app: App):
                     last[0], last[1] = now, len(t)
                     emit({"t": "text", "text": t})
 
+            def on_switch(p):  # il fornitore era pieno o non rispondeva: continuo con il successivo
+                last[0], last[1] = 0.0, 0
+                emit({"t": "switch", "provider": p.name, "label": p.label})
+
             emit({"t": "start"})
             try:
                 text, who = app.router.complete(system=system, messages=msgs, tier=str(b.get("tier") or "default"),
-                                                images=images or None, want_json=bool(b.get("json")), on_text=on_text, cancel=cancel)
+                                                images=images or None, want_json=bool(b.get("json")), on_text=on_text, cancel=cancel,
+                                                on_switch=on_switch)
                 emit({"t": "done", "text": text, "provider": who})
             except AIError as e:
                 emit({"t": "error", "code": e.code, "message": e.message})
