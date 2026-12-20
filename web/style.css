@@ -200,6 +200,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .stamp.fail{background:var(--hot);color:#fff}
 .rh h1{font-size:clamp(32px,4.5vw,48px);margin:8px 0 12px}
 .rh .row{margin-top:20px}
+.rh .next{margin-top:12px;font-weight:700;opacity:.92}
 .args{list-style:none;display:grid;gap:10px}
 .arg{display:grid;grid-template-columns:minmax(0,1fr) 180px 56px;gap:6px 16px;align-items:center;padding:14px 16px;border:1.5px solid var(--line);border-radius:16px}
 .arg .pc{font-weight:800;text-align:right}
@@ -268,5 +269,11 @@ th{font-size:14px;color:var(--mute)}
 .closed{min-height:100vh;display:grid;place-content:center;text-align:center;gap:10px;padding:24px}
 .closed h1{font-size:clamp(28px,4vw,40px)}
 .lvl{display:inline-block;width:64px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;vertical-align:middle;opacity:0;transition:opacity .2s}
-.listening .lvl{opacity:1}
+.listening .lvl,.lvl.on{opacity:1}
+.mc{display:flex;align-items:center;gap:14px;margin:6px 0}
+.mc .lvl{width:160px;height:10px;border-radius:5px}
+#mc-level{display:block;height:100%;width:0;background:var(--ok);transition:width .08s linear}
+.mc-out{min-height:48px;padding:10px 12px;border-radius:10px;background:var(--soft,#f6f1f2)}
+.mc-out.ok{color:var(--ok)}
+.mc-out.bad{color:var(--hot)}
 #mic-level{display:block;height:100%;width:0;background:var(--ok);transition:width .08s linear}

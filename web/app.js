@@ -511,6 +511,8 @@ function startSession(cfg) {
   const subj = S.subjects.get(cfg.subjectId); if (!subj) return;
   const tl = (cfg.topicIds || []).map(id => S.topics.get(id)).filter(Boolean);
   if (!tl.length) { note('Scegli almeno un argomento.', true); return; }
+  // la prima volta propongo la prova del microfono, poi riparto da qui
+  if (!S.sessions.size && !S.settings.micChecked && navigator.mediaDevices?.getUserMedia) { micCheck(() => startSession(cfg)); return; }
   const m = MODES[cfg.mode] || MODES.esame;
   const map = {}, figs = {}; let g = 0;
   const figsByTopic = tl.map((t, i) => { map['A' + (i + 1)] = t.id; return topicFigs(t).slice(0, 4).map(f => { const c = 'G' + (++g); figs[c] = f.id; return [c, f]; }); });
@@ -560,11 +562,18 @@ async function profTurn() {
     s.status = 'error'; s.err = aiFail(e); updSession();
   }
 }
+// solo se la risposta intera è la richiesta: «ripetere» dentro una risposta vera non conta
+const PLEASE = String.raw`(?:[,\s]*per\s+(?:favore|piacere|cortesia))?`;
+const REPEAT_RE = new RegExp(String.raw`^(?:(?:mi\s+)?scusi|scusa)?[,.\s]*(?:non\s+ho\s+(?:capito|sentito)[,.\s]*)?(?:(?:me\s+la|la|mi)\s+)?(?:(?:pu[oò]|potrebbe|puoi|potresti)\s+)?(?:(?:me\s+la|la|mi)\s+)?(?:ripetere|ripeta|ripeti)(?:\s*la\s+domanda)?${PLEASE}(?:[,.\s]*non\s+ho\s+(?:capito|sentito))?[\s?.!]*$`, 'i');
+const REPHRASE_RE = new RegExp(String.raw`^(?:(?:mi\s+)?scusi|scusa)?[,.\s]*(?:come(?:\s+scusi)?|prego|non\s+ho\s+capito(?:\s+la\s+domanda)?|(?:(?:pu[oò]|potrebbe|puoi|potresti)\s+)?(?:riformulare|riformuli|riformula)(?:\s*la\s+domanda)?)${PLEASE}[\s?.!]*$`, 'i');
 async function sendAnswer(kind) {
   const s = S.sess; if (!s || s.status !== 'answer') return;
   if (listening) await stopAndWait();
   if (s.status !== 'answer') return;
   const ta = $('#ans'), txt = ta.value.trim();
+  // «Può ripetere?» detto a voce: rileggo la domanda senza chiamare l'AI; «Può riformulare?» come il pulsante
+  if (!kind && s.line && REPEAT_RE.test(txt)) { ta.value = ''; $('#partial').textContent = ''; updWords(); speak(s.line, true); note(synth ? 'Ripeto la domanda.' : 'La domanda è scritta qui sopra.'); return; }
+  if (!kind && REPHRASE_RE.test(txt)) { ta.value = ''; kind = 'rephrase'; }
   const secs = Math.max(1, Math.round((Date.now() - s.qAt) / 1000));
   let content, shown;
   if (kind === 'idk') { content = `[Lo studente dice: «Non lo so.», dopo ${secs} s]`; shown = 'Non lo so.'; }
@@ -596,7 +605,7 @@ async function finish() {
     await applyMastery(rep);
     put('sessions', doc);
     clearCurrent();
-    S.sess = null; S.rep = doc; go('report');
+    S.sess = null; S.rep = doc; S.repFresh = doc.id; go('report');
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
     s.status = 'repfail'; s.err = aiFail(e); updSession();
@@ -697,11 +706,64 @@ async function genTopics(subj, lines, prog) {
 /* ================================================================ finestre */
 let lastFocus = null;
 function openModal(html) {
+  modalEnd?.(); modalEnd = null;
   lastFocus = document.activeElement;
   $('#m-body').innerHTML = html; $('#modal').hidden = false;
   $('#m-body').querySelector('input:not([type=file]):not([type=checkbox]),textarea,select,button:not([data-act=close])')?.focus();
 }
-function closeModal() { if ($('#modal').dataset.busy) return; $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
+let modalEnd = null;  // chi apre una finestra con risorse aperte (il microfono) le chiude qui
+function closeModal() { if ($('#modal').dataset.busy) return; modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
+/* prima della prima interrogazione: prova facoltativa del microfono, con livello e testo dettato.
+   «Salta» o «Inizia» non la ripropongono più; Escape annulla tutto, come in ogni finestra. */
+function micCheck(then) {
+  openModal(`<h2 id="m-title">Proviamo il microfono</h2>
+  <p>Premi «Prova» e di' una frase, per esempio «Il cuore ha quattro camere». Se la vedi scritta qui sotto, sei pronto.</p>
+  <div class="mc"><span class="lvl on" aria-hidden="true"><i id="mc-level"></i></span><button class="btn sm" type="button" id="mc-try">Prova</button></div>
+  <p class="mc-out" id="mc-out" aria-live="polite"></p>
+  <div class="row end"><button class="btn" type="button" id="mc-skip">Salta</button><button class="btn pri" type="button" id="mc-go">Inizia l'interrogazione</button></div>`);
+  // gen: ogni prova (e la chiusura) ne invalida le precedenti, così nessun microfono resta aperto
+  let gen = 0, stream = null, ctx = null, raf = 0, r = null, heard = false, said = false, t = 0;
+  const out = $('#mc-out'), tryB = $('#mc-try');
+  const release = () => { clearTimeout(t); cancelAnimationFrame(raf); stream?.getTracks().forEach(x => x.stop()); ctx?.close().catch(() => {}); stream = ctx = null; const lv = $('#mc-level'); if (lv) lv.style.width = '0'; if (tryB.isConnected) tryB.disabled = false; };
+  const stop = () => { gen++; const old = r; r = null; try { old?.abort(); } catch {} release(); };
+  modalEnd = stop;
+  const done = () => { saveSettings({micChecked: true}); closeModal(); then(); };
+  $('#mc-skip').onclick = done; $('#mc-go').onclick = done;
+  const dictHelp = IS_EDGE ? `Apri Viva voce con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`;
+  tryB.onclick = async () => {
+    stop(); const my = gen; tryB.disabled = true;
+    heard = said = false; out.textContent = 'Ti ascolto…'; out.className = 'mc-out';
+    const bad = txt => { out.textContent = txt; out.className = 'mc-out bad'; };
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({audio: true});
+      if (my !== gen) { st.getTracks().forEach(x => x.stop()); return; }  // finestra chiusa o nuova prova nel frattempo
+      stream = st;
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      const tick = () => {
+        an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v;
+        const rms = Math.sqrt(sum / buf.length); if (rms > 0.02) heard = true;
+        const lv = $('#mc-level'); if (!lv) return; lv.style.width = Math.min(100, Math.round(rms * 700)) + '%';
+        raf = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch { if (my === gen) { release(); bad("Il browser non può usare il microfono: permettilo dall'icona del lucchetto, oppure scrivi le risposte."); } return; }
+    if (!SR) { release(); bad(`Il microfono funziona, ma questo browser non sa dettare. ${OS_DICTATION[0].toUpperCase() + OS_DICTATION.slice(1)}`); return; }
+    const rr = r = new SR(); rr.lang = 'it-IT'; rr.interimResults = true; rr.continuous = false;
+    rr.onresult = e => { if (my !== gen) return; said = true; out.textContent = [...e.results].map(x => x[0].transcript).join(' '); out.className = 'mc-out ok'; };
+    rr.onerror = e => { if (my === gen && e.error !== 'aborted' && e.error !== 'no-speech') bad(`La dettatura non risponde (${e.error}). ${dictHelp}`); };
+    rr.onend = () => {
+      if (my !== gen) return;
+      if (said) out.textContent += ' · Funziona.';
+      else if (!out.classList.contains('bad')) bad(heard ? `Ti sento ma la dettatura non scrive. ${dictHelp}`
+        : 'Non sento la tua voce: controlla che il microfono giusto sia quello predefinito nel sistema, poi riprova.');
+      r = null; release();
+    };
+    try { rr.start(); } catch {}
+    t = setTimeout(() => { try { rr.stop(); } catch {} }, 8000);
+  };
+}
 /* durante un caricamento la finestra non si chiude: il lavoro finirebbe in una pagina diversa da quella che si guarda */
 function modalBusy(on) {
   if (on) $('#modal').dataset.busy = '1'; else delete $('#modal').dataset.busy;
@@ -1217,11 +1279,17 @@ function renderReport() {
   const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length} · ` : '';
   const lac = r.args.filter(a => a.gaps.length && S.topics.has(a.topicId));
   const L = xs => xs.map(x => `<li>${esc(x)}</li>`).join('');
+  // cosa succede dopo: il prossimo ripasso degli argomenti di questa interrogazione (lo ricorda la home).
+  // Solo nel verbale appena scritto: in un verbale vecchio le date sarebbero quelle di interrogazioni successive.
+  const dues = S.repFresh === d.id ? r.args.map(a => S.topics.get(a.topicId)?.due).filter(Boolean).sort() : [];
+  const nd = dues.length ? dues.filter(x => x === dues[0]).length : 0, dd = dues.length ? dayDiff(today(), dues[0]) : 0;
+  const nextLine = dues.length ? `<p class="small next">Prossimo ripasso: ${plural(nd, 'argomento', 'argomenti')} ${dd <= 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} giorni`}. Te lo ricorda la home.</p>` : '';
   el.innerHTML = `<section class="band wine"><div class="wrap rh">
     <div class="stamp${pass ? '' : ' fail'}"><b>${r.voto}</b><span>${r.lode ? 'e lode' : 'su 30'}</span></div>
     <div><p class="small">${esc(d.subjectName)} · ${esc(m.name)} · ${fdate(d.at)} · ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')} · ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
     <h1>${pass ? (r.lode ? 'Trenta e lode' : 'Esame superato') : 'Esame non superato'}</h1>
     ${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
+    ${nextLine}
     <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button></div></div>
   </div></section>
   ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${a.score}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
