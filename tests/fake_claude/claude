@@ -51,7 +51,10 @@ if "-p" in args:
     if mode == "limit":
         print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|1767225600"}), flush=True)
         sys.exit(1)
-    time.sleep(float(os.environ.get("FAKE_CLAUDE_DELAY") or 0))  # per i test che agiscono mentre l'analisi è a metà
+    delay = os.environ.get("FAKE_CLAUDE_DELAY") or 0  # per i test che agiscono mentre l'analisi è a metà
+    if os.environ.get("FAKE_CLAUDE_DELAY_FILE") and os.path.exists(os.environ["FAKE_CLAUDE_DELAY_FILE"]):
+        delay = open(os.environ["FAKE_CLAUDE_DELAY_FILE"]).read().strip() or 0  # il collaudo nel browser lo cambia a metà
+    time.sleep(float(delay))
     out = respond(sysprompt, text, n_img)
     acc = ""
     for i in range(0, len(out), 30):

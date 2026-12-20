@@ -75,9 +75,11 @@ async function api(method, path, body, raw) {
   if (!r.ok) throw {code: j.code || 'http', message: j.error || ('Errore ' + r.status)};
   return j;
 }
-async function loadState() {
+async function loadState(dataOnly) {
   const st = await api('GET', '/api/state');
   for (const c of ['subjects', 'materials', 'topics', 'figures', 'sessions']) S[c] = new Map((st[c] || []).map(o => [o.id, o]));
+  // durante un'analisi ricarico solo i dati: l'interrogazione e le impostazioni appena cambiate restano quelle della pagina
+  if (dataOnly) return;
   S.current = st.current || null;
   S.settings = {...DEF, ...st.settings};
   S.home = st.home || '';
@@ -642,17 +644,27 @@ async function uploadFiles(subj, files, msg) {
   }
   return {made, warns, fails};
 }
-async function analyze(mid) {
+async function analyze(mid, resume) {
   if (!aiReady()) { note("Per ricavare gli argomenti serve un'AI collegata.", true); modalSettings(); return false; }
   if (S.job) { note("Aspetta che finisca l'analisi in corso."); return false; }
+  S.job = {id: null, materialId: mid, status: 'running', message: 'Preparo il materiale…', i: 0, n: 0, topics: 0}; schedule();  // subito: niente doppi clic
   let j;
-  try { j = await api('POST', `/api/materials/${encodeURIComponent(mid)}/analyze`); } catch (e) { note(e.message, true); return false; }
-  S.job = {id: j.job, materialId: mid, status: 'running', message: 'Preparo il materiale…', i: 0, n: 0}; schedule();
-  let st = S.job;
+  try { j = await api('POST', `/api/materials/${encodeURIComponent(mid)}/analyze${resume ? '?resume=1' : ''}`); }
+  catch (e) { S.job = null; schedule(); note(e.message, true); return false; }
+  S.job.id = j.job;
+  let st = S.job, part = -1, fails = 0, told = false;
   for (;;) {
     await sleep(1500);
-    try { st = await api('GET', `/api/jobs/${j.job}`); } catch { continue; }
-    S.job = {...S.job, ...st}; schedule();
+    try { st = await api('GET', `/api/jobs/${j.job}`); fails = 0; }
+    catch (e) { if (++fails < 10) continue; st = {status: 'error', error: e.message || 'Analisi non raggiungibile.'}; break; }
+    S.job = {...S.job, ...st};
+    // ogni parte finita è già salvata: la mostro subito, così si può interrogare mentre l'analisi continua
+    if (st.status === 'running' && st.i !== part) {
+      if (part >= 0 || st.i > 0) { try { await loadState(true); } catch {} }
+      part = st.i;
+      if (st.topics && !told && st.n > 1) { told = true; note(`Primi argomenti pronti: puoi già farti interrogare mentre continuo con il resto (parte ${st.i + 1} di ${st.n}).`); }
+    }
+    schedule();
     if (st.status !== 'running') break;
   }
   S.job = null;
@@ -663,8 +675,9 @@ async function analyze(mid) {
     note(`Analisi completata: ${plural(r.topics || 0, 'argomento nuovo', 'argomenti nuovi')}` + (r.updated ? `, ${plural(r.updated, 'argomento arricchito', 'argomenti arricchiti')}` : '') + (r.figures ? `, ${plural(r.figures, 'grafico collegato', 'grafici collegati')}` : '') + '.');
     return true;
   }
-  if (st.status === 'cancelled') { note('Analisi annullata.'); return false; }
-  note(st.error || 'Analisi non riuscita.', true);
+  const kept = S.materials.get(mid)?.partial ? ` Gli argomenti già pronti restano: con «Riprendi l'analisi» continui da dove si è fermata.` : '';
+  if (st.status === 'cancelled') { note('Analisi fermata.' + kept); return false; }
+  note((st.error || 'Analisi non riuscita.') + kept, true);
   if (NEEDS_SETUP.includes(st.code)) { refreshProviders(true); }
   return false;
 }
@@ -969,6 +982,9 @@ function figGrid(figs) {
 function renderSubject() {
   if (busyField('subject')) return;  // «Altro» aperto: non lo chiudo con un nuovo disegno
   const el = $('#v-subject'), s = S.subjects.get(S.subj);
+  // il disegno si ripete durante l'analisi: rimetto il focus sullo stesso pulsante, così la tastiera resta utilizzabile
+  const fa = el.contains(document.activeElement) ? document.activeElement.dataset : null;
+  queueMicrotask(() => { if (fa?.act) el.querySelector(`[data-act="${CSS.escape(fa.act)}"]${fa.id ? `[data-id="${CSS.escape(fa.id)}"]` : ''}`)?.focus(); });
   if (!s) { el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
   const st = subjStats(s.id), t0 = today();
   const mats = [...S.materials.values()].filter(m => m.subjectId === s.id).sort((a, b) => a.at - b.at);
@@ -987,14 +1003,21 @@ function renderSubject() {
         <button type="button" data-act="editSubj">Modifica la materia</button>
         <button type="button" data-act="exportPack">Esporta per gli amici</button>
       </div></details></div>
-  </div><div class="kpi">${ring(st.mastery, 112)}<p><b>${st.n}</b> argomenti<br><b>${st.figs}</b> grafici descritti<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai interrogati<br><b>${st.gaps}</b> con lacune</p></div></div></section>
+  </div><div class="kpi">${ring(st.mastery, 112)}<p><b>${st.n}</b> ${st.n === 1 ? 'argomento' : 'argomenti'}<br><b>${st.figs}</b> ${st.figs === 1 ? 'grafico descritto' : 'grafici descritti'}<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai ${st.fresh === 1 ? 'interrogato' : 'interrogati'}<br><b>${st.gaps}</b> con lacune</p></div></div></section>
   <section class="band"><div class="wrap">
     <div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>
     ${mats.length ? `<ul class="mats">${mats.map(m => { const job = S.job?.materialId === m.id; const nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length;
       if (m.kind === 'pacchetto') return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">materia pronta importata · ${plural(m.topicCount || 0, 'argomento', 'argomenti')}${nf ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''}</span></div>
       <div class="row">${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button></div></li>`;
-      return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + Math.max(1, Math.round(m.chars / 1800)) + ' pagine'}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${job ? esc(S.job.message || 'Analisi in corso…') : m.analyzedAt ? `${plural(m.topicCount || 0, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati'}</span></div>
-      <div class="row">${job ? '<button class="btn sm" type="button" data-act="cancelJob">Annulla</button>' : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button><button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
+      const ready = job ? S.job.topics || 0 : 0;
+      const stat = job ? esc(S.job.message || 'Analisi in corso…') + (ready ? ` · ${plural(ready, 'argomento pronto', 'argomenti pronti')}` : '')
+        : m.partial ? `analisi interrotta · ${plural(m.topicCount || 0, 'argomento pronto', 'argomenti pronti')}`
+        : m.analyzedAt ? `${plural(m.topicCount || 0, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati';
+      const again = m.partial
+        ? `<button class="btn sm pri" type="button" data-act="analyzeResume" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>Riprendi l'analisi</button>`
+        : `<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button>`;
+      return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + Math.max(1, Math.round(m.chars / 1800)) + ' pagine'}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${stat}</span></div>
+      <div class="row">${job ? `${ready && aiReady() ? `<button class="btn sm pri" type="button" data-act="quick" data-id="${esc(s.id)}">Interrogami già</button>` : ''}<button class="btn sm" type="button" data-act="cancelJob">Ferma</button>` : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}${again}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
       ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`; }).join('')}</ul>` : `<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>`}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap">
@@ -1316,7 +1339,8 @@ const ACT = {
     if (m.analyzedAt && !await ask('Rianalizzare sostituisce gli argomenti ricavati da questo materiale. La padronanza resta sugli argomenti con lo stesso titolo.', 'Rianalizza')) return;
     analyze(id);
   },
-  cancelJob: () => { if (S.job) api('POST', `/api/jobs/${S.job.id}/cancel`).catch(() => {}); },
+  analyzeResume: (b, id) => analyze(id, true),
+  cancelJob: () => { if (S.job?.id) api('POST', `/api/jobs/${S.job.id}/cancel`).catch(() => {}); },
   delMat: async (b, id) => {
     const m = S.materials.get(id); if (!m) return;
     if (!await ask(`Eliminare «${m.name}», i suoi grafici e gli argomenti ricavati da questo materiale?`, 'Elimina')) return;
