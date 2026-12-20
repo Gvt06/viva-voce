@@ -47,11 +47,13 @@ Le figure hanno codici diversi a seconda della fase:
 - nell'interrogazione e nella spiegazione sono G1, G2…;
 - gli argomenti già esistenti sono T1, T2….
 
-## Stato al 16 dicembre 2026
+## Stato al 20 dicembre 2026
+
+**Versione 1.3.0 in corso**: piano a fasi in `PIANO.md` (obiettivo: dall'installazione all'interrogazione in due minuti). Lì ci sono le idee tenute e scartate, con il motivo, e lo stato di ogni fase. Leggilo prima di continuare.
 
 **Versione 1.2.1**
-- Pubblicate su GitHub (Releases): `Viva.voce.Setup.exe` e `Viva.voce.Mac.Intel.dmg`.
-- Il `.dmg` Apple Silicon mancava: con `macos-latest` GitHub non trovava un server Mac e annullava il job `collaudo-mac` dopo 15 minuti. Dal 20 dicembre 2026 `collaudo-mac` e `mac` usano `macos-15`. Se ricapita, usa «Re-run failed jobs».
+- Pubblicate su GitHub (Releases): `Viva.voce.Setup.exe`, `Viva.voce.Mac.Apple.Silicon.dmg` e `Viva.voce.Mac.Intel.dmg`.
+- Con `macos-latest` GitHub non trovava un server Mac e annullava il job `collaudo-mac` dopo 15 minuti. Dal 20 dicembre 2026 `collaudo-mac` e `mac` usano `macos-15`. Se ricapita, usa «Re-run failed jobs».
 
 **Verificato da GitHub**
 - Collaudi su Windows, Mac e Linux.

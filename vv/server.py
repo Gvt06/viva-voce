@@ -31,7 +31,7 @@ FIG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
 MAX_UPLOAD = 300 * 1024 * 1024
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 
 
 def rid(prefix: str) -> str:

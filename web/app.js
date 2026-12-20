@@ -873,9 +873,12 @@ async function modalSettings(refresh) {
 /* ================================================================ viste */
 let raf = 0;
 function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderAll(); }); }
-const NAV = {home: 'home', subject: 'home', explain: 'home', setup: 'setup', session: 'setup', history: 'history', report: 'history'};
-const updNav = () => $$('.top nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === NAV[S.view] ? 'page' : 'false'));
-function busyField(v) { const a = document.activeElement; return !!(a && $('#v-' + v)?.contains(a) && a.matches('select,input,textarea')); }
+const NAV = {home: 'home', subject: 'home', explain: 'home', setup: 'home', session: 'home', history: 'history', report: 'history'};
+const updNav = () => {
+  $$('.top nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === NAV[S.view] ? 'page' : 'false'));
+  $('#sess-chip').hidden = !S.sess || S.view === 'session';  // da qualsiasi pagina si torna all'interrogazione in corso
+};
+function busyField(v) { const a = document.activeElement; return !!(a && $('#v-' + v)?.contains(a) && a.matches('select,input,textarea')) || !!$(`#v-${v} details.more[open]`); }
 function renderAll() {
   updNav();
   if (S.view === 'home') renderHome();
@@ -964,6 +967,7 @@ function figGrid(figs) {
   return `<div class="figs">${figs.map(f => `<figure class="fig"><button type="button" data-act="zoom" data-id="${esc(f.id)}" aria-label="Ingrandisci ${esc(f.title || 'figura')}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}</figcaption></figure>`).join('')}</div>`;
 }
 function renderSubject() {
+  if (busyField('subject')) return;  // «Altro» aperto: non lo chiudo con un nuovo disegno
   const el = $('#v-subject'), s = S.subjects.get(S.subj);
   if (!s) { el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
   const st = subjStats(s.id), t0 = today();
@@ -976,7 +980,13 @@ function renderSubject() {
     <button class="back" type="button" data-go="home">← Materie</button>
     <h1>${esc(s.name)}</h1>
     ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
-    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="custom">Personalizza</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button><button class="btn line" type="button" data-act="addTop">Argomenti dal programma</button><button class="btn line" type="button" data-act="editSubj">Modifica</button><button class="btn line" type="button" data-act="exportPack">Esporta per gli amici</button></div>
+    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button>
+      <details class="more"><summary class="btn line">Altro</summary><div class="menu">
+        <button type="button" data-act="custom">Personalizza l'interrogazione</button>
+        <button type="button" data-act="addTop">Argomenti dal programma</button>
+        <button type="button" data-act="editSubj">Modifica la materia</button>
+        <button type="button" data-act="exportPack">Esporta per gli amici</button>
+      </div></details></div>
   </div><div class="kpi">${ring(st.mastery, 112)}<p><b>${st.n}</b> argomenti<br><b>${st.figs}</b> grafici descritti<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai interrogati<br><b>${st.gaps}</b> con lacune</p></div></div></section>
   <section class="band"><div class="wrap">
     <div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>
@@ -1285,8 +1295,9 @@ const ACT = {
   one: (b, id) => { const t = S.topics.get(id); if (t) quick(t.subjectId, t.gaps?.length ? 'lacune' : 'allenamento', [id]); },
   hmode: b => { S.homeQ.mode = b.dataset.k; $$('[data-act=hmode]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); },
   hstart: () => { const sid = $('#h-subj')?.value; if (sid) { S.homeQ.sid = sid; quick(sid, S.homeQ.mode); } },
-  hcustom: () => { const sid = $('#h-subj')?.value; S.cfg = {...(S.cfg || {}), subjectId: sid, mode: S.homeQ.mode, n: MODES[S.homeQ.mode].n, picked: [], preview: [], key: ''}; go('setup'); },
-  custom: () => { S.cfg = {...(S.cfg || {}), subjectId: S.subj, picked: [], preview: [], key: '', style: S.subjects.get(S.subj)?.style}; go('setup'); },
+  // chi entra nella preparazione riparte da «Consigliati»: «Li scelgo io» senza argomenti spegnerebbe «Inizia»
+  hcustom: () => { const sid = $('#h-subj')?.value; S.cfg = {...(S.cfg || {}), subjectId: sid, mode: S.homeQ.mode, n: MODES[S.homeQ.mode].n, how: 'rec', picked: [], preview: [], key: ''}; go('setup'); },
+  custom: () => { S.cfg = {...(S.cfg || {}), subjectId: S.subj, how: 'rec', picked: [], preview: [], key: '', style: S.subjects.get(S.subj)?.style}; go('setup'); },
   addMat: () => modalMaterial(S.subj),
   addTop: () => modalTopics(S.subj),
   editSubj: () => modalSubject(null, S.subjects.get(S.subj)),
@@ -1329,7 +1340,7 @@ const ACT = {
   resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
   openRep: (b, id) => { const d = S.sessions.get(id); if (d) go('report', d); },
   repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
-  repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, picked: [], preview: [], key: ''}; go('setup'); },
+  repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, how: 'rec', picked: [], preview: [], key: ''}; go('setup'); },
   repCopy: () => S.rep && copyReport(S.rep),
   delRep: async () => { const d = S.rep; if (d && await ask('Eliminare questo verbale dallo storico? La padronanza degli argomenti non cambia.', 'Elimina')) { await del('sessions', d.id); S.rep = null; go('history'); } },
   prov: async b => { await saveSettings({provider: b.dataset.k}, true); await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
@@ -1337,6 +1348,8 @@ const ACT = {
   copy: async b => { const t = document.getElementById(b.dataset.src)?.textContent || ''; try { await navigator.clipboard.writeText(t); b.textContent = 'Copiato'; } catch { note('Seleziona il comando e copialo a mano.'); } }
 };
 document.addEventListener('click', e => {
+  // il menu «Altro» si chiude cliccando fuori o scegliendo una voce
+  for (const d of $$('details.more[open]')) if (!d.contains(e.target) || e.target.closest('.menu')) d.open = false;
   const b = e.target.closest('[data-act],[data-go]'); if (!b || b.disabled) return;
   if (b.dataset.go) { go(b.dataset.go); return; }
   ACT[b.dataset.act]?.(b, b.dataset.id);
@@ -1351,7 +1364,10 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
 $('#ss-fig').addEventListener('click', () => lightbox(S.figures.get($('#ss-fig').dataset.id)));
 $('#ai-chip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modalSettings(true); } });
+document.addEventListener('focusout', e => { const d = e.target.closest?.('details.more[open]'); if (d && !d.contains(e.relatedTarget)) d.open = false; });
 document.addEventListener('keydown', e => {
+  const more = $('details.more[open]');
+  if (e.key === 'Escape' && more) { more.open = false; more.querySelector('summary').focus(); return; }
   if (e.key === 'Escape' && !$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
   if (e.key === 'Escape' && !$('#modal').hidden) { closeModal(); return; }
   if (S.view !== 'session' || !S.sess || !$('#modal').hidden) return;
