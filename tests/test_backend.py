@@ -142,6 +142,8 @@ try:
     ev = stream({"system": "x", "messages": [{"role": "user", "content": "ciao"}]})[-1]
     ok(ev["code"] == "usage_limit", f"limite del piano: {ev['message'][:60]}")
     os.environ["FAKE_CLAUDE_MODE"] = "ok"
+    s, b = call("POST", "/api/upload?subject=subj-1&name=rotto.pdf", raw=b"%PDF-1.4 non sono un pdf vero")
+    ok(s == 400 and "non si riesce ad aprire" in json.loads(b)["error"], "PDF danneggiato: risposta immediata con errore chiaro")
     s, b = call("POST", "/api/upload?subject=subj-1&name=deck.pptx", raw=b"PK\x03\x04")
     ok(s == 400 and "PDF" in json.loads(b)["error"], "PowerPoint: chiede di esportare in PDF")
 

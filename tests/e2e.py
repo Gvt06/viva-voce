@@ -73,17 +73,53 @@ try:
         page.wait_for_selector("#v-home h1")
         page.wait_for_function("document.querySelector('#ai-chip').textContent.includes('Claude Code')", timeout=15000)
         print("1 home + AI detection")
-        ok("Crea la prima materia" in page.inner_text("#v-home h1"), "empty state")
+        ok("Fatti interrogare" in page.inner_text("#v-home h1") and page.is_visible("#h-drop"), "empty state: one big drop zone")
+        ok(page.locator("#v-home [data-act=preset]").count() == 0, "no subject presets on the empty home")
         ok(page.inner_text("#ai-chip") == "AI: Claude Code", "Claude Code detected automatically")
         page.screenshot(path=str(OUT / "01-home-empty.png"))
 
-        print("2 subject + upload sbobina and slides")
-        page.click("[data-act=preset][data-i='2']")
-        page.wait_for_selector("#f-name")
-        page.click("#f-save")
-        page.wait_for_selector("#f-files", state="attached")
-        page.set_input_files("#f-files", [str(SAMPLES / "sbobina_cardio.pdf"), str(SAMPLES / "slide_cardio.pdf")])
-        page.click("#f-add")
+        print("1b no files: a subject from the exam programme")
+        page.click("[data-act=startList]")
+        page.fill("#f-name", "Programma")
+        page.fill("#f-list2", "Regolazione della pressione arteriosa\nBarocettori")
+        page.click("#f-gen")
+        page.wait_for_function("document.querySelector('#v-subject h1') && document.querySelector('#v-subject h1').textContent === 'Programma'", timeout=20000)
+        ok(page.locator("#v-subject .topics > li").count() >= 1 and page.is_enabled("#v-subject .sh [data-act=quick]"), "programme topics ready, «Interrogami» on")
+        page.click("[data-act=delSubj]"); page.click("#a-yes")
+        page.wait_for_function("document.querySelector('#note').textContent.includes('eliminata') && document.querySelector('#h-drop')")
+        time.sleep(0.5)  # la home si ridisegna dopo l'eliminazione: aspetto che l'input dei file sia quello definitivo
+
+        print("1c home drop: name guess, unreadable file, drop outside the zone")
+        import shutil  # noqa: E402
+        named = OUT / "Lezione 3 - Anatomia 2.pdf"
+        shutil.copy(SAMPLES / "sbobina_cardio.pdf", named)
+        page.set_input_files("#h-files", [str(named)])
+        page.wait_for_selector("#f-go")
+        ok(page.input_value("#f-name") == "Anatomia 2", f"name keeps its own number: {page.input_value('#f-name')!r}")
+        page.click("[data-act=close]")
+        bad = OUT / "rotto.pdf"
+        bad.write_bytes(b"%PDF-1.4 non sono un pdf vero")
+        page.set_input_files("#h-files", [str(bad)])
+        page.wait_for_selector("#f-go")
+        n_err = len(errors)
+        page.click("#f-go")
+        page.wait_for_function("!document.querySelector('#modal').dataset.busy && document.querySelector('#f-go') && !document.querySelector('#f-go').disabled", timeout=15000)
+        if all("status of 400" in e for e in errors[n_err:]):  # il 400 del file rotto è atteso
+            del errors[n_err:]
+        ok(page.is_visible("#f-go") and page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}}).then(r => r.json()).then(s => s.subjects.length)") == 0,
+           f"unreadable file: dialog stays with the reason, no empty subject ({page.inner_text('#f-msg')[:60]})")
+        page.click("[data-act=close]")
+        prevented = page.evaluate("""() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.pdf', {type: 'application/pdf'}));
+            const ev = new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true}); document.querySelector('.steps').dispatchEvent(ev); return ev.defaultPrevented; }""")
+        ok(prevented, "a file dropped outside the zone does not navigate away")
+
+        print("2 drop slides and sbobina on the home")
+        page.set_input_files("#h-files", [str(SAMPLES / "sbobina_cardio.pdf"), str(SAMPLES / "slide_cardio.pdf")])
+        page.wait_for_selector("#f-go")
+        ok(page.input_value("#f-name") == "Cardio", f"subject name guessed from the file: {page.input_value('#f-name')!r}")
+        page.screenshot(path=str(OUT / "01b-name.png"))
+        page.fill("#f-name", "Fisiologia")
+        page.click("#f-go")
         page.wait_for_function("document.querySelectorAll('#v-subject .mat').length === 2 && [...document.querySelectorAll('#v-subject .mat')].every(m => /\\d+ argoment[oi] ricavat/.test(m.textContent))", timeout=60000)
         page.wait_for_function("!document.querySelector('.busybar')", timeout=30000)
         mats = page.inner_text("#v-subject .mats")

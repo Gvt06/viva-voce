@@ -240,6 +240,14 @@ th{font-size:14px;color:var(--mute)}
 .drop.over{border-color:var(--hot);background:var(--pink)}
 .drop input{position:absolute;opacity:0;width:1px;height:1px}
 .drop span{font-weight:500;color:var(--mute)}
+.drop:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+.drop.big{display:grid;gap:6px;margin-top:26px;padding:clamp(26px,4vw,40px) 20px;font-size:21px;border-width:2.5px}
+.wine .drop{border-color:rgba(255,255,255,.65);color:#fff}
+.wine .drop span{color:#fff;opacity:.85;font-size:15px}
+.wine .drop.over,.wine .drop:hover{background:rgba(255,255,255,.1)}
+.sheet details.opt{display:grid;gap:10px}
+.sheet details.opt summary{cursor:pointer;font-weight:700;min-height:32px}
+.sheet details.opt[open]>*+*{margin-top:10px}
 .flist{list-style:none;display:grid;gap:4px;font-size:14px}
 .presets{display:flex;flex-wrap:wrap;gap:8px}
 .fmsg{min-height:1.4em;color:var(--mute);font-size:14px}

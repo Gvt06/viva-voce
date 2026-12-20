@@ -701,7 +701,12 @@ function openModal(html) {
   $('#m-body').innerHTML = html; $('#modal').hidden = false;
   $('#m-body').querySelector('input:not([type=file]):not([type=checkbox]),textarea,select,button:not([data-act=close])')?.focus();
 }
-function closeModal() { $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
+function closeModal() { if ($('#modal').dataset.busy) return; $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
+/* durante un caricamento la finestra non si chiude: il lavoro finirebbe in una pagina diversa da quella che si guarda */
+function modalBusy(on) {
+  if (on) $('#modal').dataset.busy = '1'; else delete $('#modal').dataset.busy;
+  $$('#m-body button').forEach(b => { b.disabled = on; });
+}
 const msg = t => { const p = $('#f-msg'); if (p) p.textContent = t; };
 function ask(text, ok) {
   return new Promise(res => {
@@ -718,11 +723,13 @@ function lightbox(f) {
 }
 function modalSubject(preset, existing) {
   const o = existing || preset || {}, st = existing?.style || 'equilibrato';
+  // nuova materia: basta il nome; come interroga il docente e lo stile sono facoltativi, in una sezione chiusa
   openModal(`<h2 id="m-title">${existing ? 'Modifica materia' : 'Nuova materia'}</h2>
-  ${existing ? '' : `<div class="presets">${PRESETS.map((p, i) => `<button class="btn sm" type="button" data-act="presetFill" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>`}
   <label>Nome<input type="text" id="f-name" maxlength="80" value="${esc(o.name || '')}" placeholder="Per esempio: Fisiologia cardiovascolare"></label>
-  <label>Come interroga il docente <span class="small mute">(facoltativo, ma rende le domande più fedeli)</span><textarea id="f-notes" rows="4" maxlength="1500" placeholder="Per esempio: parte sempre da un grafico; vuole meccanismo, regolazione e correlazioni cliniche.">${esc(o.notes || '')}</textarea></label>
-  <label>Stile del docente<select id="f-style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}"${k === st ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>
+  <details class="opt"${existing || o.notes ? ' open' : ''}><summary>Come interroga il docente <span class="small mute">(facoltativo, rende le domande più fedeli)</span></summary>
+  <p class="small mute">Esempi:</p><div class="presets">${PRESETS.map((p, i) => `<button class="btn sm" type="button" data-act="presetFill" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>
+  <label class="sr" for="f-notes">Come interroga il docente</label><textarea id="f-notes" rows="4" maxlength="1500" placeholder="Per esempio: parte sempre da un grafico; vuole meccanismo, regolazione e correlazioni cliniche.">${esc(o.notes || '')}</textarea>
+  <label>Stile del docente<select id="f-style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}"${k === st ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></details>
   <p class="fmsg" id="f-msg"></p>
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-save">${existing ? 'Salva' : 'Crea materia'}</button></div>`);
   $('#f-save').onclick = async () => {
@@ -736,7 +743,7 @@ function modalSubject(preset, existing) {
 function modalMaterial(sid) {
   const subj = S.subjects.get(sid); if (!subj) return;
   openModal(`<h2 id="m-title">Aggiungi materiale a «${esc(subj.name)}»</h2>
-  <label class="drop" id="drop"><input type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.txt,.md,.html,.htm,.srt,.vtt"><b>Scegli o trascina i file</b><br><span>PDF di slide e sbobine (i grafici vengono estratti da soli), immagini di grafici (PNG, JPG: scelte insieme diventano un solo materiale), Word (.docx), testo.</span></label>
+  <label class="drop" id="drop"><input type="file" id="f-files" multiple accept="${ACCEPT}"><b>Scegli o trascina i file</b><br><span>PDF di slide e sbobine (i grafici vengono estratti da soli), immagini di grafici (PNG, JPG: scelte insieme diventano un solo materiale), Word (.docx), testo.</span></label>
   <ul class="flist" id="f-list"></ul>
   <p class="small mute">Oppure incolla un testo:</p>
   <label>Titolo<input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>
@@ -754,18 +761,93 @@ function modalMaterial(sid) {
   $('#f-add').onclick = async () => {
     const pasted = $('#f-mtext').value.trim(), title = $('#f-mtitle').value.trim();
     if (!picked.length && !pasted) { msg('Scegli un file o incolla un testo.'); return; }
-    const btn = $('#f-add'); btn.disabled = true;
-    const {made, warns, fails} = await uploadFiles(subj, picked, msg);
-    if (pasted) {
-      try { const res = await api('POST', '/api/paste', {subject: subj.id, name: title || 'Testo incollato del ' + fdate(Date.now()), text: pasted}); S.materials.set(res.material.id, res.material); made.push(res.material); }
-      catch (e) { fails.push(e.message); }
-    }
-    if (!made.length) { msg(fails.join(' ') || 'Nessun materiale aggiunto.'); btn.disabled = false; return; }
+    modalBusy(true);
+    const res = await addMaterials(subj, picked, pasted, title, msg);
+    modalBusy(false);
+    if (!res.made.length) { msg(res.fails.join(' ') || 'Nessun materiale aggiunto.'); return; }
     const auto = $('#f-auto').checked;
-    closeModal(); schedule();
-    const figs = made.reduce((a, m) => a + (m.figures || 0), 0);
-    note([`${plural(made.length, 'materiale aggiunto', 'materiali aggiunti')}${figs ? `, ${plural(figs, 'grafico trovato', 'grafici trovati')}` : ''}.`, ...fails, ...warns].join(' '), !!fails.length);
-    if (auto) for (const m of made) { if (!await analyze(m.id)) break; }
+    closeModal();
+    afterAdd(res, auto);
+  };
+}
+/* carica file e testo incollato in una materia; poi afterAdd avvisa e fa partire l'analisi */
+async function addMaterials(subj, files, pasted, title, say) {
+  const {made, warns, fails} = await uploadFiles(subj, files, say);
+  if (pasted) {
+    try { const res = await api('POST', '/api/paste', {subject: subj.id, name: title || 'Testo incollato del ' + fdate(Date.now()), text: pasted}); S.materials.set(res.material.id, res.material); made.push(res.material); }
+    catch (e) { fails.push(e.message); }
+  }
+  return {made, warns, fails};
+}
+async function afterAdd({made, warns, fails}, auto) {
+  schedule();
+  const figs = made.reduce((a, m) => a + (m.figures || 0), 0);
+  const noAI = auto && !aiReady() ? "Per ricavare gli argomenti collega un'AI (dalla home o da Impostazioni), poi premi «Ricava argomenti e grafici»." : '';
+  note([`${plural(made.length, 'materiale aggiunto', 'materiali aggiunti')}${figs ? `, ${plural(figs, 'grafico trovato', 'grafici trovati')}` : ''}.`, ...fails, ...warns, noAI].filter(Boolean).join(' '), !!fails.length || !!noAI);
+  if (auto && aiReady()) for (const m of made) { if (!await analyze(m.id)) break; }
+}
+const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.txt,.md,.html,.htm,.srt,.vtt';
+const ACCEPT_RE = /\.(pdf|png|jpe?g|webp|gif|docx|txt|md|html?|srt|vtt)$/i;
+/* nome della materia dal nome del file: «Slide_Lezione 3 - Cardio.pdf» diventa «Cardio» */
+function guessName(files) {
+  const f = files.find(x => !IMG_RE.test(x.name)) || files[0];
+  // via le parole di servizio (e il numero che le segue: «lezione 3»), non i numeri del nome («Anatomia 2» resta)
+  let n = String(f?.name || '').replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ')
+    .replace(/(?<![\p{L}\d])(slides?|sbobin\p{L}*|lezion\p{L}*|lez|appunti|dispens\p{L}*|parte|cap(?:itolo)?|pag(?:ine)?|definitiv[oa]|copia)(\s*\d+)?(?![\p{L}\d])/giu, ' ')
+    .replace(/\s+/g, ' ').trim().replace(/^(di|del|della|dei|delle|e)\s+/i, '').replace(/^\d+\s+/, '');
+  return n ? (n[0].toUpperCase() + n.slice(1)).slice(0, 80) : '';
+}
+/* primo avvio: i file trascinati nella home diventano una materia, con un solo campo da confermare */
+function startFiles(files) {
+  const skip = files.filter(f => !ACCEPT_RE.test(f.name)).map(f => f.name);
+  files = files.filter(f => ACCEPT_RE.test(f.name));
+  if (!files.length) { note(skip.some(n => /\.pptx?$/i.test(n)) ? 'Da PowerPoint salva le slide in PDF (File > Esporta > PDF) e trascina il PDF.' : 'Questi file non si possono leggere: usa PDF, Word, immagini o testo.', true); return; }
+  openModal(`<h2 id="m-title">Come si chiama la materia?</h2>
+  <p class="small mute">${esc(plural(files.length, 'file', 'file'))}: ${esc(files.map(f => f.name).join(', ').slice(0, 220))}${skip.length ? ` · ${plural(skip.length, 'file non leggibile saltato', 'file non leggibili saltati')}` : ''}</p>
+  <label>Materia<input type="text" id="f-name" maxlength="80" value="${esc(guessName(files))}" placeholder="Per esempio: Fisiologia"></label>
+  <p class="fmsg" id="f-msg"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-go">Inizia</button></div>`);
+  $('#f-name').select();
+  $('#f-name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#f-go').click(); } };
+  $('#f-go').onclick = async () => {
+    const name = $('#f-name').value.trim(); if (!name) { msg('Dai un nome alla materia.'); return; }
+    const s = {id: rid('subj'), name: name.slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()};
+    modalBusy(true);
+    let res = null;
+    try {
+      await api('PUT', `/api/doc/subjects/${encodeURIComponent(s.id)}`, s); S.subjects.set(s.id, s);
+      res = await addMaterials(s, files, '', '', msg);
+    } catch (e) { res = {made: [], warns: [], fails: [e.message || 'Errore inatteso.']}; }
+    modalBusy(false);
+    if (!res.made.length) {  // nessun file letto: niente materia vuota, la finestra resta aperta con il motivo
+      if (S.subjects.has(s.id)) await del('subjects', s.id);
+      msg(res.fails.join(' ') || 'Nessun materiale aggiunto.'); return;
+    }
+    closeModal(); go('subject', s.id);
+    afterAdd(res, true);
+  };
+}
+/* senza file: una materia dall'elenco degli argomenti del programma */
+function startList() {
+  openModal(`<h2 id="m-title">Scrivi gli argomenti del programma</h2>
+  <label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>
+  <label>Argomenti, uno per riga<textarea id="f-list2" rows="8" placeholder="Ciclo cardiaco e diagramma di Wiggers&#10;Legge di Frank-Starling&#10;Regolazione della pressione arteriosa"></textarea></label>
+  <p class="small mute">Le schede vengono dai manuali universitari. Per domande fedeli alle lezioni del tuo docente, dopo aggiungi slide e sbobine.</p>
+  <p class="fmsg" id="f-msg"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Crea le schede</button></div>`);
+  let s = null;  // creata una volta sola, anche se si riprova dopo un errore
+  $('#f-gen').onclick = async () => {
+    const name = $('#f-name').value.trim();
+    const lines = $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
+    if (!name) { msg('Dai un nome alla materia.'); return; }
+    if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
+    if (!aiReady()) { msg("Serve un'AI collegata: chiudi questa finestra e collega Claude Code o Gemini."); return; }
+    $('#f-gen').disabled = true;
+    try {
+      if (!s) { s = {id: rid('subj'), name: name.slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()}; await put('subjects', s); }
+      const n = await genTopics(s, lines, (b, t) => msg(`Preparo le schede (${b} di ${t})… può volerci circa un minuto.`));
+      closeModal(); go('subject', s.id); note(`${plural(n, 'argomento pronto', 'argomenti pronti')}: premi «Interrogami».`);
+    } catch (e) { msg(aiFail(e)); $('#f-gen').disabled = false; }
   };
 }
 function modalTopics(sid) {
@@ -931,9 +1013,10 @@ function renderHome() {
     : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(S.current.items.filter(i => i.who === 'stu').length, 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
   if (!subs.length) {
     el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
-      <h1>Crea la prima materia</h1>
-      <p class="lead">Carichi sbobine e slide in PDF: Viva voce ricava gli argomenti d'esame e i grafici, e un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi con il verbale di cosa ripassare.</p>
-      <div class="quick">${PRESETS.map((p, i) => `<button class="btn light" type="button" data-act="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}<button class="btn line" type="button" data-act="newSubject">Altra materia</button><button class="btn line" type="button" data-act="importPack">Importa una materia pronta</button></div>
+      <h1>Fatti interrogare sulle tue lezioni</h1>
+      <p class="lead">Dai a Viva voce le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi.</p>
+      <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}"><b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span></label>
+      <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia pronta</button></div>
     </div><div class="art">${ART}</div></div></section>
     ${setupAIBand()}
     <section class="band"><div class="wrap steps">
@@ -1311,8 +1394,8 @@ const ACT = {
   },
   close: () => closeModal(),
   newSubject: () => modalSubject(),
-  preset: b => modalSubject(PRESETS[+b.dataset.i]),
-  presetFill: b => { const p = PRESETS[+b.dataset.i]; $('#f-name').value = p.name; $('#f-notes').value = p.notes; },
+  startList: () => startList(),
+  presetFill: b => { const p = PRESETS[+b.dataset.i]; if (!$('#f-name').value.trim()) $('#f-name').value = p.name; $('#f-notes').value = p.notes; },
   open: (b, id) => go('subject', id),
   quick: (b, id) => quick(id, S.view === 'home' ? S.homeQ.mode : 'esame'),
   one: (b, id) => { const t = S.topics.get(id); if (t) quick(t.subjectId, t.gaps?.length ? 'lacune' : 'allenamento', [id]); },
@@ -1332,7 +1415,7 @@ const ACT = {
     if (!await ask(`Eliminare «${s.name}» con materiale, grafici e argomenti? I verbali nello storico restano.`, 'Elimina')) return;
     for (const m of [...S.materials.values()].filter(m => m.subjectId === s.id)) await del('materials', m.id);
     for (const t of topicsOf(s.id)) await del('topics', t.id);
-    await del('subjects', s.id); await loadState(); go('home');
+    await del('subjects', s.id); await loadState(); go('home'); note(`«${s.name}» eliminata.`);
   },
   analyze: async (b, id) => {
     const m = S.materials.get(id); if (!m) return;
@@ -1382,7 +1465,22 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'su-subj') { const sid = t.value; S.cfg = {...S.cfg, subjectId: sid, picked: [], preview: [], key: '', style: S.subjects.get(sid)?.style || 'equilibrato'}; renderSetup(true); }
   else if (t.id === 'h-subj') S.homeQ.sid = t.value;
+  else if (t.id === 'h-files') { const fs = [...t.files]; t.value = ''; if (fs.length) startFiles(fs); }
   else if (t.dataset.pick) { const c = S.cfg, id = t.dataset.pick; c.picked = t.checked ? [...new Set([...c.picked, id])] : c.picked.filter(x => x !== id); renderSetup(true); }
+});
+// file trascinati: la zona della home li accoglie (la pagina si ridisegna, quindi gli eventi passano dal documento);
+// fuori da ogni zona li fermo, altrimenti il browser apre il PDF al posto di Viva voce
+for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev, e => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  const z = e.target.closest?.('#h-drop');
+  if (!z) {
+    if (ev !== 'dragleave' && !e.target.closest?.('.drop')) { e.preventDefault(); if (ev === 'dragover') e.dataTransfer.dropEffect = 'none'; }
+    return;
+  }
+  e.preventDefault();
+  if (ev === 'dragleave' && z.contains(e.relatedTarget)) return;
+  z.classList.toggle('over', ev === 'dragover');
+  if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) startFiles(fs); }
 });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });

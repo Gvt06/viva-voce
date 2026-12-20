@@ -83,7 +83,13 @@ class App:
         if not self.store.get("subjects", subject_id):
             raise ValueError("Materia non trovata.")
         mid = rid("m")
-        ex = ingest.read_any(name, data, self.root / "figure", mid)
+        try:
+            ex = ingest.read_any(name, data, self.root / "figure", mid)
+        except ValueError:
+            raise
+        except Exception:  # file danneggiato, protetto da password o non del tipo che dice di essere
+            traceback.print_exc()
+            raise ValueError(f"«{name}» non si riesce ad aprire: forse è danneggiato o protetto da password.") from None
         if len(ex.text.strip()) < 200 and not ex.figures:
             raise ValueError(f"«{name}»: poco o nessun testo leggibile. Se è una scansione senza grafici, incolla il testo.")
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else "txt"
@@ -768,6 +774,9 @@ def make_handler(app: App):
                 return self._err(400, str(e))
             except AIError as e:
                 return self._err(502, e.message, e.code)
+            except Exception as e:  # mai una richiesta senza risposta: la pagina resterebbe ad aspettare
+                traceback.print_exc()
+                return self._err(500, f"Errore inatteso: {e}", "internal")
 
         # -------------------------------------------------------- AI in streaming
         def _ai(self, b: dict):
