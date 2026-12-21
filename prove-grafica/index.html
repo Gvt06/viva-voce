@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viva voce: prove della grafica</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" id="tema" href="aula.css">
+<script src="prova.js" defer></script>
+</head>
+<body>
+<header class="scegli">
+  <b>Direzione:</b>
+  <a href="?d=aula">1. Aula</a>
+  <a href="?d=clinica">2. Clinica</a>
+  <a href="?d=vivace">3. Vivace</a>
+</header>
+<main class="coppia">
+  <section class="tema chiaro" aria-label="Tema chiaro"></section>
+  <section class="tema scuro" aria-label="Tema scuro"></section>
+</main>
+
+<template id="schermo">
+  <div class="app">
+    <div class="top">
+      <span class="brand"><span class="logo" aria-hidden="true"></span>Viva voce</span>
+      <nav><button aria-current="page">Materie</button><button>Storico</button><button>Impostazioni</button></nav>
+      <span class="chip">Claude ✓</span>
+    </div>
+
+    <div class="corpo">
+      <div class="saluto">
+        <h1>Buongiorno. Oggi ripassi 6 argomenti.</h1>
+        <div class="giorni" aria-label="4 giorni di studio su 7 questa settimana">
+          <i class="si"></i><i class="si"></i><i></i><i class="si"></i><i class="si"></i><i></i><i class="oggi"></i>
+          <span>4 giorni su 7 questa settimana</span>
+        </div>
+      </div>
+
+      <article class="card materia">
+        <div class="anello" style="--p:62" aria-label="Padronanza 62 per cento"><span>62%</span></div>
+        <div class="info">
+          <h2>Fisiologia cardiovascolare</h2>
+          <p class="mute">Esame tra 12 giorni: 3 argomenti al giorno</p>
+          <p class="lacune">4 argomenti con lacune aperte: <a href="#">ripassali</a></p>
+          <div class="row"><button class="btn pri">Interrogami</button><button class="btn">Aggiungi materiale</button></div>
+        </div>
+      </article>
+
+      <article class="card interroga">
+        <div class="docente">
+          <div class="voce" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <span class="chi">Il docente</span>
+        </div>
+        <p class="domanda">Bene, cominciamo. Mi parli del ciclo cardiaco: che cosa succede alla pressione nel ventricolo sinistro durante la sistole?</p>
+        <figure class="grafico">
+          <svg viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 60 L60 60 L75 58 L90 20 L120 14 L150 18 L170 55 L190 60 L300 60"/></svg>
+          <figcaption>G1. Pressione ventricolare sinistra</figcaption>
+        </figure>
+        <div class="risposta">
+          <button class="mic" aria-label="Rispondi a voce"><span class="livello" aria-hidden="true"></span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg></button>
+          <p class="mute">Ti ascolto… puoi dire «Può ripetere?»</p>
+        </div>
+      </article>
+
+      <article class="card verbale">
+        <div class="voto">27<small>/30</small></div>
+        <div>
+          <h3>Verbale</h3>
+          <p>Esposizione chiara, qualche incertezza sulle valvole.</p>
+          <p class="mute">Prossimo ripasso: 5 argomenti tra 3 giorni</p>
+        </div>
+      </article>
+    </div>
+  </div>
+</template>
+</body>
+</html>

@@ -146,8 +146,8 @@ Ogni idea è stata criticata da un agente separato (architetto di ECC) che ha le
 |---|---|---|
 | A | Verifica sulle fonti ufficiali | fatta (tabella sopra) |
 | B + C | AI gratuite con ripiego, Codex sperimentale, schermata «Quale AI hai già?», aggiornamento dalla 1.3.0 | fatta |
-| D | Prove della voce in `prove-voce/` | da fare |
-| E | Prove della grafica in `prove-grafica/` (3 direzioni, chiaro e scuro) | da fare |
+| D | Prove della voce in `prove-voce/` | fatta: 5 voci × 3 frasi, vedi `prove-voce/LEGGIMI.txt` |
+| E | Prove della grafica in `prove-grafica/` (3 direzioni, chiaro e scuro) | fatta: Aula, Clinica, Vivace, vedi `prove-grafica/LEGGIMI.txt` |
 | — | **Stop: lo studente sceglie voce e grafica** | |
 | F | Voce scelta, docente più parlato, grafica scelta ovunque | da fare |
 | G | Versione 1.4.0 e Release | da fare |
