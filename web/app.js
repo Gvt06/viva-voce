@@ -52,7 +52,7 @@ const CLAUDE_MODELS = [['haiku', 'Haiku: il più veloce'], ['sonnet', 'Sonnet: e
 const ART = (() => {
   const H = [18, 34, 58, 92, 124, 84, 48, 70, 112, 150, 118, 74, 40, 88, 132, 96, 56, 30, 46, 22];
   const bars = H.map((h, i) => `<rect x="${64 + i * 15}" y="${(127 - h / 2).toFixed(1)}" width="9" height="${h}" rx="4.5"/>`).join('');
-  return `<svg viewBox="0 0 440 320" role="img" aria-label="Fumetto con l'onda della voce del docente e un timbro trenta e lode"><path d="M60 24h300a44 44 0 0 1 44 44v118a44 44 0 0 1-44 44H178l-58 50 12-50H60a44 44 0 0 1-44-44V68a44 44 0 0 1 44-44z" fill="#fbe8ec"/><g fill="#6a1325">${bars}</g><g transform="rotate(-14 352 246)"><circle cx="352" cy="246" r="62" fill="#d9371f"/><circle cx="352" cy="246" r="51" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="5 6"/><text x="352" y="253" text-anchor="middle" fill="#fff" font-size="44" font-weight="800" font-family="system-ui, sans-serif">30</text><text x="352" y="278" text-anchor="middle" fill="#fff" font-size="16" font-weight="700" font-family="system-ui, sans-serif">e lode</text></g></svg>`;
+  return `<svg viewBox="0 0 440 320" role="img" aria-label="Fumetto con l'onda della voce del docente e un timbro trenta e lode"><path d="M60 24h300a44 44 0 0 1 44 44v118a44 44 0 0 1-44 44H178l-58 50 12-50H60a44 44 0 0 1-44-44V68a44 44 0 0 1 44-44z" fill="#ffe7da"/><g fill="#7b3fe4">${bars}</g><g transform="rotate(-14 352 246)"><circle cx="352" cy="246" r="62" fill="#ff5a36" stroke="#1d1030" stroke-width="4"/><circle cx="352" cy="246" r="51" fill="none" stroke="#1d1030" stroke-width="3" stroke-dasharray="5 6"/><text x="352" y="253" text-anchor="middle" fill="#1d1030" font-size="44" font-weight="800" font-family="system-ui, sans-serif">30</text><text x="352" y="278" text-anchor="middle" fill="#1d1030" font-size="16" font-weight="700" font-family="system-ui, sans-serif">e lode</text></g></svg>`;
 })();
 
 /* ================================================================ stato */
@@ -205,11 +205,16 @@ function splitSentences(t) {
   if (cur.trim()) out.push(cur);
   return out;
 }
-let speakTok = 0;
+let speakTok = Date.now();  // cresce sempre, anche dopo un ricaricamento: il server salta le frasi dei turni vecchi
 function speak(text, force) {
-  if (!synth || (!S.settings.tts && !force) || !text) return;
-  synth.cancel();
-  const tok = ++speakTok, v = pickVoice(), chunks = splitSentences(text);
+  if ((!S.settings.tts && !force) || !text) return;
+  stopVoice();
+  const tok = ++speakTok, k = kvActive();
+  if (k) kvSpeak(text, k, tok); else browserSpeak(text, tok);
+}
+function browserSpeak(text, tok) {
+  if (!synth) { document.body.classList.remove('speaking'); return; }
+  const v = pickVoice(), chunks = splitSentences(text);
   chunks.forEach((c, i) => {
     const u = new SpeechSynthesisUtterance(c);
     u.lang = v?.lang || 'it-IT'; if (v) u.voice = v;
@@ -219,7 +224,99 @@ function speak(text, force) {
     synth.speak(u);
   });
 }
-function stopVoice() { if (synth) { speakTok++; synth.cancel(); } document.body.classList.remove('speaking'); }
+function stopVoice() { speakTok++; kvAbort?.abort(); synth?.cancel(); if (kAudio) { kAudio.pause(); kAudio = null; } document.body.classList.remove('speaking'); }
+
+/* voce offline del docente (Kokoro, Sara o Nicola): una frase alla volta, la successiva si prepara mentre suona questa.
+   Se non è scaricata o non risponde, parla la voce del browser. */
+const kv = {supported: false, ready: false, rtf: null, mb: 0, job: null, pct: 0, err: '', following: false};
+let kAudio = null, kCtx = null, kAn = null, kvAbort = null;
+const kvChoice = () => S.settings.kVoice || (kv.rtf > 1.5 ? 'browser' : 'sara');  // PC troppo lento: resta il browser, salvo scelta esplicita
+const kvActive = () => { const c = kvChoice(); return kv.ready && c !== 'browser' ? c : null; };
+async function kvLoad() {
+  try { Object.assign(kv, await api('GET', '/api/voce')); } catch { return; }
+  if (kv.job) kvFollow(kv.job);
+  kvShow();
+}
+let kvShown = '';
+function kvShow() {
+  const el = $('#kv-dl');
+  if (el) { el.hidden = !kv.job; el.textContent = `Preparo la voce del docente: ${kv.pct}%`; }
+  const key = [!!kv.job, kv.ready, kv.err, kv.supported].join('|');
+  if (key !== kvShown) { kvShown = key; S.rerenderSettings?.(); }  // ridisegno solo se cambia lo stato, non a ogni percentuale
+  else if ($('#kv-line')) $('#kv-line').textContent = kvLine();
+}
+async function kvInstall() {
+  if (kv.job) return;
+  kv.err = '';
+  try { kvFollow((await api('POST', '/api/voce/install')).job); } catch (e) { kv.err = e.message; kvShow(); }
+}
+async function kvFollow(job) {
+  kv.job = job; kvShow();
+  if (kv.following) return;
+  kv.following = true;
+  for (let fails = 0; kv.job && fails < 10;) {
+    await sleep(1000);
+    let st; try { st = await api('GET', `/api/jobs/${kv.job}`); fails = 0; } catch { fails++; continue; }
+    kv.pct = st.n ? Math.min(99, Math.floor(st.i * 100 / st.n)) : 0;
+    if (st.status !== 'running') { kv.job = null; kv.err = st.status === 'error' ? st.error : ''; kv.pct = 0; await kvLoad(); }
+    kvShow();
+  }
+  if (kv.job) { kv.job = null; kv.err = 'Non riesco a seguire il download della voce: riapri Viva voce.'; kvShow(); }
+  kv.following = false;
+}
+// alla prima interrogazione si scarica da sola; intanto parla la voce del browser
+function kvAuto() { if (kv.supported && !kv.ready && !kv.job && !kv.err && S.settings.tts && kvChoice() !== 'browser') kvInstall(); }
+function kvWarm() { try { kCtx ??= new (window.AudioContext || window.webkitAudioContext)(); kCtx.resume(); } catch {} }  // dentro un clic: l'audio può partire
+function kvFetch(text, voice, tok) {
+  const p = fetch('/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
+    body: JSON.stringify({text, voice, turn: tok}), signal: kvAbort.signal})
+    .then(r => r.ok ? r.blob() : Promise.reject(new Error('voce')));
+  p.catch(() => {});
+  return p;
+}
+function kvMeter(a) {  // le barre del docente seguono il volume vero della voce
+  const pv = $('.p-voice');
+  if (!pv || kCtx?.state !== 'running' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  try {
+    if (!kAn) { kAn = kCtx.createAnalyser(); kAn.fftSize = 512; kAn.connect(kCtx.destination); }
+    kCtx.createMediaElementSource(a).connect(kAn);
+  } catch { return; }
+  const buf = new Float32Array(kAn.fftSize);
+  pv.classList.add('kv');
+  const tick = () => {
+    if (kAudio !== a || a.ended) { pv.classList.remove('kv'); return; }
+    kAn.getFloatTimeDomainData(buf);
+    let sum = 0; for (const v of buf) sum += v * v;
+    pv.style.setProperty('--lv', Math.min(1, Math.sqrt(sum / buf.length) * 5).toFixed(2));
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function kvPlay(blob, tok) {
+  return new Promise(done => {
+    if (tok !== speakTok) { done(); return; }
+    const a = new Audio(URL.createObjectURL(blob)); kAudio = a;
+    a.playbackRate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
+    kvMeter(a);
+    a.onplaying = () => { if (tok === speakTok) document.body.classList.add('speaking'); };
+    a.onended = a.onerror = a.onpause = () => { URL.revokeObjectURL(a.src); done(); };
+    a.play().catch(() => { URL.revokeObjectURL(a.src); done(); });
+  });
+}
+async function kvSpeak(text, voice, tok) {
+  const parts = (String(text).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(text)]).filter(p => p.trim());
+  kvAbort = new AbortController();
+  let next = kvFetch(parts[0], voice, tok);
+  for (let i = 0; i < parts.length; i++) {
+    let blob;
+    try { blob = await next; } catch { if (tok === speakTok) browserSpeak(parts.slice(i).join(''), tok); return; }
+    if (tok !== speakTok) return;
+    if (i + 1 < parts.length) next = kvFetch(parts[i + 1], voice, tok);
+    await kvPlay(blob, tok);
+    if (tok !== speakTok) return;
+  }
+  document.body.classList.remove('speaking');
+}
 let rec = null, listening = false, wantListen = false, sendAfterStop = false, endWaiters = [];
 /* livello del microfono: distingue «il microfono non sente» da «la dettatura non trascrive» */
 const meter = {stream: null, ctx: null, raf: 0, voiceSince: 0, firstVoiceAt: 0};
@@ -359,6 +456,7 @@ anyFig ? `FIGURE
 Alcuni argomenti hanno figure tratte dalle slide del corso (codici G1, G2…). Usale come all'orale vero: ${cfg.mode === 'flash' ? 'alcune domande flash possono partire da una figura' : 'fai almeno una domanda che parte da una figura'} ("Guardi questo grafico: mi descrive cosa succede in questa fase?"). Per mostrarla allo studente metti il suo codice in "figura" nel JSON: la vede sullo schermo mentre parli, finché non passi a un'altra domanda principale. Non descrivere a voce ciò che la figura mostra: è proprio ciò che deve dire lo studente. Valuta la risposta usando la descrizione della figura.${m.model ? ' Nella risposta modello, se una figura aiuta a capire, indicane il codice in "figura_spiegazione".' : ''}` : '',
 `REGOLE DI CONDUZIONE
 - Una domanda alla volta, con battute brevi e naturali da parlato (di solito da una a tre frasi). Niente elenchi, markdown, emoji, simboli o abbreviazioni che una voce leggerebbe male: scrivi "per esempio", non "es.". Non nominare mai i codici A1, G1… né i punteggi.
+- Parla come una persona, non come un testo scritto: frasi corte, un breve aggancio a ciò che ha appena detto lo studente ("Bene.", "Mh, non del tutto.", "D'accordo, e quindi?") prima della domanda, ritmo da conversazione. Scrivi numeri, unità e sigle come si dicono: "centoventi millimetri di mercurio", non "120 mmHg"; "elettrocardiogramma", non "ECG".
 - Domande principali previste: ${cfg.n}. ${cfg.free ? 'La prima è l\'argomento a piacere (vedi sotto); poi distribuisci' : 'Apri con una domanda ampia sul primo argomento, poi distribuisci'} le altre sugli argomenti elencati, passando dall'uno all'altro come fa un docente vero.
 - Dopo ogni risposta confrontala con i Punti attesi:
   · completa e corretta: passa alla domanda principale successiva oppure fai una sola domanda di approfondimento di livello più alto (un perché, un confronto, un collegamento, una correlazione clinica);
@@ -434,7 +532,9 @@ ${figs.length ? '\nFIGURE DISPONIBILI\n' + figs.map(([c, f]) => figLine(c, f)).j
 }
 
 /* ================================================================ risposte del docente */
-const cleanSay = s => String(s).replace(/^\s*\**\s*DOCENTE\s*\**\s*:\s*/i, '').replace(/[*_#`>]/g, '').replace(/[ \t]+\n/g, '\n').trim();
+// testo letto ad alta voce: via markdown, segni di elenco e simboli che una voce leggerebbe male
+const cleanSay = s => String(s).replace(/^\s*\**\s*DOCENTE\s*\**\s*:\s*/i, '').replace(/^[ \t]*(?:[-•*+]|\d{1,2}[.)])[ \t]+/gm, '')
+  .replace(/\s*(?:→|->|=>)\s*/g, ', ').replace(/\s*[≈~]\s*(?=\d)/g, ' circa ').replace(/\s+&\s+/g, ' e ').replace(/[*_#`>|\[\]{}]/g, '').replace(/[ \t]+\n/g, '\n').trim();
 function sayOf(t) { let i = t.indexOf('<<<'); if (i < 0) i = t.search(/\n\s*\{\s*"valuta"/); return cleanSay((i >= 0 ? t.slice(0, i) : t).replace(/<+\s*$/, '')); }
 function jparse(s) { s = String(s).replace(/```(?:json)?/gi, ''); const a = s.indexOf('{'), b = s.lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; } }
 function parseTurn(t) {
@@ -535,7 +635,7 @@ function startSession(cfg) {
   const figsByTopic = tl.map((t, i) => { map['A' + (i + 1)] = t.id; return topicFigs(t).slice(0, 4).map(f => { const c = 'G' + (++g); figs[c] = f.id; return [c, f]; }); });
   const others = topicsOf(subj.id).filter(t => !tl.includes(t)).map(t => t.title);
   const c = {subjectId: subj.id, mode: cfg.mode, n: cfg.n || m.n, follow: m.follow, style: cfg.style || subj.style || 'equilibrato', tier: cfg.tier || S.settings.tier, topicIds: tl.map(t => t.id), free: cfg.mode === 'esame' && !!cfg.free};
-  stopVoice();
+  stopVoice(); kvWarm(); kvAuto();
   S.sess = {id: rid('s'), cfg: c, subjectId: subj.id, subjectName: subj.name, map, figs, system: promptExam(subj, c, tl, others, figsByTopic),
     turns: [{role: 'user', content: START}], items: [], evals: [], principale: 1, startedAt: Date.now(), status: 'thinking', qAt: 0, line: '', fig: null, err: ''};
   $('#ans').value = ''; updWords();
@@ -555,11 +655,14 @@ function tooLong(s) {
 }
 async function profTurn() {
   const s = S.sess; if (!s) return;
-  s.status = 'thinking'; s.err = ''; s.streaming = false; updSession(); setLine('', true);
+  s.status = 'thinking'; s.err = ''; s.streaming = false; s.spoke = ''; updSession(); setLine('', true);
   const ctl = new AbortController(); s.ctl = ctl;
   try {
     const text = await ai({system: s.system, messages: fitTurns(s.turns), tier: s.cfg.tier === 'default' ? 'default' : 'quick', signal: ctl.signal,
-      onText: t => { if (S.sess !== s) return; if (!s.streaming) { s.streaming = true; updSession(); } setLine(sayOf(t), true); }});
+      onText: t => {
+        if (S.sess !== s) return; if (!s.streaming) { s.streaming = true; updSession(); } setLine(sayOf(t), true);
+        if (!s.spoke && t.includes('<<<JSON>>>')) { s.spoke = sayOf(t); speak(s.spoke); }  // la voce parte mentre l'AI scrive la valutazione
+      }});
     if (S.sess !== s) return;
     const {say, data} = parseTurn(text);
     s.turns.push({role: 'assistant', content: text});
@@ -571,7 +674,7 @@ async function profTurn() {
     s.items.push({who: 'prof', text: say || '…', az: String(data?.azione || ''), arg: String(data?.argomento || '').trim(), pr: s.principale, fig: s.fig});
     s.line = say; s.status = 'answer'; s.qAt = Date.now();
     setLine(say, false); showFig(s.fig); renderLog(); updSession(); saveCurrent();
-    speak(say);
+    if (s.spoke !== say) speak(say);
     if (data?.fine === true || tooLong(s)) { finish(); return; }
     if (SR) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
@@ -958,6 +1061,14 @@ function modalFigures(mid) {
   <div class="figs">${figs.map(f => `<figure class="fig${f.useful === false ? ' off' : ''}"><button type="button" data-act="zoom" data-id="${esc(f.id)}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}<br><span class="mute">pagina ${f.page}${f.desc ? '' : ' · non ancora descritto'}</span><br><button class="btn sm" type="button" data-act="figToggle" data-id="${esc(f.id)}" style="margin-top:6px">${f.useful === false ? 'Usalo' : 'Non usarlo'}</button></figcaption></figure>`).join('')}</div>
   <div class="row end"><button class="btn pri" type="button" data-act="close">Chiudi</button></div>`);
 }
+const PREVIEW = 'Buongiorno, si accomodi. Guardi questo grafico e mi descriva le fasi del ciclo cardiaco.';
+function kvLine() {
+  if (kv.job) return `Scarico la voce: ${kv.pct}%. Intanto puoi usare Viva voce come sempre.`;
+  if (kv.err) return kv.err;
+  if (kvChoice() === 'browser') return kv.ready ? 'Sara e Nicola sono già su questo computer: puoi tornare a usarle quando vuoi.' : '';
+  if (kv.ready) return kv.rtf > 1.5 ? "Su questo computer la voce naturale è lenta: tra una frase e l'altra il docente può fare delle pause." : 'Voce naturale che funziona senza internet: è già su questo computer.';
+  return `Sara e Nicola sono voci naturali che funzionano senza internet. Si scaricano una volta sola (${kv.mb} MB), anche da sole alla prima interrogazione; fino ad allora parla la voce del browser.`;
+}
 function fillVoices() {
   const sel = $('#st-voice'); if (!sel) return;
   loadVoices();
@@ -1029,11 +1140,14 @@ async function modalSettings(refresh) {
   <p class="small mute">Con una scelta precisa Viva voce usa solo quella, senza ripieghi.</p></details>
   <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
-  ${synth ? `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
-  <label>Voce italiana<select id="st-voice"></select></label>
+  ${synth || kv.supported ? `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
+  ${kv.supported ? `<div class="seg2" role="group" aria-label="Voce del docente">${[['sara', 'Sara'], ['nicola', 'Nicola'], ['browser', 'Voce del browser']].map(([k, v]) => `<button type="button" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}">${v}</button>`).join('')}</div>
+  <p class="small ${kv.err ? 'err-t' : 'mute'}" id="kv-line">${esc(kvLine())}</p>
+  ${kv.job ? '<div class="row"><button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button></div>'
+    : !kv.ready && kvChoice() !== 'browser' ? `<div class="row"><button class="btn sm pri" type="button" data-act="kvGet">Scarica la voce (${kv.mb} MB)</button></div>` : ''}` : ''}
+  ${!kv.ready || kvChoice() === 'browser' ? '<label>Voce italiana del browser<select id="st-voice"></select></label>' : ''}
   <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
-  <div class="row"><button class="btn sm" type="button" id="st-try">Prova la voce</button></div>
-  <p class="small mute">Su Windows le voci più naturali sono quelle «Online (Natural)» di Microsoft Edge.</p>` : '<p class="small mute">Questo browser non ha la sintesi vocale: usa Chrome o Edge.</p>'}
+  <div class="row"><button class="btn sm" type="button" id="st-try">Ascolta</button></div>` : '<p class="small mute">Questo browser non ha la sintesi vocale: usa Chrome o Edge.</p>'}
   <h3>Microfono</h3>
   <p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : 'Questo browser non ha la dettatura: apri Viva voce con Chrome o Edge.'}</p>
   <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>
@@ -1049,7 +1163,7 @@ async function modalSettings(refresh) {
     $('#st-tts') && ($('#st-tts').onchange = e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
     $('#st-voice') && ($('#st-voice').onchange = e => saveSettings({voice: e.target.value}));
     $('#st-rate') && ($('#st-rate').oninput = e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
-    $('#st-try') && ($('#st-try').onclick = () => speak('Buongiorno. Guardi questo grafico e mi descriva le fasi del ciclo cardiaco.', true));
+    $('#st-try') && ($('#st-try').onclick = () => speak(PREVIEW, true));
     $('#st-auto').onchange = e => saveSettings({autoSend: e.target.checked});
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
@@ -1150,6 +1264,7 @@ function renderHome() {
       <div class="seg" role="group" aria-label="Modalità">${Object.entries(MODES).map(([k, m]) => `<button type="button" data-act="hmode" data-k="${k}" aria-pressed="${S.homeQ.mode === k}">${esc(m.name)}</button>`).join('')}</div>
     </div>
     <div class="quick"><button class="btn light" type="button" data-act="hstart"${aiReady() ? '' : ' disabled'}>Inizia l'interrogazione</button><button class="btn line" type="button" data-act="hcustom">Personalizza</button></div>
+    ${daysHTML()}
     <div class="stats"><div><b>${avg}%</b><span>padronanza media</span></div><div><b>${allT.length}</b><span>argomenti</span></div><div><b>${dueT.length + fresh}</b><span>da fare</span></div><div><b>${recent[0] ? esc(gradeTxt(recent[0].report)) : '—'}</b><span>ultimo voto</span></div></div>
   </div><div class="art">${ART}</div></div></section>
   ${setupAIBand()}
@@ -1167,6 +1282,16 @@ function renderHome() {
     <div><h2>Da ripassare</h2>${worst.length ? `<ul class="list">${worst.slice(0, 8).map(t => `<li class="li"><div><b>${esc(t.title)}</b><span class="small mute">${esc(S.subjects.get(t.subjectId)?.name || '')} · ${esc(status(t))}</span></div><button class="btn sm" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami</button>${t.attempts ? barHTML(t.mastery) : ''}</li>`).join('')}</ul>` : "<p class=\"mute\">Niente in scadenza: ottimo momento per una simulazione d'esame.</p>"}</div>
     <div><h2>Ultime interrogazioni</h2>${recent.length ? `<ul class="list">${recent.map(s => `<li class="li"><div><b>${esc(s.subjectName)}</b><span class="small mute">${esc(MODES[s.mode]?.name || '')} · ${fdate(s.at)}</span></div><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}"><span class="${s.report?.voto >= 18 ? 'pass' : 'fail'}">${esc(gradeTxt(s.report))}</span></button></li>`).join('')}</ul>` : '<p class="mute">I verbali delle interrogazioni compariranno qui.</p>'}</div>
   </div></section>`;
+}
+/* giorni di studio: gentile, senza serie che si azzera; si nasconde con un clic */
+function studyDays() {
+  const done = new Set([...S.sessions.values()].map(s => dstr(new Date(s.at))));
+  return [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return done.has(dstr(d)); });
+}
+function daysHTML() {
+  if (S.settings.hideDays || !S.sessions.size) return '';
+  const d = studyDays(), n = d.filter(Boolean).length;
+  return `<p class="days"><span class="dots" aria-hidden="true">${d.map((x, i) => `<i class="${x ? 'on' : ''}${i === 6 ? ' now' : ''}"></i>`).join('')}</span>${n ? `Negli ultimi 7 giorni hai studiato ${n === 1 ? 'un giorno' : n + ' giorni'}` : 'Negli ultimi 7 giorni non hai studiato: bastano 10 minuti per ricominciare'} <button class="hide" type="button" data-act="hideDays">Nascondi</button></p>`;
 }
 function figGrid(figs) {
   return `<div class="figs">${figs.map(f => `<figure class="fig"><button type="button" data-act="zoom" data-id="${esc(f.id)}" aria-label="Ingrandisci ${esc(f.title || 'figura')}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}</figcaption></figure>`).join('')}</div>`;
@@ -1593,6 +1718,10 @@ const ACT = {
   resume: () => resume(false),
   resumeEnd: () => resume(true),
   resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
+  kvPick: b => { saveSettings({kVoice: b.dataset.k}); stopVoice(); S.rerenderSettings?.(); if (kvActive() || b.dataset.k === 'browser') speak(PREVIEW, true); },
+  kvGet: () => kvInstall(),
+  kvCancel: () => { if (kv.job) api('POST', `/api/jobs/${kv.job}/cancel`).catch(() => {}); },
+  hideDays: () => { saveSettings({hideDays: true}, true); renderHome(); },
   openRep: (b, id) => { const d = S.sessions.get(id); if (d) go('report', d); },
   gapsQuick: (b, id) => { const ids = topicsOf(id).filter(t => t.gaps?.length).sort((x, y) => (x.mastery || 0) - (y.mastery || 0)).map(t => t.id).slice(0, 5); if (ids.length) quick(id, 'lacune', ids); },
   repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
@@ -1670,6 +1799,7 @@ addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + 
   try { await loadState(); }
   catch (e) { note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true; }
   schedule();
+  kvLoad();
   await refreshProviders(false);
   schedule();
   if (!aiReady() && !S.settings.onboarded) { saveSettings({onboarded: true}, true); }

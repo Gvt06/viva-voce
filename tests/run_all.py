@@ -18,11 +18,13 @@ samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
          ("via gratuita Gemini finta", ["test_gemini.py", samples]),
-         ("AI gratuite con ripiego, Codex, aggiornamento dalla 1.3.0", ["test_free.py", samples])]
+         ("AI gratuite con ripiego, Codex, aggiornamento dalla 1.3.0", ["test_free.py", samples]),
+         ("voce offline del docente (archivi e motore finti)", ["test_voce.py"])]
 if "--no-ui" not in sys.argv:
     steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))
     steps.append(("primo avvio: Claude Code con un clic", ["e2e_setup.py", shots]))
     steps.append(("dettatura che non trascrive", ["e2e_dettatura.py", shots]))
+    steps.append(("voce offline, giorni di studio, testo letto", ["e2e_voce.py", shots]))
 failed = []
 for title, (script, *args) in steps:
     print(f"\n=== {title} ===", flush=True)

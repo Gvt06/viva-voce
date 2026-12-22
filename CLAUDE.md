@@ -33,6 +33,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vv/store.py` | Archivio JSON in `~/VivaVoce`: `dati.json`, `figure/`, `materiali/`, `sessioni/`, `backup/` con 7 giorni di copie, e `registro.txt` |
 | `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Gemini` usa la REST v1beta in SSE. `Router` sceglie: auto, claude o gemini |
 | `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
+| `vv/voce.py` | Voce offline del docente: Kokoro v1.0 fp32 (Sara sid 35, Nicola sid 36) con la libreria C di sherpa-onnx 1.13.8, l'ultima con espeak-ng. Scarica con `curl` in `~/VivaVoce/voce` (circa 375 MB, ripresa, SHA256 fissi). La sintesi gira nel processo `vivavoce.py --voce-worker`, che usa `ctypes` e risponde con righe JSON più WAV su stdin e stdout. Rotte `/api/voce`, `/api/voce/install`, `/api/voce/parla`. Non usare il programma a riga di comando di sherpa-onnx: su Windows perde gli accenti. La struttura `ctypes` copia `c-api.h` della 1.13.8 |
 | `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`) |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
 | `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti |
@@ -47,7 +48,16 @@ Le figure hanno codici diversi a seconda della fase:
 - nell'interrogazione e nella spiegazione sono G1, G2…;
 - gli argomenti già esistenti sono T1, T2….
 
-## Stato al 20 dicembre 2026
+## Stato al 22 dicembre 2026
+
+**Versione 1.4.0** (vedi `PIANO.md`, parte «Versione 1.4.0»):
+- AI gratuite con ripiego (Gemini, Groq, OpenRouter), ChatGPT con Codex sperimentale, schermata «Quale AI hai già?».
+- Voce offline del docente (Kokoro: Sara predefinita, Nicola), scaricata da sola alla prima interrogazione, con anteprima nelle Impostazioni. Se il computer è troppo lento o la voce non risponde, parla quella del browser.
+- Grafica «Vivace» (corallo e viola, Bricolage Grotesque in `web/font/`), giorni di studio in home, docente che parla in modo più naturale.
+- Collaudi nuovi: `tests/test_free.py`, `tests/test_voce.py` e `tests/e2e_voce.py`, con finti (`fake_openai.py`, `fake_codex/`, `fake_voce.py`). Nei collaudi `VIVAVOCE_VOCE_BASE` punta a un indirizzo locale morto, così non si scarica nulla.
+
+**Da provare a mano sulla 1.4.0**: la voce vera su Mac (librerie `.dylib` con `ctypes`), il download vero della voce dall'app installata su Windows, l'ascolto di Sara e Nicola in un'interrogazione vera. Le icone dell'app sono ancora nel vecchio colore vino.
+
 
 **Versione 1.3.0**: le 7 fasi di `PIANO.md` sono fatte e pubblicate (obiettivo: dall'installazione all'interrogazione in due minuti). Lì ci sono le idee tenute e scartate, con il motivo, e lo stato di ogni fase. Leggilo prima di continuare. In breve:
 - Home vuota con una zona di trascinamento: il nome della materia viene dal file, poi caricamento e analisi partono da soli. «Non ho i file: scrivo gli argomenti» per il programma.
@@ -126,5 +136,6 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
 
 - **CardioFisio**: già convertito in materia pronta con `strumenti/cardiofisio/` (vedi il LEGGIMI). Se CardioFisio cambia, rigenera il pacchetto con quegli script.
 - **Dettatura integrata**, indipendente dal browser: Whisper locale, oppure Gemini con l'audio per chi usa Gemini.
+- **Icone** dell'app nei colori Vivace (`packaging/`).
 - **OCR** per i PDF scansionati.
 - **Esportazione in Anki** delle domande e delle lacune.

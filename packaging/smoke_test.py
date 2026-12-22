@@ -66,6 +66,14 @@ if not call("GET", "/figure/" + figs[0]["file"]).startswith(b"\x89PNG"):
     fail("immagine del grafico non valida")
 prov = json.loads(call("GET", "/api/providers", token=token))
 print("AI:", ", ".join(f"{p['name']}={'pronta' if p['ready'] else 'da collegare'}" for p in prov["providers"]))
+print("voce:", call("GET", "/api/voce", token=token).decode())
+# il processo della voce parla su stdin e stdout anche nell'app senza console
+try:
+    pong = subprocess.run([exe, "--voce-worker", str(home / "voce"), "x", "1"], input=b'{"ping": 1}\n', capture_output=True, timeout=60).stdout
+except subprocess.TimeoutExpired:
+    pong = b""
+if not pong.startswith(b'{"ok": true'):
+    fail(f"il processo della voce non risponde: {pong[:200]!r}")
 call("POST", "/api/quit", {}, token=token)
 try:
     proc.wait(20)
