@@ -206,26 +206,64 @@ function splitSentences(t) {
   return out;
 }
 let speakTok = Date.now();  // cresce sempre, anche dopo un ricaricamento: il server salta le frasi dei turni vecchi
-function speak(text, force) {
+/* Una lettura appartiene al punto in cui è partita (V.own: 'session', 'explain', 'modal'): uscire da lì la ferma.
+   Pausa e stop sono diversi: la pausa tiene il segno, lo stop chiude tutto. */
+const V = {own: '', active: false, paused: false, b: null};  // b: frasi della voce del browser e quella in corso
+let bGen = 0, kDone = null, resumeWait = [];
+const voiceHere = () => $('#modal').hidden ? S.view : 'modal';
+function speak(text, force, own) {
   if ((!S.settings.tts && !force) || !text) return;
   stopVoice();
   const tok = ++speakTok, chain = voiceChain();
-  if (chain.length) kvSpeak(text, chain, tok); else browserSpeak(text, tok);
+  Object.assign(V, {own: own || voiceHere(), active: true, paused: false}); voiceUI();
+  if (chain.length) kvSpeak(text, chain, tok); else browserSpeak(splitSentences(text), 0, tok);
 }
-function browserSpeak(text, tok) {
-  if (!synth) { setSpeaking(false); return; }
-  const v = pickVoice(), chunks = splitSentences(text);
-  chunks.forEach((c, i) => {
-    const u = new SpeechSynthesisUtterance(c);
+function voiceEnd(tok) { if (tok !== speakTok) return; Object.assign(V, {active: false, paused: false, b: null}); setSpeaking(false); voiceUI(); }
+function browserSpeak(chunks, from, tok) {
+  if (!synth) { voiceEnd(tok); return; }
+  const v = pickVoice(), gen = ++bGen;  // una pausa o uno stop cambiano gen: le frasi cancellate non contano più
+  V.b = {chunks, i: from};
+  chunks.slice(from).forEach((c, k) => {
+    const i = from + k, u = new SpeechSynthesisUtterance(c);
     u.lang = v?.lang || 'it-IT'; if (v) u.voice = v;
     u.rate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
-    if (i === 0) u.onstart = () => { if (tok === speakTok) setSpeaking(true); };
-    if (i === chunks.length - 1) u.onend = u.onerror = () => { if (tok === speakTok) setSpeaking(false); };
+    u.onstart = () => { if (tok === speakTok && gen === bGen) { V.b.i = i; setSpeaking(true); } };
+    if (i === chunks.length - 1) u.onend = u.onerror = () => { if (gen === bGen) voiceEnd(tok); };
     synth.speak(u);
   });
 }
 function setSpeaking(on) { document.body.classList.toggle('speaking', on); if (!on) $('#ss-stage')?.classList.remove('kv'); stageUpd(); }
-function stopVoice() { speakTok++; kvAbort?.abort(); synth?.cancel(); if (kAudio) { kAudio.pause(); kAudio = null; } setSpeaking(false); }
+function stopVoice() {
+  speakTok++; bGen++; kvAbort?.abort(); synth?.cancel();
+  if (kAudio) { kAudio.pause(); kAudio = null; }
+  kDone?.(); kDone = null; resumeWait.splice(0).forEach(f => f());
+  Object.assign(V, {active: false, paused: false, b: null}); setSpeaking(false); voiceUI();
+}
+function pauseVoice() {
+  if (!V.active || V.paused) return;
+  V.paused = true;
+  if (V.b) { bGen++; synth?.cancel(); } else kAudio?.pause();  // il browser: cancello e poi riparto dalla frase in corso
+  setSpeaking(false); voiceUI();
+}
+function resumeVoice() {
+  if (!V.paused) return;
+  V.paused = false;
+  if (V.b) browserSpeak(V.b.chunks, V.b.i, speakTok);  // pause()/resume() di Chrome è inaffidabile
+  else kAudio?.play().catch(() => {});
+  resumeWait.splice(0).forEach(f => f()); voiceUI();
+}
+const unpaused = () => V.paused ? new Promise(r => resumeWait.push(r)) : null;
+/* Comandi di ascolto: «Leggimela» (o «Ripeti», «Ascolta») diventa «Pausa», poi «Riprendi», con accanto «Ferma». */
+const vctl = (own, idle, cls = 'btn sm', id = '') => `<span class="vctl"${id ? ` id="${id}"` : ''} data-own="${own}" data-idle="${idle}"><button class="${cls}" type="button" data-act="vPlay">${idle}</button><button class="${cls}" type="button" data-act="vStop" hidden>Ferma</button></span>`;
+function voiceUI() {
+  document.body.dataset.voce = V.active ? (V.paused ? 'pausa' : 'on') : 'off';  // stato della voce, anche per i collaudi
+  for (const g of $$('.vctl')) {
+    const mine = V.active && V.own === g.dataset.own, [play, stop] = g.children;
+    play.textContent = !mine ? g.dataset.idle : V.paused ? 'Riprendi' : 'Pausa';
+    stop.hidden = !mine;
+  }
+}
+const voiceText = own => own === 'explain' ? $('#ex-body')?.innerText : own === 'session' ? S.sess?.line : own === 'modal' ? PREVIEW : '';
 
 /* Voci del docente, una frase alla volta (la successiva si prepara mentre suona questa):
    Isabella e Diego (Azure, con la chiave dello studente), Sara e Nicola (Kokoro, offline, facoltativa), voce del browser.
@@ -305,6 +343,7 @@ function kvMeter(a) {  // le barre del docente seguono il volume vero della voce
   pv.classList.add('kv');
   const tick = () => {
     if (kAudio !== a || a.ended) { pv.style.setProperty('--lv', '0'); return; }
+    if (a.paused) { pv.style.setProperty('--lv', '0'); setTimeout(() => requestAnimationFrame(tick), 250); return; }
     kAn.getFloatTimeDomainData(buf);
     let sum = 0; for (const v of buf) sum += v * v;
     pv.style.setProperty('--lv', Math.min(1, Math.sqrt(sum / buf.length) * 5).toFixed(2));
@@ -318,9 +357,11 @@ function kvPlay(blob, tok) {
     const a = new Audio(URL.createObjectURL(blob)); kAudio = a;
     a.playbackRate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
     kvMeter(a);
-    a.onplaying = () => { if (tok === speakTok) setSpeaking(true); };
-    a.onended = a.onerror = a.onpause = () => { URL.revokeObjectURL(a.src); done(); };
-    a.play().catch(() => { URL.revokeObjectURL(a.src); done(); });
+    const end = () => { if (kDone === end) kDone = null; if (kAudio === a) kAudio = null; URL.revokeObjectURL(a.src); done(); };
+    kDone = end;  // lo stop conclude la frase; la pausa no
+    a.onplaying = () => { if (tok === speakTok) { setSpeaking(true); if (kAn && kCtx?.state === 'running') $('#ss-stage')?.classList.add('kv'); } };  // dopo «Riprendi» il cerchio torna a seguire il volume
+    a.onended = a.onerror = end;
+    a.play().catch(() => { if (!V.paused) end(); });
   });
 }
 async function kvSpeak(text, chain, tok) {
@@ -346,13 +387,13 @@ async function kvSpeak(text, chain, tok) {
   let next = get(0); next.catch(() => {});
   for (let i = 0; i < parts.length; i++) {
     let blob;
-    try { blob = await next; } catch { if (tok === speakTok) browserSpeak(parts.slice(i).join(''), tok); return; }
-    if (tok !== speakTok) return;
+    try { blob = await next; } catch { await unpaused(); if (tok === speakTok) browserSpeak(splitSentences(parts.slice(i).join('')), 0, tok); return; }
+    await unpaused(); if (tok !== speakTok) return;  // in pausa non si chiedono altre frasi
     if (i + 1 < parts.length) { next = get(i + 1); next.catch(() => {}); }
     await kvPlay(blob, tok);
     if (tok !== speakTok) return;
   }
-  setSpeaking(false);
+  voiceEnd(tok);
 }
 let rec = null, listening = false, wantListen = false, sendAfterStop = false, endWaiters = [];
 /* livello del microfono: distingue «il microfono non sente» da «la dettatura non trascrive» */
@@ -709,7 +750,7 @@ async function profTurn() {
     const text = await ai({system: s.system, messages: fitTurns(s.turns), tier: s.cfg.tier === 'default' ? 'default' : 'quick', signal: ctl.signal,
       onText: t => {
         if (S.sess !== s) return; if (!s.streaming) { s.streaming = true; updSession(); } setLine(sayOf(t), true);
-        if (!s.spoke && t.includes('<<<JSON>>>')) { s.spoke = sayOf(t); speak(s.spoke); }  // la voce parte mentre l'AI scrive la valutazione
+        if (!s.spoke && t.includes('<<<JSON>>>')) { s.spoke = sayOf(t); if (S.view === 'session') speak(s.spoke, false, 'session'); }  // parte mentre l'AI scrive la valutazione
       }});
     if (S.sess !== s) return;
     const {say, data} = parseTurn(text);
@@ -722,7 +763,7 @@ async function profTurn() {
     s.items.push({who: 'prof', text: say || '…', az: String(data?.azione || ''), arg: String(data?.argomento || '').trim(), pr: s.principale, fig: s.fig});
     s.line = say; s.status = 'answer'; s.qAt = Date.now();
     setLine(say, false); showFig(s.fig); renderLog(); updSession(); saveCurrent();
-    if (s.spoke !== say) speak(say);
+    if (s.spoke !== say && S.view === 'session') speak(say, false, 'session');  // uscito? al ritorno «Ripeti la domanda»
     if (data?.fine === true || tooLong(s)) { finish(); return; }
     if (SR) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
@@ -740,7 +781,7 @@ async function sendAnswer(kind) {
   if (s.status !== 'answer') return;
   const ta = $('#ans'), txt = ta.value.trim();
   // «Può ripetere?» detto a voce: rileggo la domanda senza chiamare l'AI; «Può riformulare?» come il pulsante
-  if (!kind && s.line && REPEAT_RE.test(txt)) { ta.value = ''; $('#partial').textContent = ''; updWords(); speak(s.line, true); note(synth ? 'Ripeto la domanda.' : 'La domanda è scritta qui sopra.'); return; }
+  if (!kind && s.line && REPEAT_RE.test(txt)) { ta.value = ''; $('#partial').textContent = ''; updWords(); speak(s.line, true, 'session'); note(synth ? 'Ripeto la domanda.' : 'La domanda è scritta qui sopra.'); return; }
   if (!kind && REPHRASE_RE.test(txt)) { ta.value = ''; kind = 'rephrase'; }
   const secs = Math.max(1, Math.round((Date.now() - s.qAt) / 1000));
   let content, shown;
@@ -874,13 +915,14 @@ async function genTopics(subj, lines, prog) {
 /* ================================================================ finestre */
 let lastFocus = null;
 function openModal(html) {
+  if (V.own === 'modal') stopVoice();  // una finestra nuova: quella di prima non parla più
   modalEnd?.(); modalEnd = null;
   lastFocus = document.activeElement;
   $('#m-body').innerHTML = html; $('#modal').hidden = false;
   $('#m-body').querySelector('input:not([type=file]):not([type=checkbox]),textarea,select,button:not([data-act=close])')?.focus();
 }
 let modalEnd = null;  // chi apre una finestra con risorse aperte (il microfono) le chiude qui
-function closeModal() { if ($('#modal').dataset.busy) return; modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
+function closeModal() { if ($('#modal').dataset.busy) return; if (V.own === 'modal') stopVoice(); modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.(); }
 /* prima della prima interrogazione: prova facoltativa del microfono, con livello e testo dettato.
    «Salta» o «Inizia» non la ripropongono più; Escape annulla tutto, come in ogni finestra. */
 function micCheck(then) {
@@ -899,7 +941,7 @@ function micCheck(then) {
   $('#mc-skip').onclick = done; $('#mc-go').onclick = done;
   const dictHelp = IS_EDGE ? `Apri Viva voce con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`;
   tryB.onclick = async () => {
-    stop(); const my = gen; tryB.disabled = true;
+    stop(); stopVoice(); const my = gen; tryB.disabled = true;
     heard = said = false; out.textContent = 'Ti ascolto…'; out.className = 'mc-out';
     const bad = txt => { out.textContent = txt; out.className = 'mc-out bad'; };
     try {
@@ -1142,7 +1184,7 @@ function voiceSection(st) {
         : !kv.ready ? `<div class="row"><button class="btn sm" type="button" data-act="kvGet">Scarica Sara e Nicola (${kv.mb} MB)</button></div>` : ''}</div>` : ''}
   ${!voiceChain().length || kvChoice() === 'browser' ? '<label>Voce italiana del browser<select id="st-voice"></select></label>' : ''}
   <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
-  <div class="row"><button class="btn sm" type="button" id="st-try">Ascolta</button></div>
+  <div class="row">${vctl('modal', 'Ascolta', 'btn sm', 'st-vc')}</div>
   <p class="small mute">Isabella, Diego, Sara e Nicola sono voci sintetiche, generate da un'AI.</p>`;
 }
 
@@ -1269,7 +1311,6 @@ async function modalSettings(refresh) {
     $('#st-tts') && ($('#st-tts').onchange = e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
     $('#st-voice') && ($('#st-voice').onchange = e => saveSettings({voice: e.target.value}));
     $('#st-rate') && ($('#st-rate').oninput = e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
-    $('#st-try') && ($('#st-try').onclick = () => speak(PREVIEW, true));
     $('#st-auto').onchange = e => saveSettings({autoSend: e.target.checked});
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
@@ -1284,7 +1325,7 @@ async function modalSettings(refresh) {
     // anche il focus resta dov'era (tastiera, lettori di schermo)
     const fsel = !$('#m-body').contains(a) ? '' : a.id ? '#' + CSS.escape(a.id)
       : a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ''}` : '';
-    $('#m-body').innerHTML = body(); wire();
+    $('#m-body').innerHTML = body(); wire(); voiceUI();
     $$('#m-body details').forEach((d, i) => { if (open[i]) d.open = true; });
     if (typing) { const i = $('#' + typing.id); if (i) i.value = typing.v; }
     if (fsel) $('#m-body').querySelector(fsel)?.focus({preventScroll: true});
@@ -1315,6 +1356,8 @@ function renderAll() {
 }
 function go(v, arg) {
   if (v === 'setup' && S.sess) v = 'session';
+  // si lascia questo punto: la voce si ferma (non se si ridisegna la stessa schermata, né quando il verbale arriva da solo)
+  if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (listening) micStop(false); }
   if (v === 'subject' && arg) S.subj = arg;
   if (v === 'report' && arg) S.rep = arg;
   S.view = v;
@@ -1539,7 +1582,7 @@ function updSession() {
   $('#ss-retry').textContent = st === 'repfail' ? 'Riprova la valutazione' : 'Riprova';
   $('#ss-quit').hidden = st !== 'repfail';
   $('#ss-end').disabled = st === 'report';
-  $('#ss-voice').hidden = !synth; $('#ss-repeat').hidden = !synth;
+  $('#ss-voice').hidden = $('#ss-vc').hidden = !synth && !voiceChain().length;
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
   $('#ss-hint').textContent = SR ? 'Tocca il microfono per rispondere e di nuovo per finire' + (S.settings.autoSend ? ' e inviare' : '') + '. Tastiera: Spazio accende e spegne il microfono, Ctrl+Invio invia.' : 'La dettatura funziona in Chrome o Edge. Ctrl+Invio invia.';
   $('.prof').classList.toggle('busy', st === 'thinking' || st === 'report');
@@ -1629,14 +1672,14 @@ function renderExplainBody(text, figCodes) {
 async function openExplain(tid, regenerate) {
   const t = S.topics.get(tid), subj = t && S.subjects.get(t.subjectId); if (!t || !subj) return;
   const figs = topicFigs(t).slice(0, 4), figCodes = {}, pairs = figs.map((f, i) => { figCodes['G' + (i + 1)] = f.id; return ['G' + (i + 1), f]; });
-  S.explain = {tid};
+  S.explain = {tid}; stopVoice();
   go('explain');
   $('#v-explain').innerHTML = `<section class="band"><div class="wrap ex">
     <button class="btn sm" type="button" data-act="open" data-id="${esc(subj.id)}">← ${esc(subj.name)}</button>
     <h1>${esc(t.title)}</h1>
     <p class="small mute" id="ex-state">${t.explain && !regenerate ? 'Spiegazione salvata il ' + fdate(t.explain.at) + '.' : 'Il docente prepara la spiegazione' + (figs.length ? ' guardando i grafici' : '') + '…'}</p>
     <div class="ex-body" id="ex-body"></div>
-    <div class="row" style="margin-top:22px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button><button class="btn" type="button" data-act="exSpeak" id="ex-speak">Leggimela</button></div>
+    <div class="row" style="margin-top:22px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button>${vctl('explain', 'Leggimela', 'btn', 'ex-vc')}</div>
   </div></section>`;
   if (t.explain && !regenerate) { renderExplainBody(t.explain.text, t.explain.figCodes || figCodes); return; }
   $('#ex-regen').disabled = true;
@@ -1819,7 +1862,12 @@ const ACT = {
   delTop: async (b, id) => { const t = S.topics.get(id); if (t && await ask(`Eliminare l'argomento «${t.title}»?`, 'Elimina')) { S.open.delete(id); await del('topics', id); } },
   explain: (b, id) => openExplain(id, false),
   exRegen: (b, id) => openExplain(id, true),
-  exSpeak: () => { const t = $('#ex-body')?.innerText; if (t) speak(t, true); },
+  vPlay: b => {
+    const own = b.closest('.vctl').dataset.own;
+    if (V.active && V.own === own) { if (V.paused) resumeVoice(); else pauseVoice(); return; }
+    const t = voiceText(own); if (t) { kvWarm(); speak(t, true, own); }
+  },
+  vStop: b => { const play = b.previousElementSibling; stopVoice(); play?.focus(); },
   mode: b => { const c = S.cfg; c.mode = b.dataset.k; c.n = MODES[c.mode].n; renderSetup(true); },
   how: b => { S.cfg.how = b.dataset.k; if (S.cfg.how === 'mine' && !S.cfg.picked.length) S.cfg.picked = S.cfg.preview.slice(); renderSetup(true); },
   reroll: () => { S.cfg.key = ''; renderSetup(true); },
@@ -1839,22 +1887,23 @@ const ACT = {
     if (voiceChain()[0] === k || k === 'browser') speak(PREVIEW, true);
   },
   azWizard: b => modalAzure(Number(b.dataset.k) || 1),
-  azTry: async () => {
+  azTry: async () => {  // l'audio di prova appartiene a questa finestra: chiuderla lo ferma
     const key = $('#az-key').value.trim(), region = $('#az-region').value.trim(), msg = $('#az-msg');
     const say = (t, cls) => { msg.textContent = t; msg.className = 'small ' + (cls || 'ok-t'); };
     if (!key && !S.settings.azureKeySet) { say('Incolla prima la chiave.', 'err-t'); $('#az-key').focus(); return; }
     if (!region) { say('Scrivi la regione, per esempio westeurope.', 'err-t'); $('#az-region').focus(); return; }
     say('Provo…', 'mute');
     try { azSync(await api('PUT', '/api/settings', {...(key ? {azureKey: key} : {}), azureRegion: region})); }
-    catch (e) { say(e.message, 'err-t'); return; }
+    catch (e) { if (msg.isConnected) say(e.message, 'err-t'); return; }
+    if (!msg.isConnected) return;  // finestra chiusa nel frattempo: niente audio senza comandi
     azDown = ''; kvWarm(); stopVoice();
-    const tok = ++speakTok; kvAbort = new AbortController();
+    const tok = ++speakTok; kvAbort = new AbortController(); Object.assign(V, {own: 'modal', active: true, paused: false});
     try {
       const blob = await kvFetch('Funziona. Da adesso la interrogo con questa voce.', 'isabella', tok);
       if (!S.settings.kVoice || !AZV[S.settings.kVoice]) saveSettings({kVoice: 'isabella'});
       say('Funziona! Da adesso il docente parla con Isabella. Puoi scegliere Diego nelle Impostazioni.');
-      $('#az-key').value = ''; kvPlay(blob, tok);
-    } catch (e) { if (tok === speakTok) say(e.message, 'err-t'); }  // un secondo clic ha già preso il suo posto
+      $('#az-key').value = ''; kvPlay(blob, tok).then(() => voiceEnd(tok));
+    } catch (e) { if (tok === speakTok) { say(e.message, 'err-t'); voiceEnd(tok); } }  // un secondo clic ha già preso il suo posto
   },
   azDel: async () => {
     try { azSync(await api('PUT', '/api/settings', {azureKey: null, azureRegion: null})); } catch (e) { note(e.message, true); return; }
@@ -1931,9 +1980,8 @@ $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
 $('#ans').addEventListener('input', updWords);
-$('#ss-repeat').addEventListener('click', () => { const s = S.sess; if (s?.line) speak(s.line, true); });
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
-$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask("Terminare l'interrogazione e ricevere il verbale con il voto?", 'Termina')) finish(); });
+$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask("Terminare l'interrogazione e ricevere il verbale con il voto?", 'Termina')) { stopVoice(); finish(); } });
 $('#ss-retry').addEventListener('click', () => { const s = S.sess; if (!s) return; if (s.status === 'repfail') finish(); else if (s.turns[s.turns.length - 1]?.role === 'user') profTurn(); else { s.status = 'answer'; updSession(); } });
 $('#ss-quit').addEventListener('click', async () => { if (await ask('Uscire senza verbale? Le risposte di questa interrogazione andranno perse.', 'Esci')) quitSession(); });
 setInterval(() => { const s = S.sess; if (s && S.view === 'session' && s.status === 'answer') $('#ss-timer').textContent = mmss((Date.now() - s.qAt) / 1000); }, 500);
@@ -1942,6 +1990,7 @@ new MutationObserver(() => { for (const c of document.querySelectorAll('.stack t
 /* ================================================================ vita del programma */
 // Battito: il programma resta acceso finché la finestra è aperta, e si chiude da solo poco dopo.
 const beat = setInterval(() => { fetch('/api/alive', {headers: {'X-VV-Token': TOKEN}}).catch(() => {}); }, 15000);
+addEventListener('pagehide', () => { stopVoice(); });
 addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)); } catch {} });
 
 /* ================================================================ avvio */

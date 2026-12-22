@@ -353,3 +353,4 @@ th{font-size:14px;color:var(--mute)}
 .sk-c{height:168px;border-radius:22px}.sk-pick{height:150px}.sk-ai{height:180px;border-radius:18px}
 @keyframes luce{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){.orb span{transform:scale(.6)!important}.sk::after{display:none}}
+.vctl{display:inline-flex;gap:8px;flex-wrap:wrap}.vctl[hidden]{display:none}

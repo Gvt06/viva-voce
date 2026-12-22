@@ -30,7 +30,7 @@ class AzureFinto:
                 text = re.sub(r"<[^>]+>", "", body)
                 seen.append({"path": self.path, "key": self.headers.get("Ocp-Apim-Subscription-Key"), "voice": voice and voice.group(1),
                              "type": self.headers.get("Content-Type"), "format": self.headers.get("X-Microsoft-OutputFormat"), "text": text})
-                code, out = 200, wav()
+                code, out = 200, wav(max(0.4, len(text) * 0.05))  # come il Kokoro finto: frasi lunghe, audio lungo
                 if self.path != "/cognitiveservices/v1":
                     code, out = 404, b""
                 elif self.headers.get("Ocp-Apim-Subscription-Key") != "chiave-giusta":

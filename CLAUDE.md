@@ -53,6 +53,8 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato al 22 dicembre 2026
 
+**Versione 1.4.2** (vedi `PIANO.md`, parte «Versione 1.4.2»): la voce si ferma uscendo dal punto in cui è partita (`V.own`, `stopVoice` in `go`, `closeModal`, `openModal`, `pagehide`); «Pausa», «Riprendi» e «Ferma» ovunque si ascolta (`vctl`, `pauseVoice`, `resumeVoice`). Collaudo `tests/e2e_stop.py` con le tre voci. **Da provare a mano**: pausa e ripresa con Chrome vero, Isabella e Sara vere.
+
 **Versione 1.4.1** (vedi `PIANO.md`, parte «Versione 1.4.1»):
 - Scelta dell'AI in vista nelle Impostazioni («AI in uso»), con lo stato di ognuna.
 - Voce naturale Azure (Isabella predefinita, Diego) con la chiave dello studente e procedura guidata «Attiva la voce naturale»; caratteri gratuiti del mese nelle Impostazioni; ripiego frase per frase su Sara/Nicola e poi sul browser. Kokoro non si scarica più da sola.
