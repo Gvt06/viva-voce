@@ -1,5 +1,6 @@
 """Collaudo nel browser della voce offline (motore finto), dei giorni di studio e del testo letto ad alta voce.
 Uso: python tests/e2e_voce.py <cartella-screenshot>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
 import os
 import re

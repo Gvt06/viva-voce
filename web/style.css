@@ -272,6 +272,11 @@ th{font-size:14px;color:var(--mute)}
 .presets{display:flex;flex-wrap:wrap;gap:8px}
 .fmsg{min-height:1.4em;color:var(--mute);font-size:14px}
 .sheet dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:14px}
+.ai-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.ai-opt{display:grid;gap:2px;text-align:left;padding:10px 12px;border-radius:14px;border:2px solid var(--line);background:none;color:inherit;cursor:pointer}
+.ai-opt .small:not(.ok-t){color:var(--mute)}
+.ai-opt[aria-pressed=true]{border-color:var(--edge);background:var(--hot);color:var(--on-hot);box-shadow:var(--sh)}
+.ai-opt[aria-pressed=true] .small{color:inherit}
 .prov{border:2px solid var(--edge);border-radius:18px;padding:14px;display:grid;gap:8px}
 .prov.on{border-color:var(--ok)}
 .prov-h b{font-size:17px}

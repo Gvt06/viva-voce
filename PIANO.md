@@ -195,3 +195,20 @@ Collaudi: `tests/test_voce.py`, con archivi e motore finti (`tests/fake_voce.py`
 
 Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il download vero dentro l'app installata. Sono da provare a mano.
 
+
+# Versione 1.4.1
+
+Principi: leggera (gira bene su un portatile economico, i3 a 2 core; niente modelli grandi scaricati di default), procedure guidate passo passo con un solo pulsante principale, nessuna chiave dell'autore nell'app, nessun costo, Windows e Mac.
+
+| Fase | Cosa | Stato |
+|---|---|---|
+| 1 | Scelta dell'AI visibile | fatta |
+| 2 | Voce naturale Azure (Isabella, Diego) con ripiego; Kokoro facoltativa | da fare |
+| 3 | Esperienza fluida: microinterazioni, stato dell'interrogazione, scheletri | da fare |
+| 4 | Versione 1.4.1 e Release | da fare |
+
+### Fase 1: come è andata
+
+Nelle Impostazioni, subito sotto «Quale AI hai già?», c'è «AI in uso»: Automatica e le cinque AI, ognuna con il suo stato (✓ Pronto, Da collegare, Da installare). Quella in uso è evidenziata e si cambia con un clic. Un clic su un'AI non pronta non la sceglie: porta al suo riquadro e dice «Prima collega…». Il ridisegno automatico delle Impostazioni ora tiene il focus della tastiera.
+
+Trovato durante i collaudi: su questo PC c'è ora un Codex vero, e i collaudi lo trovavano e lo usavano come ripiego (avrebbero consumato il piano ChatGPT). `tests/isola.py`, importato per primo da ogni collaudo, dà cartelle personali vuote e un PATH senza codex; `VIVAVOCE_ISOLATO` fa saltare a `vv/ai.py` le cartelle di sistema.

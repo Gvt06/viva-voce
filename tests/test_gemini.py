@@ -1,5 +1,6 @@
 """Collaudo della via gratuita con Gemini, contro un finto server Gemini (tests/fake_gemini.py).
 Uso: python tests/test_gemini.py <cartella con i file di tests/make_samples.py>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
 import os
 import sys

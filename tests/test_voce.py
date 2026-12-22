@@ -1,6 +1,7 @@
 """Collaudo della voce offline del docente (vv/voce.py) con archivi e motore finti: nessun download vero.
 Download interrotto e ripreso, SHA256, archivi con percorsi pericolosi, testo accentato intatto,
 motore che si blocca, rotte del server. Uso: python tests/test_voce.py"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import hashlib
 import io
 import json

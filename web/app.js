@@ -1087,7 +1087,8 @@ const FREE = {
   groq: {title: 'Groq', privacy: 'Groq non usa i testi per addestrare e non li conserva.', limits: 'Molto veloce, limiti al minuto e al giorno.'},
   openrouter: {title: 'OpenRouter', privacy: 'Viva voce chiede solo fornitori che non conservano i testi e non li usano per addestrare.', limits: 'Circa 50 domande al giorno: va bene come riserva.'},
 };
-const pill = st => `<span class="pill${st.ready ? ' ok' : ''}">${st.ready ? '✓ Pronto' : st.installed === false ? 'Da installare' : 'Da collegare'}</span>`;
+const state = st => st.ready ? '✓ Pronto' : st.installed === false ? 'Da installare' : 'Da collegare';
+const pill = st => `<span class="pill${st.ready ? ' ok' : ''}">${state(st)}</span>`;
 function provCard(p, active) {
   const st = p || {}, inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '';
   const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
@@ -1112,14 +1113,14 @@ function provCard(p, active) {
         : `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova collegamento</button></div>${testLine}`;
     const models = st.name === 'claude' && st.ready ? `<details class="small"><summary>Modelli</summary><div class="row"><label style="flex:1 1 220px">Per le domande<select id="st-cq">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeQuickModel || 'haiku') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <label style="flex:1 1 220px">Per analisi e voto<select id="st-cm">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeModel || 'sonnet') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div></details>` : '';
-    return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}"><div class="prov-h"><b>${c.title}</b>${st.experimental ? '<span class="tag">sperimentale</span>' : ''}${pill(st)}${inUse}</div>
+    return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${c.title}</b>${st.experimental ? '<span class="tag">sperimentale</span>' : ''}${pill(st)}${inUse}</div>
       <p class="small mute">${c.plan}</p>
       ${st.installed ? `<p class="small">${esc(st.detail || '')}${st.version ? ' <span class="mute">(' + esc(st.version) + ')</span>' : ''}</p>` : ''}
       ${action}${models}
     </div>`;
   }
   const f = FREE[st.name] || {title: st.label}, set = S.settings[st.name + 'KeySet'], page = S.prov?.keyPages?.[st.name];
-  return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}"><div class="prov-h"><b>${esc(f.title)}</b><span class="tag free">gratis</span>${pill(st)}${inUse}</div>
+  return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b><span class="tag free">gratis</span>${pill(st)}${inUse}</div>
     <p class="small mute">${esc(f.limits || '')} <b>Privacy:</b> ${esc(f.privacy || '')}</p>
     ${set ? '' : `<div class="row">${page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''}<span class="small mute">Poi copiala e incollala qui sotto.</span></div>`}
     <div class="row"><label class="sr" for="key-${st.name}">Chiave di ${esc(f.title)}</label><input type="password" id="key-${st.name}" autocomplete="off" spellcheck="false" placeholder="${set ? 'Chiave salvata ' + esc(S.settings[st.name + 'KeyHint'] || '') : 'Incolla la chiave'}" style="flex:1 1 220px">
@@ -1128,16 +1129,22 @@ function provCard(p, active) {
     ${testLine ||(set && !st.ready && st.detail ? `<p class="small err-t">${esc(st.detail)}</p>` : '')}
   </div>`;
 }
+/* La scelta dell'AI sempre in vista: quella in uso evidenziata, le altre con il loro stato. */
+function aiPicker(cur) {
+  const prov = k => S.prov?.providers?.find(p => p.name === k) || {};
+  const opt = (k, v, sub) => `<button type="button" class="ai-opt" data-act="prov" data-k="${k}" aria-pressed="${cur === k}"><b>${v}</b><span class="small${sub.startsWith('✓') ? ' ok-t' : ''}">${sub}</span></button>`;
+  return `<p class="lbl" id="ai-pick-l">AI in uso</p><div class="ai-pick" role="group" aria-labelledby="ai-pick-l">
+    ${opt('auto', 'Automatica', 'la prima pronta')}${Object.entries(AI_NAMES).map(([k, v]) => opt(k, v, state(prov(k)))).join('')}</div>
+  <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? 'Con una scelta precisa Viva voce usa solo quella, senza ripieghi.'
+    : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
+}
 async function modalSettings(refresh) {
-  const st = S.settings;
+  const st = S.settings; S.aiMsg = '';
   const body = () => `<h2 id="m-title">Impostazioni</h2>
   <h3>Quale AI hai già?</h3>
-  <p class="small mute">Basta una. Viva voce usa la prima pronta in quest'ordine; se una è piena o non risponde passa alla successiva, senza fermare l'interrogazione.</p>
-  ${S.prov ? `<p class="lbl">Con il tuo abbonamento</p>${S.prov.providers.filter(p => CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}
+  <p class="small mute">Basta una. Con «Automatica» Viva voce usa la prima pronta in quest'ordine; se una è piena o non risponde passa alla successiva, senza fermare l'interrogazione.</p>
+  ${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${S.prov.providers.filter(p => CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}
   <p class="lbl">Gratis, con una chiave</p>${S.prov.providers.filter(p => !CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}` : '<p class="mute small">Controllo le AI disponibili…</p>'}
-  <details class="small"><summary>Scegli tu quale AI usare</summary>
-  <div class="seg2" role="group" aria-label="AI da usare">${[['auto', 'Automatica'], ...Object.entries(AI_NAMES)].map(([k, v]) => `<button type="button" data-act="prov" data-k="${k}" aria-pressed="${(st.provider || 'auto') === k}">${v}</button>`).join('')}</div>
-  <p class="small mute">Con una scelta precisa Viva voce usa solo quella, senza ripieghi.</p></details>
   <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
   ${synth || kv.supported ? `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
@@ -1175,9 +1182,13 @@ async function modalSettings(refresh) {
     // il ridisegno arriva da solo (stato delle AI): tengo scorrimento, sezioni aperte e il campo in cui si sta scrivendo
     const y = $('#m-body').scrollTop, open = $$('#m-body details').map(d => d.open), a = document.activeElement;
     const typing = a?.matches?.('#m-body input[type=password]') ? {id: a.id, v: a.value} : null;
+    // anche il focus resta dov'era (tastiera, lettori di schermo)
+    const fsel = !$('#m-body').contains(a) ? '' : a.id ? '#' + CSS.escape(a.id)
+      : a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ''}` : '';
     $('#m-body').innerHTML = body(); wire();
     $$('#m-body details').forEach((d, i) => { if (open[i]) d.open = true; });
-    if (typing) { const i = $('#' + typing.id); if (i) { i.value = typing.v; i.focus(); } }
+    if (typing) { const i = $('#' + typing.id); if (i) i.value = typing.v; }
+    if (fsel) $('#m-body').querySelector(fsel)?.focus({preventScroll: true});
     $('#m-body').scrollTop = y;
   };
   openModal(body()); wire();
@@ -1728,7 +1739,17 @@ const ACT = {
   repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, how: 'rec', picked: [], preview: [], key: ''}; go('setup'); },
   repCopy: () => S.rep && copyReport(S.rep),
   delRep: async () => { const d = S.rep; if (d && await ask('Eliminare questo verbale dallo storico? La padronanza degli argomenti non cambia.', 'Elimina')) { await del('sessions', d.id); S.rep = null; go('history'); } },
-  prov: async b => { await saveSettings({provider: b.dataset.k}, true); await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
+  prov: async b => {
+    const k = b.dataset.k;
+    if (k !== 'auto' && !S.prov?.providers?.find(p => p.name === k)?.ready) {
+      const card = document.querySelector(`.prov[data-prov="${k}"]`);
+      card?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center'});
+      (card?.querySelector('button.pri, input, button') || card)?.focus({preventScroll: true});
+      S.aiMsg = `Prima collega ${AI_NAMES[k]}: segui i passi nel suo riquadro qui sotto.`;
+      const m = $('#ai-pick-msg'); if (m) m.textContent = S.aiMsg;
+      return;
+    }
+    S.aiMsg = ''; await saveSettings({provider: k}, true); await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
   provRefresh: async () => { await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
   copy: async b => { const t = document.getElementById(b.dataset.src)?.textContent || ''; try { await navigator.clipboard.writeText(t); b.textContent = 'Copiato'; } catch { note('Seleziona il comando e copialo a mano.'); } }
 };

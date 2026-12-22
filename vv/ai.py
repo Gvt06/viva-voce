@@ -368,8 +368,9 @@ class Codex:
         cands = [self.settings.get("codexPath") or "", shutil.which("codex") or "",
                  str(Path(local) / "Programs" / "OpenAI" / "Codex" / "bin" / exe) if IS_WIN and local else "",
                  str(home / ".local" / "bin" / exe), str(home / ".codex" / "bin" / exe),
-                 "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
                  str(Path(os.environ.get("APPDATA", "")) / "npm" / "codex.cmd") if IS_WIN else ""]
+        if not os.environ.get("VIVAVOCE_ISOLATO"):  # nei collaudi mai un Codex vero (tests/isola.py)
+            cands += ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
         for c in cands:
             if c and Path(c).exists():
                 self._bin = c

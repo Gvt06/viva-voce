@@ -12,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import isola  # noqa: F401  (prima di tutto: niente Codex vero, vale anche per i processi figli)
+
 HERE = Path(__file__).resolve().parent
 work = Path(tempfile.mkdtemp(prefix="vv-tests-"))
 samples, shots = work / "samples", work / "screenshot"

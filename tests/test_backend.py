@@ -1,5 +1,6 @@
 """Collaudo del motore con un finto Claude Code (tests/fake_claude): caricamento, grafici, analisi, streaming, errori.
 Uso: python tests/test_backend.py <cartella con i file di tests/make_samples.py>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import base64
 import json
 import os
