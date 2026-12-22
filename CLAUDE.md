@@ -12,11 +12,13 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Opzioni: `--no-browser`, `--port 8765`, `--browser predefinito`, `--resta-aperto`.
   - Dati in `~/VivaVoce`; la variabile `VIVAVOCE_HOME` cambia la cartella.
 - **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
-  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`) e un installer finto (`tests/fake_installer.py`).
+  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`) un Azure finto (`tests/fake_azure.py`) e un installer finto (`tests/fake_installer.py`).
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
+  - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote e PATH senza codex, così un Codex vero installato sul PC non viene mai usato.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
   - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
+  - Per i tempi dell'interfaccia (apertura, cambio schermata, avvio dell'interrogazione): `uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/misura_tempi.py`. Gli ultimi valori sono in `PIANO.md`.
 - **Eseguibile:** `python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build`.
   - Va lanciato sul sistema di destinazione, con pyinstaller, `pymupdf<2` e python-docx installati.
   - Per provarlo: `python packaging/smoke_test.py <eseguibile> tests/fixtures/prova_grafici.pdf`.
@@ -34,6 +36,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Gemini` usa la REST v1beta in SSE. `Router` sceglie: auto, claude o gemini |
 | `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
 | `vv/voce.py` | Voce offline del docente: Kokoro v1.0 fp32 (Sara sid 35, Nicola sid 36) con la libreria C di sherpa-onnx 1.13.8, l'ultima con espeak-ng. Scarica con `curl` in `~/VivaVoce/voce` (circa 375 MB, ripresa, SHA256 fissi). La sintesi gira nel processo `vivavoce.py --voce-worker`, che usa `ctypes` e risponde con righe JSON più WAV su stdin e stdout. Rotte `/api/voce`, `/api/voce/install`, `/api/voce/parla`. Non usare il programma a riga di comando di sherpa-onnx: su Windows perde gli accenti. La struttura `ctypes` copia `c-api.h` della 1.13.8 |
+| `vv/azure.py` | Voce naturale Azure AI Speech (Isabella, Diego) con la chiave e la regione dello studente, via REST (`/api/azure/parla`). Conta i caratteri del mese e si ferma a 500.000 (livello gratuito F0), anche con una risorsa a pagamento. Nella pagina la voce scelta ripiega frase per frase su Kokoro (se scaricata) e poi sul browser (`voiceChain`, `kvSpeak`) |
 | `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`) |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
 | `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti |
@@ -49,6 +52,14 @@ Le figure hanno codici diversi a seconda della fase:
 - gli argomenti già esistenti sono T1, T2….
 
 ## Stato al 22 dicembre 2026
+
+**Versione 1.4.1** (vedi `PIANO.md`, parte «Versione 1.4.1»):
+- Scelta dell'AI in vista nelle Impostazioni («AI in uso»), con lo stato di ognuna.
+- Voce naturale Azure (Isabella predefinita, Diego) con la chiave dello studente e procedura guidata «Attiva la voce naturale»; caratteri gratuiti del mese nelle Impostazioni; ripiego frase per frase su Sara/Nicola e poi sul browser. Kokoro non si scarica più da sola.
+- Palcoscenico dell'interrogazione (cerchio che segue la voce, stato in grande), microinterazioni, scheletri di caricamento. Tempi invariati (`tests/misura_tempi.py`).
+- I collaudi importano `tests/isola.py` per non usare mai un Codex vero.
+
+**Da provare a mano sulla 1.4.1**: la procedura guidata con un account Azure vero (Azure for Students, risorsa Free F0, chiave e regione), Isabella e Diego in un'interrogazione vera, il ripiego staccando internet a metà, il palcoscenico con il microfono vero, il tutto su Windows e su Mac.
 
 **Versione 1.4.0** (vedi `PIANO.md`, parte «Versione 1.4.0»):
 - AI gratuite con ripiego (Gemini, Groq, OpenRouter), ChatGPT con Codex sperimentale, schermata «Quale AI hai già?».

@@ -1,6 +1,7 @@
 """Collaudo del primo avvio su un computer senza Claude Code (solo Linux: simula installer, terminale e login).
 Clic su «Collega Claude Code» -> installazione -> finestra di accesso -> collegato -> «Chiudi Viva voce» spegne il programma.
 Uso: python tests/e2e_setup.py <cartella-screenshot>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
 import os
 import stat

@@ -24,14 +24,14 @@
 <p class="note" id="note" role="status" hidden></p>
 
 <main>
-  <section class="view" id="v-home"><div class="band"><div class="wrap"><p class="mute">Carico le tue materie…</p></div></div></section>
+  <section class="view" id="v-home"><div class="band"><div class="wrap skel" aria-busy="true"><span class="sr">Carico le tue materie…</span><i class="sk sk-h"></i><i class="sk sk-p"></i><div class="sk-row"><i class="sk sk-c"></i><i class="sk sk-c"></i><i class="sk sk-c"></i></div></div></div></section>
   <section class="view" id="v-subject" hidden></section>
   <section class="view" id="v-setup" hidden></section>
   <section class="view" id="v-session" hidden>
     <div class="sess">
       <div class="prof wine">
         <div class="p-top"><span id="ss-title">Interrogazione</span><span id="kv-dl" class="kv-dl" hidden></span><span id="ss-prog"></span></div>
-        <div class="p-voice" aria-hidden="true"><i style="--d:0s;--h:34%"></i><i style="--d:.08s;--h:58%"></i><i style="--d:.16s;--h:82%"></i><i style="--d:.24s;--h:46%"></i><i style="--d:.32s;--h:96%"></i><i style="--d:.4s;--h:66%"></i><i style="--d:.48s;--h:38%"></i><i style="--d:.56s;--h:76%"></i><i style="--d:.64s;--h:52%"></i><i style="--d:.72s;--h:90%"></i><i style="--d:.8s;--h:42%"></i><i style="--d:.88s;--h:62%"></i></div>
+        <div class="stage" id="ss-stage" data-s="idle"><div class="orb" aria-hidden="true"><span></span></div><p class="stage-l" id="ss-say" aria-hidden="true"></p><span class="sr" id="ss-say-sr" role="status"></span></div>
         <p class="p-line" id="ss-line" aria-live="polite">Il docente sta entrando in aula…</p>
         <figure class="p-fig" id="ss-fig" hidden><img id="ss-fig-img" alt=""><figcaption id="ss-fig-cap"></figcaption></figure>
         <div class="p-tools">
@@ -40,7 +40,7 @@
         </div>
       </div>
       <div class="me">
-        <div class="m-top"><span id="ss-timer">0:00</span><span id="ss-words">0 parole</span><span id="ss-state"></span><span class="lvl" aria-hidden="true"><i id="mic-level"></i></span></div>
+        <div class="m-top"><span id="ss-timer">0:00</span><span id="ss-words">0 parole</span><span id="ss-state" class="sr" aria-hidden="true"></span><span class="lvl" aria-hidden="true"><i id="mic-level"></i></span></div>
         <label for="ans" class="sr">La tua risposta</label>
         <textarea id="ans" rows="6" placeholder="Rispondi a voce con il microfono oppure scrivi qui…"></textarea>
         <p class="partial" id="partial" aria-live="polite"></p>

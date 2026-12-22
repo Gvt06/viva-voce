@@ -2,6 +2,7 @@
 riconoscimento vocale finto che non restituisce nulla. Viva voce deve mostrare il livello del microfono,
 smettere di ascoltare e spiegare cosa fare (Chrome, oppure Windows + H).
 Uso: python tests/e2e_dettatura.py <cartella-screenshot>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
 import math
 import os

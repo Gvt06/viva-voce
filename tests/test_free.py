@@ -1,6 +1,7 @@
 """Collaudo delle AI della 1.4.0 con finti locali (nessuna quota consumata):
 aggiornamento da un archivio della 1.3.0, chiavi gratuite (Gemini, Groq, OpenRouter), ripiego automatico, Codex sperimentale.
 Uso: python tests/test_free.py <cartella con i file di tests/make_samples.py>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
 import os
 import sys

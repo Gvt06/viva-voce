@@ -1,5 +1,6 @@
 """Collaudo dell'interfaccia: server vero + finto Claude Code + voce e microfono simulati nel browser.
 Uso: python3 tests/e2e.py <cartella-pdf-di-prova> <cartella-screenshot>"""
+import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
 import os
 import subprocess
@@ -301,7 +302,7 @@ try:
         page.wait_for_selector(".prov")
         ok("in uso" in page.inner_text(".prov >> nth=0"), "Claude Code card marked in use")
         ok(page.locator("#st-voice option").count() == 3, "Italian voices listed (2 + automatic)")
-        ok("Quale AI hai già?" in page.inner_text("#m-body") and page.locator(".prov").count() == 5, "one screen «Quale AI hai già?» with 5 AIs")
+        ok("Quale AI hai già?" in page.inner_text("#m-body") and page.locator(".prov[data-prov]").count() == 5, "one screen «Quale AI hai già?» with 5 AIs")
         ok("✓ Pronto" in page.inner_text(".prov[data-prov=claude]") and "sperimentale" in page.inner_text(".prov[data-prov=codex]").lower(),
            "Claude «Pronto», ChatGPT marked experimental")
         free = page.locator(".prov[data-prov=groq]")
@@ -309,11 +310,18 @@ try:
            and "non usa i testi per addestrare" in free.inner_text(), "free AI: official key page and privacy line")
         ok("addestrare" in page.inner_text(".prov[data-prov=gemini]"), "Gemini privacy line says texts may train Google models")
         page.screenshot(path=str(OUT / "09-settings.png"), full_page=True)
-        page.click("#m-body details:has([data-act=prov]) summary")
-        page.click("[data-act=prov][data-k=gemini]")
-        page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI non collegata'", timeout=10000)
-        ok(True, "switching to Gemini without key disconnects the AI")
-        page.click("[data-act=prov][data-k=auto]")
+        pick = page.locator("#ai-pick")
+        ok(pick.is_visible() and pick.locator("[aria-pressed=true]").inner_text().startswith("Automatica"), "AI choice visible, active one highlighted")
+        ok("✓ Pronto" in pick.locator("[data-k=claude]").inner_text() and "Da collegare" in pick.locator("[data-k=gemini]").inner_text(),
+           "picker shows each AI's state")
+        page.click("#ai-pick [data-k=gemini]"); time.sleep(0.4)
+        ok(page.evaluate("document.querySelector('#ai-chip').textContent") == "AI: Claude Code"
+           and page.evaluate("document.activeElement.closest('.prov')?.dataset.prov") == "gemini"
+           and "Prima collega Gemini" in page.inner_text("#ai-pick-msg"), "an AI to connect is not chosen: focus and message on its steps")
+        page.click("#ai-pick [data-k=claude]")
+        page.wait_for_function("document.querySelector('#ai-pick [data-k=claude]').getAttribute('aria-pressed') === 'true'", timeout=10000)
+        ok(True, "one click switches to a ready AI")
+        page.click("#ai-pick [data-k=auto]")
         page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI: Claude Code'", timeout=10000)
         page.keyboard.press("Escape")
 
