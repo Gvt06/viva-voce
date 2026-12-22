@@ -204,7 +204,7 @@ Principi: leggera (gira bene su un portatile economico, i3 a 2 core; niente mode
 |---|---|---|
 | 1 | Scelta dell'AI visibile | fatta |
 | 2 | Voce naturale Azure (Isabella, Diego) con ripiego; Kokoro facoltativa | fatta |
-| 3 | Esperienza fluida: microinterazioni, stato dell'interrogazione, scheletri | da fare |
+| 3 | Esperienza fluida: microinterazioni, stato dell'interrogazione, scheletri | fatta |
 | 4 | Versione 1.4.1 e Release | da fare |
 
 ### Fase 1: come è andata
@@ -237,3 +237,31 @@ Trovato durante i collaudi: su questo PC c'è ora un Codex vero, e i collaudi lo
 Collaudi: `tests/test_azure.py` con un Azure finto (`tests/fake_azure.py`): chiave nascosta, regione nel nome del server controllata, SSML con il testo protetto, intestazioni, conteggio e limite gratuito, mese nuovo, chiave sbagliata, 429, 500, Azure irraggiungibile. `tests/e2e_voce.py` segue la procedura guidata nel browser, l'interrogazione con Isabella e il ripiego su Sara con Azure guasto.
 
 Non provato: Azure vero (serve una chiave). Con una chiave si possono generare in `prove-voce/` i tre audio di prova con Isabella e Diego.
+
+### Fase 3: come è andata
+
+Con la skill frontend-design. Palette e caratteri restano quelli Vivace. L'audacia sta in un punto solo: il **palcoscenico** dell'interrogazione, che prende il posto delle barre della voce. È un cerchio con il bordo pieno del tema, con il cerchio interno che si gonfia con il volume vero:
+- corallo quando parla il docente;
+- viola quando parla lo studente (il livello del microfono);
+- tratteggio che gira mentre valuta o prepara il verbale.
+
+Accanto, in grande, c'è lo stato: «Parla il docente», «Tocca a te», «Ti ascolto», «Sto valutando la risposta», «Preparo il verbale». Con la voce del browser, che non dà il volume, il cerchio pulsa da solo.
+
+Il resto è sobrio:
+- pulsanti che si schiacciano al tocco;
+- un solo ingresso quando cambi schermata, con le schede della home una dopo l'altra;
+- l'ultima valutazione che entra con la barra del punteggio che si riempie;
+- scheletri al posto di «Carico le tue materie…» e «Controllo le AI disponibili…», con le misure del contenuto vero.
+
+Animazioni solo con `transform` e `opacity`; con «riduci movimento» non si muove nulla. Scartato: dissolvenze su ogni sezione ed effetti al passaggio del mouse su ogni scheda, che sono il default generico e costano su un i3.
+
+Tempi (`tests/misura_tempi.py`: server vero, Claude Code finto, Chromium senza grafica, mediana di 7 prove su questo i3; il clic arriva 0,6 s dopo che la schermata è comparsa, come per una persona):
+
+| Momento | Prima (1.4.1 fase 2) | Dopo |
+|---|---|---|
+| Apertura dell'app (fino alle materie) | 62 ms | 62 ms |
+| Cambio schermata (Storico) | 29 ms | 33 ms |
+| Avvio dell'interrogazione (schermata) | 59 ms | 52 ms |
+| Avvio dell'interrogazione (prima domanda, AI finta) | 260 ms | 259 ms |
+
+Le differenze stanno dentro il rumore della misura. Un clic dato mentre una scheda sta ancora entrando (nei primi 0,3 s) aspetta la fine dell'ingresso solo nei collaudi automatici: una persona non clicca così presto.

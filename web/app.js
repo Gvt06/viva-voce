@@ -86,7 +86,7 @@ async function loadState(dataOnly) {
   S.loaded = true;
 }
 async function refreshProviders(refresh) {
-  try { S.prov = await api('GET', '/api/providers' + (refresh ? '?refresh=1' : '')); } catch { S.prov = null; }
+  try { S.prov = await api('GET', '/api/providers' + (refresh ? '?refresh=1' : '')); S.provFail = false; } catch { S.prov = null; S.provFail = true; }
   updChip();
 }
 const aiReady = () => !!S.prov?.active;
@@ -213,18 +213,19 @@ function speak(text, force) {
   if (chain.length) kvSpeak(text, chain, tok); else browserSpeak(text, tok);
 }
 function browserSpeak(text, tok) {
-  if (!synth) { document.body.classList.remove('speaking'); return; }
+  if (!synth) { setSpeaking(false); return; }
   const v = pickVoice(), chunks = splitSentences(text);
   chunks.forEach((c, i) => {
     const u = new SpeechSynthesisUtterance(c);
     u.lang = v?.lang || 'it-IT'; if (v) u.voice = v;
     u.rate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
-    if (i === 0) u.onstart = () => { if (tok === speakTok) document.body.classList.add('speaking'); };
-    if (i === chunks.length - 1) u.onend = u.onerror = () => { if (tok === speakTok) document.body.classList.remove('speaking'); };
+    if (i === 0) u.onstart = () => { if (tok === speakTok) setSpeaking(true); };
+    if (i === chunks.length - 1) u.onend = u.onerror = () => { if (tok === speakTok) setSpeaking(false); };
     synth.speak(u);
   });
 }
-function stopVoice() { speakTok++; kvAbort?.abort(); synth?.cancel(); if (kAudio) { kAudio.pause(); kAudio = null; } document.body.classList.remove('speaking'); }
+function setSpeaking(on) { document.body.classList.toggle('speaking', on); if (!on) $('#ss-stage')?.classList.remove('kv'); stageUpd(); }
+function stopVoice() { speakTok++; kvAbort?.abort(); synth?.cancel(); if (kAudio) { kAudio.pause(); kAudio = null; } setSpeaking(false); }
 
 /* Voci del docente, una frase alla volta (la successiva si prepara mentre suona questa):
    Isabella e Diego (Azure, con la chiave dello studente), Sara e Nicola (Kokoro, offline, facoltativa), voce del browser.
@@ -294,7 +295,7 @@ function kvFetch(text, voice, tok) {
   return p;
 }
 function kvMeter(a) {  // le barre del docente seguono il volume vero della voce
-  const pv = $('.p-voice');
+  const pv = $('#ss-stage');
   if (!pv || kCtx?.state !== 'running' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   try {
     if (!kAn) { kAn = kCtx.createAnalyser(); kAn.fftSize = 512; kAn.connect(kCtx.destination); }
@@ -303,7 +304,7 @@ function kvMeter(a) {  // le barre del docente seguono il volume vero della voce
   const buf = new Float32Array(kAn.fftSize);
   pv.classList.add('kv');
   const tick = () => {
-    if (kAudio !== a || a.ended) { pv.classList.remove('kv'); return; }
+    if (kAudio !== a || a.ended) { pv.style.setProperty('--lv', '0'); return; }
     kAn.getFloatTimeDomainData(buf);
     let sum = 0; for (const v of buf) sum += v * v;
     pv.style.setProperty('--lv', Math.min(1, Math.sqrt(sum / buf.length) * 5).toFixed(2));
@@ -317,7 +318,7 @@ function kvPlay(blob, tok) {
     const a = new Audio(URL.createObjectURL(blob)); kAudio = a;
     a.playbackRate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
     kvMeter(a);
-    a.onplaying = () => { if (tok === speakTok) document.body.classList.add('speaking'); };
+    a.onplaying = () => { if (tok === speakTok) setSpeaking(true); };
     a.onended = a.onerror = a.onpause = () => { URL.revokeObjectURL(a.src); done(); };
     a.play().catch(() => { URL.revokeObjectURL(a.src); done(); });
   });
@@ -351,7 +352,7 @@ async function kvSpeak(text, chain, tok) {
     await kvPlay(blob, tok);
     if (tok !== speakTok) return;
   }
-  document.body.classList.remove('speaking');
+  setSpeaking(false);
 }
 let rec = null, listening = false, wantListen = false, sendAfterStop = false, endWaiters = [];
 /* livello del microfono: distingue «il microfono non sente» da «la dettatura non trascrive» */
@@ -376,6 +377,7 @@ async function meterStart() {
       } else meter.voiceSince = 0;
       const lv = $('#mic-level');
       if (lv) lv.style.width = Math.min(100, Math.round(rms * 700)) + '%';
+      $('#ss-stage')?.style.setProperty('--lv', Math.min(1, rms * 7).toFixed(2));
       meter.raf = requestAnimationFrame(tick);
     };
     tick();
@@ -461,7 +463,17 @@ function micClick() {
   if (!SR || !s || s.status !== 'answer') return;
   if (listening) micStop(true); else micStart();
 }
-function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); document.body.classList.toggle('listening', listening); }
+function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); document.body.classList.toggle('listening', listening); stageUpd(); }
+/* Palcoscenico dell'interrogazione: chi parla, a chi tocca, cosa succede. Il cerchio segue il volume vero (--lv). */
+const STAGE = {prof: 'Parla il docente', me: 'Ti ascolto', turn: 'Tocca a te', prep: 'Il docente si prepara', eval: 'Sto valutando la risposta', report: 'Preparo il verbale', err: 'Qualcosa si è fermato', idle: ''};
+function stageUpd() {
+  const s = S.sess, el = $('#ss-stage'); if (!s || !el) return;
+  const st = s.status, k = st === 'error' || st === 'repfail' ? 'err' : st === 'report' ? 'report' : document.body.classList.contains('speaking') ? 'prof'
+    : listening ? 'me' : st === 'answer' ? 'turn' : st === 'thinking' ? (s.turns.length > 1 ? 'eval' : 'prep') : 'idle';
+  if (el.dataset.s === k) return;
+  el.dataset.s = k; el.style.setProperty('--lv', '0'); $('#ss-say').textContent = STAGE[k];
+  if (k !== 'prof' && k !== 'prep') $('#ss-say-sr').textContent = STAGE[k];  // a voce lo dice già il docente
+}
 
 /* ================================================================ istruzioni per l'AI */
 const figLine = (code, f) => `[${code}] ${f.title || f.caption || 'Figura a pagina ' + f.page}${f.desc ? ': ' + f.desc : ''}${f.questions?.length ? ' Domande possibili: ' + f.questions.join(' | ') : ''}`;
@@ -1237,7 +1249,8 @@ async function modalSettings(refresh) {
   <h3>Quale AI hai già?</h3>
   <p class="small mute">Basta una. Con «Automatica» Viva voce usa la prima pronta in quest'ordine; se una è piena o non risponde passa alla successiva, senza fermare l'interrogazione.</p>
   ${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${S.prov.providers.filter(p => CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}
-  <p class="lbl">Gratis, con una chiave</p>${S.prov.providers.filter(p => !CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}` : '<p class="mute small">Controllo le AI disponibili…</p>'}
+  <p class="lbl">Gratis, con una chiave</p>${S.prov.providers.filter(p => !CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
+    : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
   <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
   ${voiceSection(st)}
@@ -1306,6 +1319,8 @@ function go(v, arg) {
   if (v === 'report' && arg) S.rep = arg;
   S.view = v;
   $$('.view').forEach(x => { x.hidden = x.id !== 'v-' + v; });
+  const el = $('#v-' + v);
+  if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el.enterT); el.enterT = setTimeout(() => el.classList.remove('enter'), 600); }
   if (v === 'setup') { updNav(); renderSetup(true); } else if (v !== 'explain') renderAll(); else updNav();
   window.scrollTo(0, 0);
 }
@@ -1528,6 +1543,7 @@ function updSession() {
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
   $('#ss-hint').textContent = SR ? 'Tocca il microfono per rispondere e di nuovo per finire' + (S.settings.autoSend ? ' e inviare' : '') + '. Tastiera: Spazio accende e spegne il microfono, Ctrl+Invio invia.' : 'La dettatura funziona in Chrome o Edge. Ctrl+Invio invia.';
   $('.prof').classList.toggle('busy', st === 'thinking' || st === 'report');
+  stageUpd();
 }
 function fbHTML(e) {
   const L = (k, cls, xs) => xs.length ? `<div><span class="k ${cls}">${k}</span><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';

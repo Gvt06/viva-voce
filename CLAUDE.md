@@ -18,6 +18,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote e PATH senza codex, così un Codex vero installato sul PC non viene mai usato.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
   - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
+  - Per i tempi dell'interfaccia (apertura, cambio schermata, avvio dell'interrogazione): `uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/misura_tempi.py`. Gli ultimi valori sono in `PIANO.md`.
 - **Eseguibile:** `python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build`.
   - Va lanciato sul sistema di destinazione, con pyinstaller, `pymupdf<2` e python-docx installati.
   - Per provarlo: `python packaging/smoke_test.py <eseguibile> tests/fixtures/prova_grafici.pdf`.
