@@ -1,4 +1,4 @@
-"""Collaudo nel browser della voce offline (motore finto), dei giorni di studio e del testo letto ad alta voce.
+"""Collaudo nel browser delle voci del docente (Azure e Kokoro finti), dei giorni di studio e del testo letto ad alta voce.
 Uso: python tests/e2e_voce.py <cartella-screenshot>"""
 import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
@@ -11,6 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from fake_azure import AzureFinto
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,7 +21,8 @@ TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-voce-"))
 (TMP / "dati" / "voce" / "pronta.json").write_text(json.dumps({"ok": True, "rtf": 0.6}), "utf-8")  # voce già scaricata
 LOG = TMP / "voce.log"
 PORT = 8816
-env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", VIVAVOCE_HOME=str(TMP / "dati"), FAKE_CLAUDE_PY=sys.executable,
+AZ = AzureFinto()
+env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", VIVAVOCE_AZURE_BASE=AZ.url, VIVAVOCE_HOME=str(TMP / "dati"), FAKE_CLAUDE_PY=sys.executable,
            PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"], FAKE_VOCE_LOG=str(LOG),
            VIVAVOCE_VOCE_WORKER=json.dumps([sys.executable, str(ROOT / "tests" / "fake_voce.py")]))
 env.pop("ANTHROPIC_API_KEY", None)
@@ -81,7 +83,7 @@ try:
         page.click("nav [data-act=settings]")
         page.wait_for_selector("[data-act=kvPick]")
         ok(page.get_attribute("[data-act=kvPick][data-k=sara]", "aria-pressed") == "true", "Sara is the default voice")
-        ok("senza internet" in page.inner_text("#kv-line"), f"says it works offline: {page.inner_text('#kv-line')}")
+        ok("già su questo computer" in page.inner_text("#kv-line"), f"Kokoro already here: {page.inner_text('#kv-line')}")
         ok(page.locator("#st-voice").count() == 0, "browser voice list hidden while Kokoro is chosen")
         page.screenshot(path=str(OUT / "v1-impostazioni-voce.png"))
         n0 = len(spoken())
@@ -96,25 +98,76 @@ try:
         page.click("[data-act=kvPick][data-k=browser]")
         ok(page.locator("#st-voice").count() == 1, "choosing the browser voice shows its list")
         page.click("[data-act=kvPick][data-k=sara]")
+
+        # voce naturale: procedura guidata in tre passi, chiave sbagliata spiegata, poi giusta
+        page.click("[data-act=kvPick][data-k=isabella]")
+        page.wait_for_selector("#az-key", state="detached")
+        ok("Passo 1 di 3" in page.inner_text("#m-body") and "Azure for Students" in page.inner_text("#m-body"), "wizard step 1: free account, students first")
+        ok(page.locator("#m-body .btn.pri").count() == 1, "one main button per step")
+        page.click("[data-act=azWizard][data-k='2']")
+        ok("Free F0" in page.inner_text("#m-body") and page.locator("a.pri[href*='CognitiveServicesSpeechServices']").count() == 1,
+           "step 2: create the Speech resource on the free F0 tier")
+        page.screenshot(path=str(OUT / "v4-azure-passo2.png"))
+        page.click("[data-act=azWizard][data-k='3']")
+        page.fill("#az-key", "chiave-sbagliata"); page.fill("#az-region", "West Europe")
+        page.click("[data-act=azTry]")
+        page.wait_for_selector("#az-msg.err-t")
+        ok("Chiavi ed endpoint" in page.inner_text("#az-msg"), f"wrong key explained: {page.inner_text('#az-msg')}")
+        page.fill("#az-key", "chiave-giusta")
+        page.click("[data-act=azTry]")
+        page.wait_for_selector("#az-msg.ok-t")
+        ok("Funziona" in page.inner_text("#az-msg") and AZ.seen[-1]["voice"] == "it-IT-IsabellaNeural", "Prova voce: Isabella speaks")
+        page.screenshot(path=str(OUT / "v5-azure-funziona.png"))
+        page.click("#m-body [data-act=settings]")
+        page.wait_for_selector("#az-used")
+        ok(page.get_attribute("[data-act=kvPick][data-k=isabella]", "aria-pressed") == "true", "Isabella becomes the voice")
+        ok("su 500.000" in page.inner_text("#az-used"), f"free characters shown: {page.inner_text('#az-used')}")
+        page.locator("#az-used").scroll_into_view_if_needed()
+        page.screenshot(path=str(OUT / "v6-impostazioni-azure.png"))
+        n = len(AZ.seen)
+        page.click("[data-act=kvPick][data-k=diego]")
+        for _ in range(40):
+            if len(AZ.seen) > n:
+                break
+            time.sleep(0.1)
+        ok(AZ.seen[-1]["voice"] == "it-IT-DiegoNeural", "choosing Diego plays a preview")
+        page.click("[data-act=kvPick][data-k=isabella]")
         page.click("#m-body [data-act=close]")
 
-        # interrogazione: la voce offline legge il docente frase per frase
-        n0 = len(spoken())
+        # interrogazione: Isabella legge il docente frase per frase
+        n0 = len(AZ.seen)
         page.click("#v-home .card [data-act=quick]")
         for _ in range(80):  # niente wait_for_function: la CSP della pagina (rimasta attiva) vieta eval
             if page.inner_text("#ss-state") == "Tocca a te":
                 break
             time.sleep(0.25)
         for _ in range(40):
-            if len(spoken()) > n0:
+            if len(AZ.seen) > n0:
                 break
             time.sleep(0.25)
-        texts = [x["text"] for x in spoken()[n0:]]
-        line = page.inner_text("#ss-line") if page.locator("#ss-line").count() else ""
-        ok(texts and all(x["sid"] == 35 for x in spoken()[n0:]), f"the teacher speaks with Sara: {texts}")
+        texts = [x["text"] for x in AZ.seen[n0:]]
+        ok(texts and all(x["voice"] == "it-IT-IsabellaNeural" for x in AZ.seen[n0:]), f"the teacher speaks with Isabella: {texts}")
         ok(texts and not any("DOCENTE" in t or "<<<" in t or "{" in t for t in texts), "only the spoken part reaches the voice")
         ok(len(texts) >= 1 and all(len(t) < 250 for t in texts), "one sentence at a time")
         page.screenshot(path=str(OUT / "v2-interrogazione-vivace.png"))
+
+        # Azure guasto: la stessa frase passa a Sara (già scaricata), senza fermarsi
+        AZ.fail = 429
+        page.goto(URL)
+        page.wait_for_selector("#v-home .card")
+        page.click("nav [data-act=settings]")
+        page.wait_for_selector("#st-try")
+        k0 = len(spoken())
+        page.click("#st-try")
+        for _ in range(40):
+            if len(spoken()) > k0:
+                break
+            time.sleep(0.25)
+        ok(spoken()[k0:] and spoken()[k0]["sid"] == 35 and spoken()[k0]["text"].startswith("Buongiorno"), f"Azure 429: the same sentence goes to Sara: {spoken()[k0:k0 + 1]}")
+        page.wait_for_selector("text=in pausa")
+        ok("Per ora parla Sara" in page.inner_text("#m-body"), "settings explain the pause and who speaks now")
+        AZ.fail = 0
+        page.click("#m-body [data-act=close]")
 
         # nascondi i giorni di studio
         page.goto(URL)

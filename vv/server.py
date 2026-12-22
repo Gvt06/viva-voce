@@ -22,7 +22,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ingest
+from . import azure, ingest
 from .ai import AIError, Router, parse_json
 from .store import COLLS, ID_RE, Store
 from .voce import Voce
@@ -689,13 +689,17 @@ def make_handler(app: App):
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                                "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "codexModel", "codexQuickModel", "micChecked", "hideDays", "kVoice"}  # mai percorsi di programmi dal client
-                    for k in ("geminiKey", "groqKey", "openrouterKey"):  # una chiave è una sola riga di testo stampabile
+                               "codexModel", "codexQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion"}  # mai percorsi di programmi dal client
+                    for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                         v = patch.get(k)
-                        if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable()):
+                        if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
                             return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
-                    if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser"):
+                    if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser", *azure.VOICES):
                         return self._err(400, "Voce sconosciuta.")
+                    if isinstance(patch.get("azureRegion"), str):  # «West Europe» o «westeurope»: è la stessa regione
+                        patch["azureRegion"] = patch["azureRegion"].strip().lower().replace(" ", "")
+                    if patch.get("azureRegion") not in (None, "") and not azure.REGION_RE.fullmatch(str(patch["azureRegion"])):
+                        return self._err(400, "Regione non valida: copiala da «Chiavi ed endpoint», per esempio westeurope.")
                     if patch.get("provider") not in (None, "auto", *app.router.by_name):
                         return self._err(400, "AI sconosciuta.")
                     app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
@@ -778,6 +782,10 @@ def make_handler(app: App):
                 if path == "/api/voce/parla":
                     b = self._jbody() or {}
                     return self._send(200, app.voce.say(b.get("text", ""), b.get("voice", ""), turn=int(b.get("turn") or 0)), "audio/wav", {"Cache-Control": "no-store"})
+                if path == "/api/azure/parla":
+                    b = self._jbody() or {}
+                    audio, n = azure.say(app.store, b.get("text", ""), b.get("voice", ""))
+                    return self._send(200, audio, "audio/wav", {"Cache-Control": "no-store", "X-VV-Azure-Used": str(n)})
                 if path == "/api/voce/install":
                     with app.voce.start_lock:  # due clic insieme: un solo download
                         running = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)

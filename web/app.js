@@ -172,11 +172,11 @@ async function del(c, id) {
   try { await chain(c + '/' + id, () => api('DELETE', `/api/doc/${c}/${encodeURIComponent(id)}`)); }
   catch (e) { note('Eliminazione non riuscita: ' + e.message, true); }
 }
-let setT = 0;
+let setT = 0, setPend = {};  // le modifiche ravvicinate si sommano: nessuna va persa
 function saveSettings(patch, now) {
   Object.assign(S.settings, patch); schedule(); updSession();
-  clearTimeout(setT);
-  const go = () => api('PUT', '/api/settings', patch).catch(e => note('Impostazioni non salvate: ' + e.message, true));
+  clearTimeout(setT); Object.assign(setPend, patch);
+  const go = () => { const p = setPend; setPend = {}; return api('PUT', '/api/settings', p).catch(e => note('Impostazioni non salvate: ' + e.message, true)); };
   if (now) return go();
   setT = setTimeout(go, 400);
 }
@@ -209,8 +209,8 @@ let speakTok = Date.now();  // cresce sempre, anche dopo un ricaricamento: il se
 function speak(text, force) {
   if ((!S.settings.tts && !force) || !text) return;
   stopVoice();
-  const tok = ++speakTok, k = kvActive();
-  if (k) kvSpeak(text, k, tok); else browserSpeak(text, tok);
+  const tok = ++speakTok, chain = voiceChain();
+  if (chain.length) kvSpeak(text, chain, tok); else browserSpeak(text, tok);
 }
 function browserSpeak(text, tok) {
   if (!synth) { document.body.classList.remove('speaking'); return; }
@@ -226,12 +226,27 @@ function browserSpeak(text, tok) {
 }
 function stopVoice() { speakTok++; kvAbort?.abort(); synth?.cancel(); if (kAudio) { kAudio.pause(); kAudio = null; } document.body.classList.remove('speaking'); }
 
-/* voce offline del docente (Kokoro, Sara o Nicola): una frase alla volta, la successiva si prepara mentre suona questa.
-   Se non è scaricata o non risponde, parla la voce del browser. */
+/* Voci del docente, una frase alla volta (la successiva si prepara mentre suona questa):
+   Isabella e Diego (Azure, con la chiave dello studente), Sara e Nicola (Kokoro, offline, facoltativa), voce del browser.
+   Se una non risponde si passa alla successiva nella stessa frase, senza fermare l'interrogazione. */
 const kv = {supported: false, ready: false, rtf: null, mb: 0, job: null, pct: 0, err: '', following: false};
 let kAudio = null, kCtx = null, kAn = null, kvAbort = null;
-const kvChoice = () => S.settings.kVoice || (kv.rtf > 1.5 ? 'browser' : 'sara');  // PC troppo lento: resta il browser, salvo scelta esplicita
-const kvActive = () => { const c = kvChoice(); return kv.ready && c !== 'browser' ? c : null; };
+const AZV = {isabella: 'Isabella', diego: 'Diego'}, KOKORO_OF = {isabella: 'sara', diego: 'nicola'};
+const VNAME = {...AZV, sara: 'Sara', nicola: 'Nicola', browser: 'la voce del browser'};
+const azOn = () => !!(S.settings.azureKeySet && S.settings.azureRegion);
+let azDown = '', azUntil = 0;  // Azure in pausa: un minuto se è un intoppo, fino alla prossima apertura se chiave o mese finito
+const azPaused = () => !!azDown && Date.now() < azUntil;
+const kvChoice = () => S.settings.kVoice || (azOn() ? 'isabella' : kv.ready && !(kv.rtf > 1.5) ? 'sara' : 'browser');
+function voiceChain() {  // la voce scelta e poi i ripieghi; vuota = voce del browser
+  const c = kvChoice(), k = KOKORO_OF[c] || c, out = [];
+  if (AZV[c] && azOn() && !azPaused()) out.push(c);
+  if ((k === 'sara' || k === 'nicola') && kv.ready) out.push(k);
+  return out;
+}
+const azSync = r => { for (const k of ['azureKeySet', 'azureKeyHint', 'azureRegion']) S.settings[k] = r.settings[k]; };  // solo Azure: le altre modifiche in attesa restano
+const azMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };  // ora locale, come il server
+const azUsed = () => S.settings.azureUsage?.month === azMonth() ? S.settings.azureUsage.chars : 0;
+const azUsedLine = () => `Caratteri gratuiti usati a ${new Date().toLocaleDateString('it-IT', {month: 'long'})}: ${azUsed().toLocaleString('it-IT')} su 500.000.`;
 async function kvLoad() {
   try { Object.assign(kv, await api('GET', '/api/voce')); } catch { return; }
   if (kv.job) kvFollow(kv.job);
@@ -264,13 +279,17 @@ async function kvFollow(job) {
   if (kv.job) { kv.job = null; kv.err = 'Non riesco a seguire il download della voce: riapri Viva voce.'; kvShow(); }
   kv.following = false;
 }
-// alla prima interrogazione si scarica da sola; intanto parla la voce del browser
-function kvAuto() { if (kv.supported && !kv.ready && !kv.job && !kv.err && S.settings.tts && kvChoice() !== 'browser') kvInstall(); }
 function kvWarm() { try { kCtx ??= new (window.AudioContext || window.webkitAudioContext)(); kCtx.resume(); } catch {} }  // dentro un clic: l'audio può partire
 function kvFetch(text, voice, tok) {
-  const p = fetch('/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
-    body: JSON.stringify({text, voice, turn: tok}), signal: kvAbort.signal})
-    .then(r => r.ok ? r.blob() : Promise.reject(new Error('voce')));
+  const az = !!AZV[voice];
+  const p = fetch(az ? '/api/azure/parla' : '/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
+    body: JSON.stringify(az ? {text, voice} : {text, voice, turn: tok}), signal: kvAbort.signal})
+    .then(async r => {
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || 'La voce non risponde.'), {code: j.code}); }
+      const n = Number(r.headers.get('X-VV-Azure-Used'));
+      if (az && n) { S.settings.azureUsage = {month: azMonth(), chars: n}; if ($('#az-used')) $('#az-used').textContent = azUsedLine(); }
+      return r.blob();
+    });
   p.catch(() => {});
   return p;
 }
@@ -303,15 +322,32 @@ function kvPlay(blob, tok) {
     a.play().catch(() => { URL.revokeObjectURL(a.src); done(); });
   });
 }
-async function kvSpeak(text, voice, tok) {
-  const parts = (String(text).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(text)]).filter(p => p.trim());
+async function kvSpeak(text, chain, tok) {
+  // Azure: frasi fino a 220 caratteri (meno richieste, il piano gratuito ne ammette 20 al minuto); Kokoro: brevi, parte prima.
+  // Mai oltre 400 caratteri: un titolo senza punteggiatura non viene tagliato.
+  const parts = (AZV[chain[0]] ? splitSentences(text) : String(text).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(text)])
+    .flatMap(p => p.length > 400 ? p.match(/[\s\S]{1,400}(?:\s|$)|[\s\S]{1,400}/g) : [p]).filter(p => p.trim());
   kvAbort = new AbortController();
-  let next = kvFetch(parts[0], voice, tok);
+  const get = async i => {  // la frase con la prima voce che risponde; Azure che non va resta in pausa fino alla prossima apertura
+    for (;;) {
+      const v = chain[0];
+      if (!v) throw new Error('nessuna voce');
+      try { return await kvFetch(parts[i], v, tok); } catch (e) {
+        if (tok !== speakTok || e.name === 'AbortError') throw e;
+        if (chain[0] === v) chain.shift();
+        if (AZV[v] && !azPaused()) {
+          azDown = e.message; azUntil = ['azure_key', 'azure_month', 'azure_off'].includes(e.code) ? Infinity : Date.now() + 60000;
+          note(`Continuo con ${VNAME[chain[0]] || VNAME.browser}: ${e.message}`); S.rerenderSettings?.();
+        }
+      }
+    }
+  };
+  let next = get(0); next.catch(() => {});
   for (let i = 0; i < parts.length; i++) {
     let blob;
     try { blob = await next; } catch { if (tok === speakTok) browserSpeak(parts.slice(i).join(''), tok); return; }
     if (tok !== speakTok) return;
-    if (i + 1 < parts.length) next = kvFetch(parts[i + 1], voice, tok);
+    if (i + 1 < parts.length) { next = get(i + 1); next.catch(() => {}); }
     await kvPlay(blob, tok);
     if (tok !== speakTok) return;
   }
@@ -635,7 +671,7 @@ function startSession(cfg) {
   const figsByTopic = tl.map((t, i) => { map['A' + (i + 1)] = t.id; return topicFigs(t).slice(0, 4).map(f => { const c = 'G' + (++g); figs[c] = f.id; return [c, f]; }); });
   const others = topicsOf(subj.id).filter(t => !tl.includes(t)).map(t => t.title);
   const c = {subjectId: subj.id, mode: cfg.mode, n: cfg.n || m.n, follow: m.follow, style: cfg.style || subj.style || 'equilibrato', tier: cfg.tier || S.settings.tier, topicIds: tl.map(t => t.id), free: cfg.mode === 'esame' && !!cfg.free};
-  stopVoice(); kvWarm(); kvAuto();
+  stopVoice(); kvWarm();
   S.sess = {id: rid('s'), cfg: c, subjectId: subj.id, subjectName: subj.name, map, figs, system: promptExam(subj, c, tl, others, figsByTopic),
     turns: [{role: 'user', content: START}], items: [], evals: [], principale: 1, startedAt: Date.now(), status: 'thinking', qAt: 0, line: '', fig: null, err: ''};
   $('#ans').value = ''; updWords();
@@ -1062,12 +1098,69 @@ function modalFigures(mid) {
   <div class="row end"><button class="btn pri" type="button" data-act="close">Chiudi</button></div>`);
 }
 const PREVIEW = 'Buongiorno, si accomodi. Guardi questo grafico e mi descriva le fasi del ciclo cardiaco.';
-function kvLine() {
-  if (kv.job) return `Scarico la voce: ${kv.pct}%. Intanto puoi usare Viva voce come sempre.`;
+function kvLine() {  // riquadro «Voce anche senza internet»
+  if (kv.job) return `Scarico: ${kv.pct}%. Intanto puoi usare Viva voce come sempre.`;
   if (kv.err) return kv.err;
-  if (kvChoice() === 'browser') return kv.ready ? 'Sara e Nicola sono già su questo computer: puoi tornare a usarle quando vuoi.' : '';
-  if (kv.ready) return kv.rtf > 1.5 ? "Su questo computer la voce naturale è lenta: tra una frase e l'altra il docente può fare delle pause." : 'Voce naturale che funziona senza internet: è già su questo computer.';
-  return `Sara e Nicola sono voci naturali che funzionano senza internet. Si scaricano una volta sola (${kv.mb} MB), anche da sole alla prima interrogazione; fino ad allora parla la voce del browser.`;
+  if (kv.ready) return kv.rtf > 1.5 ? "È su questo computer, ma qui è lenta: tra una frase e l'altra il docente può fare delle pause." : 'È già su questo computer.';
+  return `Sara e Nicola parlano anche senza internet. Si scaricano una volta sola: ${kv.mb} MB.`;
+}
+function voiceLine() {  // cosa succede con la voce scelta
+  const c = kvChoice(), now = VNAME[voiceChain()[0]] || VNAME.browser;
+  if (AZV[c] && !azOn()) return `Finché non attivi la voce naturale parla ${now}.`;
+  if (AZV[c] && azPaused()) return `${azDown} Per ora parla ${now}.`;
+  if ((c === 'sara' || c === 'nicola') && !kv.ready) return `Finché non scarichi Sara e Nicola parla ${now}.`;
+  return '';
+}
+const vOpt = (k, sub) => `<button type="button" class="ai-opt" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}"><b>${k === 'browser' ? 'Browser' : VNAME[k]}</b><span class="small${/^✓/.test(sub) ? ' ok-t' : ''}">${sub}</span></button>`;
+function voiceSection(st) {
+  const az = azOn() ? (azPaused() ? 'in pausa' : '✓ naturale') : 'da attivare', ko = kv.ready ? '✓ anche offline' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare';
+  const vl = voiceLine();
+  return `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
+  <div class="ai-pick" role="group" aria-label="Voce del docente">${vOpt('isabella', az)}${vOpt('diego', az)}${kv.supported ? vOpt('sara', ko) + vOpt('nicola', ko) : ''}${vOpt('browser', synth ? 'sempre pronta' : 'non disponibile')}</div>
+  ${vl ? `<p class="small mute" role="status">${esc(vl)}</p>` : ''}
+  ${azOn() ? `<div class="prov on"><div class="prov-h"><b>Voce naturale</b><span class="pill ok">✓ Attiva</span><span class="small mute">regione ${esc(st.azureRegion)}</span></div>
+      <p class="small mute" id="az-used">${esc(azUsedLine())}</p><progress class="az-bar" max="500000" value="${azUsed()}" aria-label="Caratteri gratuiti usati"></progress>
+      <div class="row"><button class="btn sm" type="button" data-act="azWizard" data-k="3">Cambia chiave</button><button class="btn sm" type="button" data-act="azDel">Rimuovi</button></div></div>`
+    : `<div class="prov"><div class="prov-h"><b>Voce naturale</b><span class="tag free">gratis</span></div>
+      <p class="small mute">Isabella e Diego sono le voci più naturali. Usano Microsoft Azure con un tuo account gratuito: 500.000 caratteri al mese, circa un centinaio di interrogazioni. Si attiva in 5 minuti.</p>
+      <div class="row"><button class="btn sm pri" type="button" data-act="azWizard">Attiva la voce naturale</button></div></div>`}
+  ${kv.supported ? `<div class="prov"><div class="prov-h"><b>Voce anche senza internet</b>${kv.ready ? '<span class="pill ok">✓ Scaricata</span>' : ''}</div>
+      <p class="small ${kv.err ? 'err-t' : 'mute'}" id="kv-line">${esc(kvLine())}</p>
+      ${kv.job ? '<div class="row"><button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button></div>'
+        : !kv.ready ? `<div class="row"><button class="btn sm" type="button" data-act="kvGet">Scarica Sara e Nicola (${kv.mb} MB)</button></div>` : ''}</div>` : ''}
+  ${!voiceChain().length || kvChoice() === 'browser' ? '<label>Voce italiana del browser<select id="st-voice"></select></label>' : ''}
+  <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
+  <div class="row"><button class="btn sm" type="button" id="st-try">Ascolta</button></div>
+  <p class="small mute">Isabella, Diego, Sara e Nicola sono voci sintetiche, generate da un'AI.</p>`;
+}
+
+/* «Attiva la voce naturale»: tre passi, un pulsante principale per passo. Testi verificati sulle pagine ufficiali (PIANO.md 1.4.1). */
+const AZ_STEPS = [
+  {t: "Crea l'account gratuito", b: `<p>Apri Azure e accedi con un account Microsoft (va bene anche Outlook o Hotmail).</p>
+    <p><b>Sei all'università?</b> Scegli <b>Azure for Students</b>: entri con la mail dell'ateneo e non serve la carta di credito.</p>
+    <p class="small mute">Altrimenti usa l'account gratuito di Azure: chiede una carta solo per verificare chi sei. La voce che attiviamo è sul piano gratuito e non costa nulla.</p>`,
+    a: ['https://azure.microsoft.com/free/students/', 'Apri Azure for Students'], a2: ['https://azure.microsoft.com/free/', 'Account gratuito di Azure']},
+  {t: 'Crea la risorsa «Voce»', b: `<p>Apri la pagina di creazione e compila così:</p>
+    <ol class="wiz"><li><b>Gruppo di risorse</b>: «Crea nuovo», per esempio <code>vivavoce</code></li>
+    <li><b>Area</b>: <code>West Europe</code></li><li><b>Nome</b>: quello che vuoi, per esempio <code>vivavoce-tuonome</code></li>
+    <li><b>Piano tariffario</b>: <b>Free F0</b>. È quello gratuito: controllalo bene.</li></ol>
+    <p>Poi premi «Rivedi e crea» e «Crea». Dopo circa un minuto è pronta.</p>`,
+    a: ['https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices', 'Apri la pagina di creazione']},
+  {t: 'Copia chiave e regione', b: `<p>Premi «Vai alla risorsa», poi a sinistra <b>Chiavi ed endpoint</b>. Copia <b>CHIAVE 1</b> e <b>Località/Area</b> e incollale qui.</p>`},
+];
+function modalAzure(step = 1) {
+  const s = AZ_STEPS[step - 1], last = step === AZ_STEPS.length, st = S.settings;
+  openModal(`<h2 id="m-title">Attiva la voce naturale</h2>
+  <p class="small mute">Passo ${step} di ${AZ_STEPS.length}</p><div class="wiz-dots" aria-hidden="true">${AZ_STEPS.map((_, i) => `<i${i < step ? ' class="on"' : ''}></i>`).join('')}</div>
+  <h3>${s.t}</h3>${s.b}
+  ${s.a ? `<div class="row"><a class="btn pri" href="${s.a[0]}" target="_blank" rel="noopener">${s.a[1]}</a>${s.a2 ? `<a class="btn sm" href="${s.a2[0]}" target="_blank" rel="noopener">${s.a2[1]}</a>` : ''}</div>` : ''}
+  ${last ? `<label>Chiave (CHIAVE 1)<input type="password" id="az-key" autocomplete="off" spellcheck="false" placeholder="${st.azureKeySet ? 'Chiave salvata ' + esc(st.azureKeyHint || '') : 'Incolla la chiave'}"></label>
+    <label>Regione (Località/Area)<input type="text" id="az-region" autocomplete="off" spellcheck="false" value="${esc(st.azureRegion || 'westeurope')}"></label>
+    <div class="row"><button class="btn pri" type="button" data-act="azTry">Prova voce</button></div>
+    <p class="small" id="az-msg" role="status"></p>` : ''}
+  <div class="row end">${step > 1 ? `<button class="btn" type="button" data-act="azWizard" data-k="${step - 1}">Indietro</button>` : '<button class="btn" type="button" data-act="settings">Annulla</button>'}
+    ${last ? '<button class="btn" type="button" data-act="settings">Fatto</button>' : `<button class="btn" type="button" data-act="azWizard" data-k="${step + 1}">Avanti</button>`}</div>`);
+  $('#az-key')?.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.azTry(); });
 }
 function fillVoices() {
   const sel = $('#st-voice'); if (!sel) return;
@@ -1133,7 +1226,7 @@ function provCard(p, active) {
 function aiPicker(cur) {
   const prov = k => S.prov?.providers?.find(p => p.name === k) || {};
   const opt = (k, v, sub) => `<button type="button" class="ai-opt" data-act="prov" data-k="${k}" aria-pressed="${cur === k}"><b>${v}</b><span class="small${sub.startsWith('✓') ? ' ok-t' : ''}">${sub}</span></button>`;
-  return `<p class="lbl" id="ai-pick-l">AI in uso</p><div class="ai-pick" role="group" aria-labelledby="ai-pick-l">
+  return `<p class="lbl" id="ai-pick-l">AI in uso</p><div class="ai-pick" id="ai-pick" role="group" aria-labelledby="ai-pick-l">
     ${opt('auto', 'Automatica', 'la prima pronta')}${Object.entries(AI_NAMES).map(([k, v]) => opt(k, v, state(prov(k)))).join('')}</div>
   <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? 'Con una scelta precisa Viva voce usa solo quella, senza ripieghi.'
     : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
@@ -1147,14 +1240,7 @@ async function modalSettings(refresh) {
   <p class="lbl">Gratis, con una chiave</p>${S.prov.providers.filter(p => !CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}` : '<p class="mute small">Controllo le AI disponibili…</p>'}
   <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
-  ${synth || kv.supported ? `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
-  ${kv.supported ? `<div class="seg2" role="group" aria-label="Voce del docente">${[['sara', 'Sara'], ['nicola', 'Nicola'], ['browser', 'Voce del browser']].map(([k, v]) => `<button type="button" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}">${v}</button>`).join('')}</div>
-  <p class="small ${kv.err ? 'err-t' : 'mute'}" id="kv-line">${esc(kvLine())}</p>
-  ${kv.job ? '<div class="row"><button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button></div>'
-    : !kv.ready && kvChoice() !== 'browser' ? `<div class="row"><button class="btn sm pri" type="button" data-act="kvGet">Scarica la voce (${kv.mb} MB)</button></div>` : ''}` : ''}
-  ${!kv.ready || kvChoice() === 'browser' ? '<label>Voce italiana del browser<select id="st-voice"></select></label>' : ''}
-  <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
-  <div class="row"><button class="btn sm" type="button" id="st-try">Ascolta</button></div>` : '<p class="small mute">Questo browser non ha la sintesi vocale: usa Chrome o Edge.</p>'}
+  ${voiceSection(st)}
   <h3>Microfono</h3>
   <p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : 'Questo browser non ha la dettatura: apri Viva voce con Chrome o Edge.'}</p>
   <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>
@@ -1729,7 +1815,35 @@ const ACT = {
   resume: () => resume(false),
   resumeEnd: () => resume(true),
   resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
-  kvPick: b => { saveSettings({kVoice: b.dataset.k}); stopVoice(); S.rerenderSettings?.(); if (kvActive() || b.dataset.k === 'browser') speak(PREVIEW, true); },
+  kvPick: b => {
+    const k = b.dataset.k;
+    if (AZV[k]) azDown = '';  // sceglierla di nuovo la riprova subito
+    stopVoice(); saveSettings({kVoice: k}); S.rerenderSettings?.();
+    if (AZV[k] && !azOn()) { modalAzure(1); return; }
+    if (voiceChain()[0] === k || k === 'browser') speak(PREVIEW, true);
+  },
+  azWizard: b => modalAzure(Number(b.dataset.k) || 1),
+  azTry: async () => {
+    const key = $('#az-key').value.trim(), region = $('#az-region').value.trim(), msg = $('#az-msg');
+    const say = (t, cls) => { msg.textContent = t; msg.className = 'small ' + (cls || 'ok-t'); };
+    if (!key && !S.settings.azureKeySet) { say('Incolla prima la chiave.', 'err-t'); $('#az-key').focus(); return; }
+    if (!region) { say('Scrivi la regione, per esempio westeurope.', 'err-t'); $('#az-region').focus(); return; }
+    say('Provo…', 'mute');
+    try { azSync(await api('PUT', '/api/settings', {...(key ? {azureKey: key} : {}), azureRegion: region})); }
+    catch (e) { say(e.message, 'err-t'); return; }
+    azDown = ''; kvWarm(); stopVoice();
+    const tok = ++speakTok; kvAbort = new AbortController();
+    try {
+      const blob = await kvFetch('Funziona. Da adesso la interrogo con questa voce.', 'isabella', tok);
+      if (!S.settings.kVoice || !AZV[S.settings.kVoice]) saveSettings({kVoice: 'isabella'});
+      say('Funziona! Da adesso il docente parla con Isabella. Puoi scegliere Diego nelle Impostazioni.');
+      $('#az-key').value = ''; kvPlay(blob, tok);
+    } catch (e) { if (tok === speakTok) say(e.message, 'err-t'); }  // un secondo clic ha già preso il suo posto
+  },
+  azDel: async () => {
+    try { azSync(await api('PUT', '/api/settings', {azureKey: null, azureRegion: null})); } catch (e) { note(e.message, true); return; }
+    S.rerenderSettings?.();
+  },
   kvGet: () => kvInstall(),
   kvCancel: () => { if (kv.job) api('POST', `/api/jobs/${kv.job}/cancel`).catch(() => {}); },
   hideDays: () => { saveSettings({hideDays: true}, true); renderHome(); },

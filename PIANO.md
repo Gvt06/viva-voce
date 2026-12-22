@@ -203,7 +203,7 @@ Principi: leggera (gira bene su un portatile economico, i3 a 2 core; niente mode
 | Fase | Cosa | Stato |
 |---|---|---|
 | 1 | Scelta dell'AI visibile | fatta |
-| 2 | Voce naturale Azure (Isabella, Diego) con ripiego; Kokoro facoltativa | da fare |
+| 2 | Voce naturale Azure (Isabella, Diego) con ripiego; Kokoro facoltativa | fatta |
 | 3 | Esperienza fluida: microinterazioni, stato dell'interrogazione, scheletri | da fare |
 | 4 | Versione 1.4.1 e Release | da fare |
 
@@ -212,3 +212,28 @@ Principi: leggera (gira bene su un portatile economico, i3 a 2 core; niente mode
 Nelle Impostazioni, subito sotto «Quale AI hai già?», c'è «AI in uso»: Automatica e le cinque AI, ognuna con il suo stato (✓ Pronto, Da collegare, Da installare). Quella in uso è evidenziata e si cambia con un clic. Un clic su un'AI non pronta non la sceglie: porta al suo riquadro e dice «Prima collega…». Il ridisegno automatico delle Impostazioni ora tiene il focus della tastiera.
 
 Trovato durante i collaudi: su questo PC c'è ora un Codex vero, e i collaudi lo trovavano e lo usavano come ripiego (avrebbero consumato il piano ChatGPT). `tests/isola.py`, importato per primo da ogni collaudo, dà cartelle personali vuote e un PATH senza codex; `VIVAVOCE_ISOLATO` fa saltare a `vv/ai.py` le cartelle di sistema.
+
+### Fase 2: verifica sulle fonti ufficiali (22 dicembre 2026)
+
+| Cosa | Fonte | Esito |
+|---|---|---|
+| Livello gratuito F0 | azure.microsoft.com, prezzi di Speech | 0,5 milioni di caratteri di voce neurale al mese |
+| Limiti F0 della sintesi | learn.microsoft.com, «Speech service quotas and limits» | 20 richieste ogni 60 secondi, non modificabile; audio massimo 10 minuti per richiesta; oltre il limite risponde 429 |
+| Azure for Students | azure.microsoft.com/free/students | 100 dollari di credito per 12 mesi, senza carta di credito, solo studenti universitari a tempo pieno; Speech gratuito compreso |
+| Voci | learn.microsoft.com, «Language support» | `it-IT-IsabellaNeural` (femminile) e `it-IT-DiegoNeural` (maschile) |
+| REST | learn.microsoft.com, «Text to speech REST API» | `https://<regione>.tts.speech.microsoft.com/cognitiveservices/v1`, intestazioni `Ocp-Apim-Subscription-Key`, `Content-Type: application/ssml+xml`, `X-Microsoft-OutputFormat` (`riff-24khz-16bit-mono-pcm`), `User-Agent` |
+| Termini | Transparency note di Azure TTS | Le voci predefinite non richiedono approvazione. Chi usa il servizio deve dire che le voci sono sintetiche: lo dicono le Impostazioni. La nota non parla di app distribuite con la chiave dell'utente: ogni studente è il cliente della propria sottoscrizione, e Viva voce non contiene chiavi. Product Terms e Acceptable Use Policy non sono stati letti per intero |
+
+### Fase 2: come è andata
+
+- **Voci**: Isabella (predefinita quando Azure è attivo) e Diego; Sara e Nicola (Kokoro) diventano facoltative, nel riquadro «Voce anche senza internet», con le dimensioni scritte. Non si scaricano più da sole.
+- **Procedura guidata** «Attiva la voce naturale», tre passi con un solo pulsante principale: account (prima Azure for Students), risorsa Voce sul piano Free F0 in West Europe, chiave e regione da «Chiavi ed endpoint» con «Prova voce». «West Europe» e «westeurope» valgono uguale.
+- **Caratteri gratuiti** usati nel mese nel riquadro della voce naturale. Il conteggio di questo computer (`vv/azure.py`) prenota i caratteri prima di ogni richiesta e si ferma a 500.000, così chi crea per sbaglio una risorsa a pagamento non spende con Viva voce. Limiti: un altro computer o un'altra app sulla stessa risorsa non sono contati, e il conteggio approssima quello di Azure (stessi caratteri del testo letto, mese del computer). Per questo la guida insiste sul piano Free F0.
+- **Ripiego** frase per frase, senza fermare l'interrogazione: se Azure risponde con un errore (quota, rete, chiave), la stessa frase passa a Sara o Nicola se scaricate, altrimenti alla voce del browser. Dopo un intoppo (rete, 429 per le 20 frasi al minuto) Azure resta in pausa un minuto; con la chiave sbagliata o il mese finito fino alla prossima apertura. Le Impostazioni dicono perché, e scegliere di nuovo Isabella o Diego la riprova subito. Verso Azure le frasi arrivano a gruppi fino a 220 caratteri, per fare meno richieste.
+- **Stima**: 500.000 caratteri sono circa un centinaio di interrogazioni (un'interrogazione di 20 domande ne usa 3.000-5.000). È una stima, non una misura.
+- **Revisione di sicurezza**: la chiave non segue i rinvii verso altri server, i caratteri di controllo escono dal testo, la chiave deve essere ASCII. Resta come per le altre chiavi: dopo «Rimuovi» la chiave rimane nelle copie di `backup/` per 7 giorni.
+- **Difetto trovato e corretto**: `saveSettings` rimanda il salvataggio di 400 ms, e due modifiche ravvicinate perdevano la prima. Ora si sommano.
+
+Collaudi: `tests/test_azure.py` con un Azure finto (`tests/fake_azure.py`): chiave nascosta, regione nel nome del server controllata, SSML con il testo protetto, intestazioni, conteggio e limite gratuito, mese nuovo, chiave sbagliata, 429, 500, Azure irraggiungibile. `tests/e2e_voce.py` segue la procedura guidata nel browser, l'interrogazione con Isabella e il ripiego su Sara con Azure guasto.
+
+Non provato: Azure vero (serve una chiave). Con una chiave si possono generare in `prove-voce/` i tre audio di prova con Isabella e Diego.
