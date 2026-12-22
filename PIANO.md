@@ -205,7 +205,7 @@ Principi: leggera (gira bene su un portatile economico, i3 a 2 core; niente mode
 | 1 | Scelta dell'AI visibile | fatta |
 | 2 | Voce naturale Azure (Isabella, Diego) con ripiego; Kokoro facoltativa | fatta |
 | 3 | Esperienza fluida: microinterazioni, stato dell'interrogazione, scheletri | fatta |
-| 4 | Versione 1.4.1 e Release | da fare |
+| 4 | Versione 1.4.1 e Release | fatta: `VERSION` 1.4.1, unione in `main` e Release dal workflow |
 
 ### Fase 1: come è andata
 

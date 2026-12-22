@@ -53,6 +53,14 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato al 22 dicembre 2026
 
+**Versione 1.4.1** (vedi `PIANO.md`, parte «Versione 1.4.1»):
+- Scelta dell'AI in vista nelle Impostazioni («AI in uso»), con lo stato di ognuna.
+- Voce naturale Azure (Isabella predefinita, Diego) con la chiave dello studente e procedura guidata «Attiva la voce naturale»; caratteri gratuiti del mese nelle Impostazioni; ripiego frase per frase su Sara/Nicola e poi sul browser. Kokoro non si scarica più da sola.
+- Palcoscenico dell'interrogazione (cerchio che segue la voce, stato in grande), microinterazioni, scheletri di caricamento. Tempi invariati (`tests/misura_tempi.py`).
+- I collaudi importano `tests/isola.py` per non usare mai un Codex vero.
+
+**Da provare a mano sulla 1.4.1**: la procedura guidata con un account Azure vero (Azure for Students, risorsa Free F0, chiave e regione), Isabella e Diego in un'interrogazione vera, il ripiego staccando internet a metà, il palcoscenico con il microfono vero, il tutto su Windows e su Mac.
+
 **Versione 1.4.0** (vedi `PIANO.md`, parte «Versione 1.4.0»):
 - AI gratuite con ripiego (Gemini, Groq, OpenRouter), ChatGPT con Codex sperimentale, schermata «Quale AI hai già?».
 - Voce offline del docente (Kokoro: Sara predefinita, Nicola), scaricata da sola alla prima interrogazione, con anteprima nelle Impostazioni. Se il computer è troppo lento o la voce non risponde, parla quella del browser.
