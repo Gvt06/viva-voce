@@ -161,9 +161,9 @@ try:
         page.goto(URL)
         page.wait_for_selector("#v-home .card")
         page.click("nav [data-act=settings]")
-        page.wait_for_selector("#st-try")
+        page.wait_for_selector("#st-vc [data-act=vPlay]")
         k0 = len(spoken())
-        page.click("#st-try")
+        page.click("#st-vc [data-act=vPlay]")
         for _ in range(40):
             if len(spoken()) > k0:
                 break

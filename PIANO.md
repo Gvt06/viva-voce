@@ -196,6 +196,34 @@ Collaudi: `tests/test_voce.py`, con archivi e motore finti (`tests/fake_voce.py`
 Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il download vero dentro l'app installata. Sono da provare a mano.
 
 
+# Versione 1.4.2
+
+Correzione della voce in tutta l'app.
+
+**Stop quando esco.** La voce appartiene al punto in cui è partita (spiegazione, interrogazione, finestra). Si ferma se si cambia schermata (anche con «Indietro» o con il menu in alto), se si chiude o si apre un'altra finestra, se si apre un'altra spiegazione o si preme «Rigenera», se si ricarica o si chiude l'app (`pagehide`). Due casi in cui non si ferma:
+- quando si ridisegna la stessa schermata;
+- nel passaggio automatico dall'interrogazione al verbale.
+
+Se lo studente esce mentre l'AI risponde, il docente non parla in un'altra schermata. Al ritorno, «Ripeti la domanda» la rilegge.
+
+**Pausa.** «Leggimela», «Ripeti la domanda» e «Ascolta» diventano «Pausa», poi «Riprendi», con accanto «Ferma». A fine lettura tornano come prima.
+- Con Azure e Kokoro, la pausa ferma l'audio della frase senza concluderla: prima `onpause` la chiudeva e si saltava alla successiva. In pausa non si chiedono altre frasi; al massimo resta quella già in preparazione.
+- Con la voce del browser, `pause()` e `resume()` di Chrome sono inaffidabili: la pausa cancella e la ripresa riparte dall'inizio della frase in corso.
+- La dettatura e la prova del microfono zittiscono il docente.
+
+**Controllo generale.** Cosa avvia voce, microfono o animazioni, e come si ferma:
+
+| Cosa | Si ferma con |
+|---|---|
+| Voce del docente nell'interrogazione | uscita dalla schermata, «Ferma», dettatura, Escape, chiusura |
+| «Leggimela» nella spiegazione | uscita, altra spiegazione, «Rigenera», «Ferma» |
+| «Ascolta» e anteprime nelle Impostazioni, «Prova voce» di Azure | chiusura della finestra, «Ferma» |
+| Dettatura e livello del microfono | uscita dall'interrogazione (`micStop`) |
+| Prova del microfono | chiusura della finestra (`modalEnd`) |
+| Animazione della voce (cerchio) | fine o pausa dell'audio; con la pausa il livello torna a zero |
+
+Collaudo: `tests/e2e_stop.py`, ripetuto con Azure finto, Kokoro finto e voce del browser simulata.
+
 # Versione 1.4.1
 
 Principi: leggera (gira bene su un portatile economico, i3 a 2 core; niente modelli grandi scaricati di default), procedure guidate passo passo con un solo pulsante principale, nessuna chiave dell'autore nell'app, nessun costo, Windows e Mac.

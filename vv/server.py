@@ -34,7 +34,7 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 
 
 def rid(prefix: str) -> str:
