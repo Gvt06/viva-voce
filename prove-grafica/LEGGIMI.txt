@@ -1,0 +1,16 @@
+Prove della grafica (fase E della 1.4.0)
+
+Apri index.html nel browser: a sinistra il tema chiaro, a destra lo scuro.
+In alto si cambia direzione. Le stesse cose in tutte: home con giorni di studio,
+scheda della materia con anello di padronanza, data dell'esame e lacune,
+interrogazione con la voce animata e il grafico, verbale con il voto.
+
+1. Aula (aula.css): carta calda e vino, il colore di oggi. Titoli con grazie (Fraunces).
+   Calma, da libro di testo. Font 36 KB.
+2. Clinica (clinica.css): bianco freddo e verde acqua, un solo carattere molto
+   leggibile (Atkinson Hyperlegible, pensato per chi legge male). Ordinata. Font 35 KB.
+3. Vivace (vivace.css): corallo e viola, bordi spessi e ombre piene, titoli grossi
+   (Bricolage Grotesque). Energica, più giovane. Font 44 KB.
+
+Tutti i font hanno licenza OFL. Le animazioni sono solo CSS e si fermano con
+«riduci movimento». Le immagini aula.png, clinica.png e vivace.png sono le schermate.

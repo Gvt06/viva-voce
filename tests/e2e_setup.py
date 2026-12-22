@@ -30,7 +30,7 @@ term.write_text('#!/bin/sh\nshift\n"$@" </dev/null >/dev/null 2>&1 &\n')
 term.chmod(term.stat().st_mode | stat.S_IEXEC)
 # PATH senza nessun claude vero
 clean_path = os.pathsep.join([str(fakebin)] + [d for d in os.environ["PATH"].split(os.pathsep) if d and not (Path(d) / "claude").exists()])
-env = dict(os.environ, HOME=str(home), PATH=clean_path, VIVAVOCE_HOME=str(data), VIVAVOCE_TEST_INSTALLER=str(ROOT / "tests" / "fake_installer.py"),
+env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", HOME=str(home), PATH=clean_path, VIVAVOCE_HOME=str(data), VIVAVOCE_TEST_INSTALLER=str(ROOT / "tests" / "fake_installer.py"),
            FAKE_CLAUDE_LOGGED="0", FAKE_CLAUDE_LOGIN_FILE=str(TMP / "accesso-fatto"))
 env.pop("ANTHROPIC_API_KEY", None)
 srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env,

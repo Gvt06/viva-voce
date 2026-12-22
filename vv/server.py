@@ -25,6 +25,7 @@ from pathlib import Path
 from . import ingest
 from .ai import AIError, Router, parse_json
 from .store import COLLS, ID_RE, Store
+from .voce import Voce
 
 # Nell'eseguibile (PyInstaller) i file dell'interfaccia stanno nella cartella interna del pacchetto.
 WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "web"
@@ -33,7 +34,7 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 
 def rid(prefix: str) -> str:
@@ -45,6 +46,7 @@ class App:
         self.root = root
         self.store = Store(root)
         self.router = Router(root / "ai-lavoro", self.store.settings)
+        self.voce = Voce(root)
         self.token = secrets.token_urlsafe(24)
         self.jobs: dict[str, dict] = {}
         self.port = 0
@@ -630,6 +632,8 @@ def make_handler(app: App):
                 f = WEB / path[1:]
                 ctype = "text/javascript" if path.endswith(".js") else "text/css"  # fisso: su Windows il registro può sbagliare
                 return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
+            if path in ("/font/bricolage-500.woff2", "/font/bricolage-800.woff2"):
+                return self._send(200, (WEB / path[1:]).read_bytes(), "font/woff2", {"Cache-Control": "max-age=86400"})
             if path.startswith("/figure/"):
                 name = path.rsplit("/", 1)[-1]
                 f = app.root / "figure" / name
@@ -644,6 +648,9 @@ def make_handler(app: App):
                 return self._json({"ok": True, "home": str(app.root)})
             if path == "/api/state":
                 return self._json(app.store.snapshot())
+            if path == "/api/voce":
+                job = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)
+                return self._json({**app.voce.status(), "job": job})
             if path == "/api/providers":
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 return self._json(app.router.statuses(refresh=q.get("refresh") == ["1"]))
@@ -682,11 +689,13 @@ def make_handler(app: App):
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                                "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "codexModel", "codexQuickModel", "micChecked"}  # mai percorsi di programmi dal client
+                               "codexModel", "codexQuickModel", "micChecked", "hideDays", "kVoice"}  # mai percorsi di programmi dal client
                     for k in ("geminiKey", "groqKey", "openrouterKey"):  # una chiave è una sola riga di testo stampabile
                         v = patch.get(k)
                         if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable()):
                             return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
+                    if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser"):
+                        return self._err(400, "Voce sconosciuta.")
                     if patch.get("provider") not in (None, "auto", *app.router.by_name):
                         return self._err(400, "AI sconosciuta.")
                     app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
@@ -766,6 +775,13 @@ def make_handler(app: App):
                     self._json({"ok": True})
                     app.quit.set()
                     return
+                if path == "/api/voce/parla":
+                    b = self._jbody() or {}
+                    return self._send(200, app.voce.say(b.get("text", ""), b.get("voice", ""), turn=int(b.get("turn") or 0)), "audio/wav", {"Cache-Control": "no-store"})
+                if path == "/api/voce/install":
+                    with app.voce.start_lock:  # due clic insieme: un solo download
+                        running = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)
+                        return self._json({"job": running or app.start_job("voce", app.voce.install, "Scarico la voce del docente…")})
                 m = re.match(r"^/api/(claude|codex)/(install|login)$", path)
                 if m:
                     cli = getattr(app.router, m.group(1))

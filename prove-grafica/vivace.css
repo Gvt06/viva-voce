@@ -1,0 +1,17 @@
+/* 3. Vivace: corallo e viola, bordi spessi e ombre piene, titoli grossi (Bricolage Grotesque). Energica */
+@font-face{font-family:Bricolage;font-weight:500;src:url(font/bricolage-grotesque-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Bricolage;font-weight:700 800;src:url(font/bricolage-grotesque-latin-800-normal.woff2) format("woff2")}
+.app{
+  --bg:light-dark(#fff8f3,#150b24);--card:light-dark(#fff,#20123a);--ink:light-dark(#1d1030,#fff3ea);
+  --mute:light-dark(#6b5a78,#c3b2d6);--line:light-dark(#1d1030,#6c4fa3);--soft:light-dark(#ffe7da,#2d1a4d);
+  --acc:light-dark(#ff5a36,#ff7a52);--su-acc:#1d1030;--ok:light-dark(#00875a,#3ee0a0);
+  --titoli:Bricolage,system-ui,sans-serif;--testo:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--domanda:Bricolage,system-ui,sans-serif;
+  --r-card:22px;--r-btn:999px;--r-logo:8px 50% 50% 50%;--r-voce:999px;--bordo:2px;--ombra:4px 4px 0 var(--line);
+  --anim-anello:riempi 1.4s cubic-bezier(.3,1.5,.5,1);
+}
+.app .saluto h1{font-size:40px;font-weight:800;letter-spacing:-.02em}
+.app .domanda{font-weight:500;font-size:23px}
+.app .btn{border-width:2px;border-color:var(--line)}
+.app .btn.pri{border-color:var(--line);box-shadow:3px 3px 0 var(--line)}
+.app .giorni i{width:18px;height:18px;border-radius:5px}
+.app .voce i{width:6px;background:light-dark(#7b3fe4,#b18cff)}

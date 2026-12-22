@@ -1,0 +1,14 @@
+/* 1. Aula: carta calda, vino (il colore di oggi), titoli con grazie. Calma, da libro di testo */
+@font-face{font-family:Fraunces;font-weight:500;src:url(font/fraunces-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Fraunces;font-weight:700 800;src:url(font/fraunces-latin-700-normal.woff2) format("woff2")}
+.app{
+  --bg:light-dark(#faf6f0,#1a1214);--card:light-dark(#fffdf9,#241a1c);--ink:light-dark(#2a1d1f,#f3ebe4);
+  --mute:light-dark(#6f5f60,#b9a9a3);--line:light-dark(#e6dccf,#3a2b2e);--soft:light-dark(#f2e8dc,#2e2225);
+  --acc:light-dark(#7a1f2e,#e79aa4);--su-acc:light-dark(#fff,#2a0d14);--ok:light-dark(#2f6b3f,#7cc48f);
+  --titoli:Fraunces,Georgia,serif;--testo:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--domanda:Fraunces,Georgia,serif;
+  --r-card:6px;--r-btn:6px;--r-logo:50%;--r-voce:6px;--bordo:1px;--ombra:none;
+  --anim-anello:riempi 1.2s ease-out;
+}
+.app .saluto h1{font-weight:700;font-size:34px}
+.app .domanda{font-weight:500;font-style:normal}
+.app .card.interroga{border-left:4px solid var(--acc)}

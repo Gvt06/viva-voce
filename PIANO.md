@@ -146,11 +146,11 @@ Ogni idea è stata criticata da un agente separato (architetto di ECC) che ha le
 |---|---|---|
 | A | Verifica sulle fonti ufficiali | fatta (tabella sopra) |
 | B + C | AI gratuite con ripiego, Codex sperimentale, schermata «Quale AI hai già?», aggiornamento dalla 1.3.0 | fatta |
-| D | Prove della voce in `prove-voce/` | da fare |
-| E | Prove della grafica in `prove-grafica/` (3 direzioni, chiaro e scuro) | da fare |
-| — | **Stop: lo studente sceglie voce e grafica** | |
-| F | Voce scelta, docente più parlato, grafica scelta ovunque | da fare |
-| G | Versione 1.4.0 e Release | da fare |
+| D | Prove della voce in `prove-voce/` | fatta: 5 voci × 3 frasi, vedi `prove-voce/LEGGIMI.txt` |
+| E | Prove della grafica in `prove-grafica/` (3 direzioni, chiaro e scuro) | fatta: Aula, Clinica, Vivace, vedi `prove-grafica/LEGGIMI.txt` |
+| — | **Stop: lo studente sceglie voce e grafica** | scelte il 22 dicembre 2026: Kokoro con Sara (predefinita) e Nicola, grafica Vivace |
+| F | Voce scelta, docente più parlato, grafica scelta ovunque | fatta (vedi sotto) |
+| G | Versione 1.4.0 e Release | fatta: `VERSION` 1.4.0, unione in `main` e Release dal workflow |
 
 ### Fase B + C: come è andata
 
@@ -174,3 +174,24 @@ Scartato o rimandato:
 - Selettore dei modelli Gemini nell'interfaccia: tolto per semplicità. Un modello già scelto resta valido.
 - Chiave sbagliata riconosciuta senza chiamata: oggi una chiave scaduta costa una richiesta fallita prima del ripiego. È accettabile, perché il ripiego è immediato.
 - Prompt injection verso Codex: mitigata (sola lettura, cartella vuota, ambiente vuoto, istruzioni di non usare strumenti), ma non eliminata. Per questo Codex resta «sperimentale».
+
+### Fase F: come è andata
+
+Scelte dello studente: voce Kokoro con Sara (predefinita) e Nicola, scelta nelle Impostazioni con l'anteprima; grafica «Vivace».
+
+Misure su un portatile da studente (Intel i3-1115G4, 2 core):
+- Kokoro int8 è più lento del parlato (2,2 volte); il modello fp32 è il doppio più veloce (0,7 volte). Si usa l'fp32: 375 MB da scaricare una volta, contro 155.
+- Il programma a riga di comando di sherpa-onnx su Windows riceve il testo nella codifica ANSI e lo legge come UTF-8: «perché», «è», «più» perdono gli accenti. Per questo si usa la libreria C di sherpa-onnx con `ctypes` (stdlib): il testo arriva in UTF-8 e il modello resta caricato tra una frase e l'altra («Bene.» in 0,5 s, una frase di 2 s in 1,7 s).
+- GitHub interrompe spesso i download lunghi: si scarica con `curl` del sistema, riprendendo da dove si era fermato.
+
+Fatto:
+- `vv/voce.py`. Scarica il motore (sherpa-onnx 1.13.8, l'ultima con espeak-ng) e il modello in `~/VivaVoce/voce`, con SHA256 uguale al digest di GitHub. Estrae solo le librerie e i file per l'italiano, saltando i percorsi che escono dalla cartella. La sintesi gira in un processo a parte (`vivavoce.py --voce-worker`), così un blocco della libreria nativa non ferma Viva voce. Una frase di prova misura la velocità del computer: se è troppo lento (più di 1,5 volte il parlato), resta la voce del browser, salvo scelta esplicita.
+- Pagina. Alla prima interrogazione la voce si scarica da sola, e intanto parla quella del browser; in alto compare «Preparo la voce del docente: N%». Il docente parla una frase alla volta: la successiva si prepara mentre suona questa. La voce parte appena il testo del docente è completo, mentre l'AI scrive ancora la valutazione. Le barre del docente seguono il volume vero, tranne con «riduci movimento». Se la voce offline non risponde, si continua con quella del browser.
+- Docente più parlato: brevi agganci («Bene.», «Mh, non del tutto.»), numeri, unità e sigle scritti come si dicono. `cleanSay` toglie anche i segni di elenco e simboli come frecce e «≈».
+- Grafica Vivace ovunque: corallo e viola, bordi spessi e ombre piene, titoli in Bricolage Grotesque (OFL, 44 KB, in `web/font/`). Sul corallo il testo è scuro, e il corallo per il testo è più scuro (`--hot-t`), per il contrasto.
+- Giorni di studio in home: «Negli ultimi 7 giorni hai studiato N giorni», con sette quadratini e «Nascondi». Nessuna serie che si azzera, nessuna notifica.
+
+Collaudi: `tests/test_voce.py`, con archivi e motore finti (`tests/fake_voce.py`). Copre il download interrotto e ripreso, lo SHA256 sbagliato, un file irraggiungibile (errore chiaro in circa 15 s), l'annullamento, i percorsi pericolosi negli archivi, il testo accentato intatto, un motore che si blocca e le rotte. `tests/e2e_voce.py` controlla nel browser, con la CSP attiva: Sara predefinita, anteprima di Nicola, WAV decodificato, voce del docente frase per frase, testo letto senza elenchi né simboli, giorni di studio nascondibili. La prova dell'eseguibile (`packaging/smoke_test.py`) controlla che il processo della voce risponda anche nell'app senza console.
+
+Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il download vero dentro l'app installata. Sono da provare a mano.
+

@@ -1,0 +1,17 @@
+Prove della voce del docente (fase D della 1.4.0)
+
+Ogni voce dice le stesse tre frasi:
+- domanda: «Bene, cominciamo. Mi parli del ciclo cardiaco. Partiamo dalla sistole: che cosa succede alla pressione nel ventricolo sinistro?»
+- incoraggiamento: «Molto bene, il ragionamento è corretto. Si vede che ha studiato. Andiamo avanti con calma.»
+- correzione: «Non proprio. Nella contrazione isovolumetrica le valvole sono tutte chiuse, quindi il volume non cambia. Ci pensi un attimo: perché la valvola aortica si apre solo dopo?»
+
+Voci (tutte gratuite e offline, generate con sherpa-onnx 1.13.8 su questo PC):
+- kokoro-sara-*.wav: Kokoro v1.0, if_sara (donna). Circa 130 MB, Apache-2.0. Su questo PC genera alla velocità del parlato (10 s di audio in 11 s).
+- kokoro-nicola-*.wav: Kokoro v1.0, im_nicola (uomo). Stesso modello e stessa velocità.
+- piper-paola-*.wav: Piper it_IT paola medium (donna). Circa 67 MB, istantanea (circa 25 volte più veloce del parlato).
+- piper-riccardo-*.wav: Piper it_IT riccardo x_low (uomo, qualità bassa). Circa 26 MB, istantanea.
+- attuale-windows-elsa-*.wav: la voce di Windows di oggi (Microsoft Elsa). Nell'app si usa la voce del browser: in Chrome spesso è quella italiana di Google.
+
+Note:
+- Kokoro suona più naturale ma è lenta. Nell'app si leggerebbe una frase alla volta: la prima arriva in circa 2-3 secondi.
+- sherpa-onnx 2.x non legge più l'italiano con Kokoro, perché ha tolto espeak: si resta su 1.13.x.

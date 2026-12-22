@@ -16,7 +16,7 @@ SAMPLES = Path(sys.argv[1])
 OUT = Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True)
 PORT = 8813
 HOME = tempfile.mkdtemp(prefix="vv-e2e-")
-env = dict(os.environ, VIVAVOCE_HOME=HOME, PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"],
+env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", VIVAVOCE_HOME=HOME, PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"],
            FAKE_CLAUDE_LOG=HOME + "/claude.log", FAKE_CLAUDE_PY=sys.executable, FAKE_CLAUDE_DELAY_FILE=HOME + "/delay.txt")
 env.pop("ANTHROPIC_API_KEY", None)
 srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

@@ -1,0 +1,13 @@
+/* 2. Clinica: pulita e fredda, verde acqua, un solo carattere molto leggibile (Atkinson Hyperlegible) */
+@font-face{font-family:Atkinson;font-weight:400;src:url(font/atkinson-hyperlegible-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Atkinson;font-weight:700 800;src:url(font/atkinson-hyperlegible-latin-700-normal.woff2) format("woff2")}
+.app{
+  --bg:light-dark(#f4f7f9,#0d1519);--card:light-dark(#fff,#142027);--ink:light-dark(#10202b,#e7f0f3);
+  --mute:light-dark(#536572,#9fb2bb);--line:light-dark(#dde5ea,#24343c);--soft:light-dark(#e8f1f4,#1b2b33);
+  --acc:light-dark(#0b6e79,#5cc8d2);--su-acc:light-dark(#fff,#062126);--ok:light-dark(#1d7f55,#5fd49a);
+  --titoli:Atkinson,system-ui,sans-serif;--testo:Atkinson,system-ui,sans-serif;--domanda:Atkinson,system-ui,sans-serif;
+  --r-card:14px;--r-btn:10px;--r-logo:9px;--r-voce:12px;--bordo:1px;--ombra:0 1px 2px rgb(0 0 0/.06),0 4px 16px rgb(0 0 0/.05);
+  --maiusc:uppercase;--spazio:.08em;--anim-anello:riempi 1s ease-out;
+}
+.app .domanda{font-size:21px}
+.app .anello{--g:var(--acc)}

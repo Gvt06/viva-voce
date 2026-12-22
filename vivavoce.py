@@ -27,7 +27,6 @@ from pathlib import Path
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from vv.server import serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
 
@@ -121,6 +120,10 @@ def watchdog(httpd, app, auto: bool) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--voce-worker"]:  # processo della voce del docente: parla con il server su stdin e stdout
+        from vv.voce import worker
+        worker(sys.argv[2:])
+        return
     ap = argparse.ArgumentParser(description="Viva voce, simulatore d'esame orale")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="non apre la finestra (sviluppo e collaudi)")
@@ -143,6 +146,7 @@ def main() -> None:
         subprocess.Popen([sys.executable, "--server", *sys.argv[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
         return
+    from vv.server import serve  # qui e non in cima: il processo della voce non deve caricare PyMuPDF
     httpd, app = serve(root, args.port)
     info = root / "avvio.json"
     info.write_text(json.dumps({"port": app.port, "pid": os.getpid()}), "utf-8")

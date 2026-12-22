@@ -1,0 +1,62 @@
+/* struttura comune: ogni direzione cambia colori, caratteri, forme e movimento */
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:16px/1.5 system-ui,sans-serif;background:#888}
+.scegli{display:flex;gap:16px;align-items:center;padding:10px 20px;background:#222;color:#fff;font:15px system-ui}
+.scegli a{color:#ccc}.scegli a[aria-current]{color:#fff;font-weight:700}
+.coppia{display:grid;grid-template-columns:1fr 1fr}
+.tema.chiaro{color-scheme:light}.tema.scuro{color-scheme:dark}
+.app{background:var(--bg);color:var(--ink);font-family:var(--testo);min-height:100%}
+h1,h2,h3{margin:0;font-family:var(--titoli);line-height:1.1}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+.mute{color:var(--mute)}
+.top{display:flex;align-items:center;gap:12px;padding:10px 22px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--titoli);font-weight:800;font-size:20px}
+.logo{width:28px;height:28px;border-radius:var(--r-logo);background:var(--acc)}
+.top nav{display:flex;gap:2px;margin-left:auto}
+.top nav button{border:0;background:none;padding:8px 12px;border-radius:var(--r-btn);color:var(--mute);font-weight:700}
+.top nav button[aria-current]{background:var(--soft);color:var(--ink)}
+.chip{font-size:13px;font-weight:700;padding:5px 11px;border-radius:var(--r-btn);background:var(--soft)}
+.corpo{display:grid;gap:18px;padding:24px 22px 32px}
+.saluto h1{font-size:30px}
+.giorni{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:14px;color:var(--mute)}
+.giorni i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line)}
+.giorni i.si{background:var(--ok);border-color:var(--ok)}
+.giorni i.oggi{border-color:var(--acc)}
+.giorni span{margin-left:6px}
+.card{background:var(--card);border:var(--bordo) solid var(--line);border-radius:var(--r-card);padding:20px;box-shadow:var(--ombra)}
+.materia{display:flex;gap:20px;align-items:center}
+.info{display:grid;gap:6px}
+.info h2{font-size:22px}
+.lacune a{color:var(--acc);font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.btn{min-height:44px;padding:9px 18px;border-radius:var(--r-btn);border:1.5px solid var(--line);background:transparent;font-weight:700}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--su-acc)}
+.anello{--g:var(--ok);flex:none;width:92px;height:92px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--g) calc(var(--p)*1%),var(--soft) 0);animation:var(--anim-anello,none)}
+.anello span{width:72px;height:72px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:800;font-size:20px;font-family:var(--titoli)}
+@property --p{syntax:'<number>';inherits:true;initial-value:0}
+@keyframes riempi{from{--p:0}}
+.interroga{display:grid;gap:14px}
+.docente{display:flex;align-items:center;gap:12px}
+.chi{font-weight:700;color:var(--mute);font-size:14px;text-transform:var(--maiusc,none);letter-spacing:var(--spazio,0)}
+.voce{display:flex;align-items:center;gap:4px;height:40px;width:52px;justify-content:center;border-radius:var(--r-voce);background:var(--soft)}
+.voce i{width:5px;height:10px;border-radius:3px;background:var(--acc);animation:parla 1s ease-in-out infinite}
+.voce i:nth-child(2){animation-delay:-.2s}.voce i:nth-child(3){animation-delay:-.45s}.voce i:nth-child(4){animation-delay:-.1s}.voce i:nth-child(5){animation-delay:-.6s}
+@keyframes parla{0%,100%{height:8px}50%{height:28px}}
+.domanda{font-family:var(--domanda);font-size:22px;line-height:1.35}
+.grafico{margin:0;padding:12px;border-radius:calc(var(--r-card) - 6px);background:var(--soft)}
+.grafico svg{display:block;width:100%;height:110px}
+.grafico path{fill:none;stroke:var(--acc);stroke-width:3;stroke-linejoin:round}
+.grafico figcaption{font-size:13px;color:var(--mute);margin-top:6px}
+.risposta{display:flex;align-items:center;gap:14px}
+.mic{position:relative;width:60px;height:60px;border-radius:50%;border:0;background:var(--acc);flex:none}
+.mic svg{width:28px;height:28px;fill:none;stroke:var(--su-acc);stroke-width:2.2;stroke-linecap:round}
+.livello{position:absolute;inset:-6px;border-radius:50%;border:3px solid var(--acc);opacity:.35;animation:ascolta 1.6s ease-out infinite}
+@keyframes ascolta{from{transform:scale(.9);opacity:.6}to{transform:scale(1.25);opacity:0}}
+.verbale{display:flex;gap:20px;align-items:center}
+.verbale h3{font-size:18px;margin-bottom:4px}
+.voto{font-family:var(--titoli);font-size:52px;font-weight:800;line-height:1;color:var(--acc)}
+.voto small{font-size:20px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (max-width:900px){.coppia{grid-template-columns:1fr}}
