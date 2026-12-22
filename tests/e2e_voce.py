@@ -122,7 +122,12 @@ try:
         page.wait_for_selector("#az-used")
         ok(page.get_attribute("[data-act=kvPick][data-k=isabella]", "aria-pressed") == "true", "Isabella becomes the voice")
         ok("su 500.000" in page.inner_text("#az-used"), f"free characters shown: {page.inner_text('#az-used')}")
-        page.locator("#az-used").scroll_into_view_if_needed()
+        for _ in range(5):  # solo per lo screenshot: le Impostazioni possono ridisegnarsi proprio ora (stato delle AI)
+            try:
+                page.locator("#az-used").scroll_into_view_if_needed(timeout=2000)
+                break
+            except Exception:
+                time.sleep(0.3)
         page.screenshot(path=str(OUT / "v6-impostazioni-azure.png"))
         n = len(AZ.seen)
         page.click("[data-act=kvPick][data-k=diego]")
