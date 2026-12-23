@@ -62,6 +62,19 @@ def real_given(system):
     return re.findall(r"^- A\d+: (.*)$", system.split("DOMANDE VERE")[1].split("\n\n")[0], re.M)
 
 
+def start_exam(page):
+    """Inizia e aspetta il prompt NUOVO dell'esame; la prova del microfono può comparire in ritardo sui server lenti."""
+    n0 = len(exam_prompts()) if LOG.exists() else 0
+    page.click("[data-act=start]")
+    for _ in range(300):
+        if page.locator("#mc-skip").is_visible():
+            page.click("#mc-skip")
+        if LOG.exists() and len(exam_prompts()) > n0:
+            return exam_prompts()[-1]
+        time.sleep(0.1)
+    raise AssertionError("l'interrogazione non è partita")
+
+
 SHIG = "La Shigella causa dissenteria bacillare"
 REAL = ["Shigella", "Dissenteria bacillare: come si presenta?", "Trasmissione della Shigella",
         "Micosi da Candida", "Funghi opportunisti negli immunodepressi", "Malaria"]
@@ -134,15 +147,7 @@ try:
         page.click("[data-act=nq][data-k='4']")
         ok(page.inner_text("#su-real") == "5 sugli argomenti scelti: ne uso 4, prima quelle mai fatte", f"setup says how many ({page.inner_text('#su-real')!r})")
         page.screenshot(path=str(OUT / "c2-prima-di-iniziare.png"))
-        page.click("[data-act=start]")
-        if page.locator("#mc-skip").count():
-            page.click("#mc-skip")
-        page.wait_for_selector("#v-session:not([hidden])")
-        for _ in range(50):
-            if exam_prompts():
-                break
-            time.sleep(0.2)
-        first = real_given(exam_prompts()[-1])
+        first = real_given(start_exam(page))
         ok(len(first) == 4 and "Malaria" not in first, f"exam with 4 questions: 4 linked real questions, never the unlinked one ({first})")
         ok("trasformala in una vera domanda da orale" in exam_prompts()[-1], "a one-word item becomes an oral question")
         for _ in range(100):  # «già fatte» salvate prima di uscire (sui server lenti dei collaudi serve aspettarlo)
@@ -160,13 +165,7 @@ try:
         page.check("#pk-t-shig")
         page.check("#pk-t-mic")
         page.click("[data-act=nq][data-k='4']")
-        n0 = len(exam_prompts())
-        page.click("[data-act=start]")
-        for _ in range(50):
-            if len(exam_prompts()) > n0:
-                break
-            time.sleep(0.2)
-        second = real_given(exam_prompts()[-1])
+        second = real_given(start_exam(page))
         left = [q for q in REAL[:5] if q not in first]
         ok(second[:len(left)] == left or set(left) <= set(second), f"second exam: the never-asked ones come first ({second}, left {left})")
 
