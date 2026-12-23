@@ -8,7 +8,7 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 | 0 | Sviluppo più leggero: CLAUDE.md corto, storico a parte, `run_all.py --solo/--breve` | fatta |
 | 1 | Lettura delle domande: voci brevi, elenchi di argomenti, legature rotte, niente scarti in silenzio | fatta |
 | 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | fatta |
-| 3 | Barra di caricamento condivisa, passi, «Annulla» vero | da fare |
+| 3 | Barra di caricamento condivisa, passi, «Annulla» vero | fatta |
 | 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | da fare |
 | 5 | Domande vere collegate agli argomenti | da fare |
 | C | Collaudi, suite completa, revisione ECC, pubblicazione | da fare |
@@ -50,6 +50,12 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 - Mostra il nome del file e il passo in corso, che arriva dal server con un lavoro (`start_job`).
 - La percentuale si vede solo se è vera. Rispetta «riduci animazioni». Dopo 20 s dice «Ci sta mettendo più del solito».
 - «Annulla» ferma davvero la lettura e il link resta nel campo; alla fine si apre l'anteprima.
+
+**Fase 3 fatta.**
+- `?job=1` su `/api/real/file` e `/api/real/google` restituisce un lavoro (`App.real_job`) con i passi in `message` e `pct` vera durante lo scaricamento da Google.
+- `domande.Cancelled` ferma lo scaricamento tra un pezzo da 64 kB e l'altro; il `cancel` arriva fino all'AI.
+- Nella pagina: `progBox` (condiviso con «Aggiungi materiale»), `realJob`, `realStop`.
+- Il messaggio dopo 20 s non ha un collaudo automatico (servirebbe aspettare 20 s).
 
 ## Fase 4. Avvisi
 - Gli errori che chiedono un'azione aprono una finestra al centro, oppure entrano nella finestra già aperta. Si chiude con Esc e il focus torna dov'era; è letta dai lettori di schermo (`role=alertdialog`).

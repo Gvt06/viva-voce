@@ -23,6 +23,9 @@ OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-domande-"))
 
 
+SENT = []
+
+
 class FakeGoogle(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -34,11 +37,25 @@ class FakeGoogle(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         body = "Cos'è la pressione oncotica?\nDescriva la pompa sodio-potassio\n".encode()
+        slow = "/LENTO" in self.path
+        if slow:  # Google lento: 10 pezzi da 64 kB, uno ogni 0,4 s (o 1,5 s se è quello da annullare)
+            body = body.ljust(10 * 65536, b"\n")
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if not slow:
+            self.wfile.write(body)
+            return
+        pause = 1.5 if "ANNULLA" in self.path else 0.4
+        try:
+            for k in range(0, len(body), 65536):
+                self.wfile.write(body[k:k + 65536])
+                self.wfile.flush()
+                time.sleep(pause)
+            SENT.append(self.path)
+        except OSError:
+            pass  # Viva voce ha chiuso: annullato davvero
 
 
 g = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeGoogle)
@@ -155,6 +172,30 @@ try:
         ok(True, "private Google file: explains how to download it")
         page.screenshot(path=str(OUT / "q3-google-privato.png"))
         open_q(page) if not page.locator("#rq-url").is_visible() else None
+        print("== Google lento, poi annullato")
+        page.fill("#rq-url", "https://docs.google.com/document/d/LENTO" + "x" * 25 + "/edit")
+        page.click("[data-act=realLink]")
+        page.wait_for_selector("#rq-p2 .prog", timeout=3000)
+        ok(page.is_disabled("[data-act=realLink]") and "Link Google" in page.inner_text("#rq-p2"), "progress appears right where clicked, button disabled")
+        page.wait_for_selector("#rq-p2 .pbar[aria-valuenow]", timeout=10000)
+        ok("Scarico il documento da Google" in page.inner_text("#rq-p2"), f"real step and true percentage: {page.inner_text('#rq-p2')!r}")
+        page.screenshot(path=str(OUT / "q7-google-lento.png"))
+        page.wait_for_selector("#m-title:has-text('trovate')", timeout=20000)
+        ok(page.locator(".rq-prev .rp-t").count() == 2, "slow Google file read in the end, preview opens")
+        page.click("#m-body [data-act=close]")
+        open_q(page)
+        link = "https://docs.google.com/document/d/LENTOANNULLA" + "x" * 25 + "/edit"
+        page.fill("#rq-url", link)
+        page.click("[data-act=realLink]")
+        page.wait_for_selector("#rq-p2 [data-act=realStop]", timeout=3000)
+        page.wait_for_timeout(1000)
+        t0 = time.time()
+        page.click("#rq-p2 [data-act=realStop]")
+        page.wait_for_selector("#rq-p2 .prog", state="detached", timeout=6000)
+        ok(time.time() - t0 < 5 and page.input_value("#rq-url") == link and not page.is_disabled("[data-act=realLink]")
+           and page.locator(".rq-prev").count() == 0, "«Annulla» stops the reading and keeps the link in the field")
+        time.sleep(2)
+        ok(not any("ANNULLA" in x for x in SENT), "the download really stopped (Google fake did not finish sending)")
         page.fill("#rq-url", "https://docs.google.com/document/d/PUBBLICO" + "x" * 25 + "/edit?usp=sharing")
         page.click("[data-act=realLink]")
         page.wait_for_selector("#m-title:has-text('trovate')", timeout=20000)

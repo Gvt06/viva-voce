@@ -434,8 +434,13 @@ def _host_ok(url: str) -> bool:
     return h == "docs.google.com" or h.endswith(".googleusercontent.com")
 
 
-def fetch_google(link: str) -> tuple[str, bytes]:
-    """Scarica un file condiviso con «Chiunque abbia il link», senza accedere a Google. Ritorna (nome, dati)."""
+class Cancelled(Exception):
+    """Lo studente ha premuto «Annulla»."""
+
+
+def fetch_google(link: str, cancel=None, on_pct=None) -> tuple[str, bytes]:
+    """Scarica un file condiviso con «Chiunque abbia il link», senza accedere a Google. Ritorna (nome, dati).
+    cancel (threading.Event) ferma lo scaricamento tra un pezzo e l'altro; on_pct riceve la percentuale, se Google dice la lunghezza."""
     url, fmt = google_export(link)
     for _ in range(5):
         req = urllib.request.Request(url, headers={"User-Agent": "VivaVoce"})
@@ -460,7 +465,18 @@ def fetch_google(link: str) -> tuple[str, bytes]:
             with r:
                 if "text/html" in (r.headers.get("Content-Type") or ""):
                     raise ValueError(PRIVATE)  # pagina d'accesso al posto del file
-                data = r.read(MAX_FILE + 1)
+                total = int(r.headers.get("Content-Length") or 0)
+                buf = bytearray()
+                while len(buf) <= MAX_FILE:
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+                    piece = r.read(min(64 << 10, MAX_FILE + 1 - len(buf)))
+                    if not piece:
+                        break
+                    buf += piece
+                    if on_pct and total:
+                        on_pct(min(100, len(buf) * 100 // total))
+                data = bytes(buf)
         except (TimeoutError, OSError, http.client.HTTPException):
             raise ValueError("Google non ha finito di mandare il file: riprova tra poco.") from None
         if len(data) > MAX_FILE:

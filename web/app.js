@@ -58,7 +58,7 @@ const ART = (() => {
 /* ================================================================ stato */
 const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new Map(), figures: new Map(), sessions: new Map(),
   settings: {...DEF}, current: null, prov: null, home: '', view: 'home', subj: null, sess: null, rep: null, job: null, cfg: null,
-  homeQ: {mode: 'esame', sid: null}, open: new Set(), tf: 'all', explain: null};
+  homeQ: {mode: 'esame', sid: null}, open: new Set(), tf: 'all', explain: null, realJobs: new Set()};
 
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
@@ -1067,7 +1067,7 @@ function modalMaterial(sid) {
   <label>Titolo<input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>
   <label class="sr" for="f-mtext">Testo</label><textarea id="f-mtext" rows="5" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea>
   <label class="check"><input type="checkbox" id="f-auto" checked> Ricava subito argomenti e grafici (con ${esc(aiName() || "l'AI collegata")}, circa un minuto per parte)</label>
-  <p class="fmsg" id="f-msg"></p>
+  <p class="fmsg" id="f-msg"></p><div id="f-prog"></div>
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-add">Aggiungi</button></div>`);
   let picked = [];
   const show = () => { $('#f-list').innerHTML = picked.map(f => `<li>${esc(f.name)} <span class="mute">· ${Math.max(1, Math.round(f.size / 1024))} KB</span></li>`).join(''); };
@@ -1079,9 +1079,10 @@ function modalMaterial(sid) {
   $('#f-add').onclick = async () => {
     const pasted = $('#f-mtext').value.trim(), title = $('#f-mtitle').value.trim();
     if (!picked.length && !pasted) { msg('Scegli un file o incolla un testo.'); return; }
-    modalBusy(true);
-    const res = await addMaterials(subj, picked, pasted, title, msg);
-    modalBusy(false);
+    modalBusy(true); msg('');
+    const set = progBox($('#f-prog'), '');
+    const res = await addMaterials(subj, picked, pasted, title, t => set(t, null));
+    set.done(); modalBusy(false);
     if (!res.made.length) { msg(res.fails.join(' ') || 'Nessun materiale aggiunto.'); return; }
     const auto = $('#f-auto').checked;
     closeModal();
@@ -1533,38 +1534,83 @@ const REAL_ACCEPT = '.pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.png,.jpg,.jpeg';
 const REAL_FILE_MAX = 20 * 1024 * 1024;
 const realKey = q => q.toLowerCase().replace(/[^\p{L}\p{N}<>=+−%]+/gu, ' ').trim();  // come _qnorm: «< 60» e «> 60» sono diverse
 /* Domande da file o da link: il server le legge e le controlla, qui si sceglie cosa tenere. Niente si salva prima di «Aggiungi». */
-async function realRead(jobs) {
+/* barra di avanzamento: la stessa per il materiale di studio e per le domande d'esame.
+   Percentuale solo se vera (pct), altrimenti barra animata senza numero; dopo 20 s lo dice. */
+const SLOW_MS = 20000;
+function progBox(box, name, stopAct) {
+  if (!box) return Object.assign(() => {}, {done() {}});
+  box.innerHTML = `<div class="prog"><p class="small"><b class="pg-n"></b> <span class="pg-s" role="status"></span></p><div class="busybar" role="progressbar"></div><p class="small mute pg-slow" hidden>Ci sta mettendo più del solito.</p>${stopAct ? `<button class="btn sm" type="button" data-act="${stopAct}">Annulla</button>` : ''}</div>`;
+  const t0 = Date.now(), inBox = q => box.querySelector(q);
+  inBox('.pg-n').textContent = name || '';
+  const tick = setInterval(() => { const sl = inBox('.pg-slow'); if (sl) sl.hidden = Date.now() - t0 < SLOW_MS; }, 1000);
+  const set = (step, pct) => {
+    const st = inBox('.pg-s'), bar = inBox('[role=progressbar]'); if (!st) return;
+    const said = pct == null ? step : `${step}: ${pct}%`;
+    if (st.textContent !== said) st.textContent = said;
+    bar.setAttribute('aria-label', step);
+    if (pct == null) { bar.className = 'busybar'; bar.textContent = ''; bar.removeAttribute('aria-valuenow'); return; }
+    bar.className = 'pbar'; bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.setAttribute('aria-valuenow', pct);
+    if (!bar.firstChild) bar.append(document.createElement('span'));
+    bar.firstChild.style.width = `${pct}%`;
+  };
+  set.done = () => { clearInterval(tick); box.textContent = ''; };
+  return set;
+}
+/* un lavoro di lettura delle domande sul server: segue il passo in corso, «Annulla» lo ferma davvero */
+async function realJob(path, body, raw, set) {
+  const {job} = await api('POST', `${path}&job=1`, body, raw);
+  S.realJobs.add(job);
+  let fails = 0;
+  try {
+    for (;;) {
+      await sleep(400);
+      let st;
+      try { st = await api('GET', `/api/jobs/${job}`); fails = 0; } catch (e) { if (++fails < 10) continue; throw e; }
+      set(st.message, st.pct ?? null);
+      if (st.status === 'done') return st.result;
+      if (st.status !== 'running') throw Object.assign(new Error(st.error || 'Lettura non riuscita.'), {code: st.code});
+    }
+  } finally { S.realJobs.delete(job); }
+}
+async function realRead(jobs, slot) {
   if (S.realBusy) { note('Sto ancora leggendo le domande: aspetta un momento.'); return; }
-  const sid = S.subj, items = [], errs = [], warn = [], seen = new Set();
-  const gone = [];
-  let read = 0;
-  S.realBusy = true;
+  const sid = S.subj, items = [], errs = [], warn = [], seen = new Set(), gone = [];
+  let read = 0, stopped = false, priv = false;
+  S.realBusy = true; S.realStop = false;
+  const btns = $$('#m-body .rq-modes button');
+  btns.forEach(b => { b.disabled = true; });
   $('#rq-drop')?.setAttribute('aria-busy', 'true');
-  note(jobs.length > 1 ? `Leggo ${jobs.length} file…` : 'Leggo le domande…');
   for (const [label, go] of jobs) {
+    if (S.realStop) { stopped = true; break; }
+    const set = progBox($(`#m-body #${slot}`), label, 'realStop');
+    set('Invio il file', null);
     try {
-      const r = await go();
+      const r = await go(set);
       read += r.read || 0; warn.push(...(r.warn || []));
       gone.push(...(r.discarded || []));
       for (const q of r.questions || []) {
         if (seen.has(realKey(q))) { gone.push({q, why: 'doppia: è anche in un altro file'}); continue; }
         seen.add(realKey(q)); items.push({q, check: r.via === 'immagine', marks: r.marks?.[q] || []});
       }
-    } catch (e) { errs.push(e.message); }
+    } catch (e) {
+      if (e.code === 'cancelled') stopped = true; else { errs.push(e.message); priv ||= e.code === 'private'; }
+    } finally { set.done(); }
   }
   S.realBusy = false;
+  btns.forEach(b => { b.disabled = false; });
   $('#rq-drop')?.removeAttribute('aria-busy');
-  if (S.subj !== sid || S.view !== 'subject' || !($('#modal').hidden || $('#m-body .rq-modes'))) {
-    note(items.length ? 'Domande lette, ma nel frattempo hai cambiato schermata: riprova dalla materia.' : '', !!items.length); return;
+  if (S.subj !== sid || S.view !== 'subject' || !$('#m-body .rq-modes')) {
+    if (items.length) note('Domande lette, ma nel frattempo hai chiuso la finestra: riprova da «Domande d\'esame».'); return;
   }
-  if (!items.length && !gone.length) { note(errs.join(' ') || 'Non ho trovato domande.', !!errs.length); return; }
-  note('');
-  realPreview(items, {gone, read, errs: [...errs, ...warn]});
+  if (stopped && !items.length) { note('Lettura annullata.'); return; }
+  if (!items.length && !gone.length) { realFail(errs.join(' ') || 'Non ho trovato domande.', priv); return; }
+  realPreview(items, {gone, read, errs: [...errs, ...warn, stopped ? 'Lettura annullata: ti mostro solo i file già letti.' : ''].filter(Boolean)});
 }
+function realFail(text, priv) { note(text, true); }
 function realFiles(files) {
   const sid = encodeURIComponent(S.subj);
-  realRead(files.map(f => [f.name, () => f.size > REAL_FILE_MAX ? Promise.reject({message: `«${f.name}» è troppo grande (più di 20 MB).`})
-    : api('POST', `/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true)]));
+  realRead(files.map(f => [f.name, set => f.size > REAL_FILE_MAX ? Promise.reject(new Error(`«${f.name}» è troppo grande (più di 20 MB).`))
+    : realJob(`/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true, set)]), 'rq-p1');
 }
 const RP_MARK = {riparata: 'riparata', incerta: 'incerta'};
 function rpRow(it, i) {
@@ -1612,14 +1658,14 @@ function modalRealAdd() {
     <div class="rq-modes">
     <section aria-labelledby="rq-m1"><h3 id="rq-m1">Carica file</h3>
       <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" tabindex="-1"><span>Trascina qui i file, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot.</span></label>
-      <button class="btn pri" type="button" data-act="realPick">Carica file</button></section>
+      <button class="btn pri" type="button" data-act="realPick">Carica file</button><div class="rq-p" id="rq-p1"></div></section>
     <section aria-labelledby="rq-m2"><h3 id="rq-m2">Incolla un link Google</h3>
       <label class="sr" for="rq-url">Link di Google Documenti o Fogli</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn" type="button" data-act="realLink">Leggi il link</button></div>
-      <p class="small mute" id="rq-url-d">Documenti o Fogli condivisi con «Chiunque abbia il link». Viva voce non accede al tuo account Google.</p></section>
+      <p class="small mute" id="rq-url-d">Documenti o Fogli condivisi con «Chiunque abbia il link». Viva voce non accede al tuo account Google.</p><div class="rq-p" id="rq-p2"></div></section>
     <section aria-labelledby="rq-m3"><h3 id="rq-m3">Scrivi o incolla il testo</h3>
       <label class="sr" for="rq-text">Domande, una per riga</label><textarea id="rq-text" rows="4" placeholder="Una domanda o un argomento per riga, anche numerati."></textarea>
-      <button class="btn" type="button" data-act="realText">Leggi il testo</button></section>
-    </div><div id="rq-prog"></div>
+      <button class="btn" type="button" data-act="realText">Leggi il testo</button><div class="rq-p" id="rq-p3"></div></section>
+    </div>
     <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button></div>`);
 }
 function modalRealEdit() {
@@ -2176,7 +2222,11 @@ const ACT = {
     const t = $('#rq-text').value.trim();
     if (!t) { note('Scrivi o incolla prima le domande, una per riga.', true); $('#rq-text').focus(); return; }
     const sid = encodeURIComponent(S.subj);
-    realRead([['testo scritto', () => api('POST', `/api/real/file?subject=${sid}&name=testo.txt`, new Blob([t], {type: 'text/plain'}), true)]]);
+    realRead([['Testo scritto', set => realJob(`/api/real/file?subject=${sid}&name=testo.txt`, new Blob([t], {type: 'text/plain'}), true, set)]], 'rq-p3');
+  },
+  realStop: b => {
+    S.realStop = true; b.disabled = true; b.textContent = 'Annullo…';
+    for (const id of S.realJobs) api('POST', `/api/jobs/${id}/cancel`).catch(() => {});
   },
   realRecover: b => {
     const P = S.realPrev, g = P?.gone[+b.dataset.k]; if (!g) return;
@@ -2190,7 +2240,7 @@ const ACT = {
     if (!$('#rq-url')) return;
     const url = $('#rq-url').value.trim();
     if (!url) { note('Incolla prima il link del documento o del foglio Google.', true); $('#rq-url').focus(); return; }
-    realRead([['il link Google', () => api('POST', `/api/real/google?subject=${encodeURIComponent(S.subj)}`, {url})]]);
+    realRead([['Link Google', set => realJob(`/api/real/google?subject=${encodeURIComponent(S.subj)}`, {url}, false, set)]], 'rq-p2');
   },
   realAdd: async () => {
     const s = S.subjects.get(S.subj), picked = realPicked(); if (!s || !picked.length) return;
