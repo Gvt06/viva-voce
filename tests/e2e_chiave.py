@@ -73,7 +73,10 @@ try:
         page.screenshot(path=str(OUT / "k1-piano-o-chiave.png"))
         page.click("#m-body [data-k=piano]")
         page.wait_for_selector("#modal", state="hidden")
-        page.wait_for_timeout(500)
+        try:  # la nota arriva dopo il controllo delle AI, che su un PC lento dura più di mezzo secondo
+            page.wait_for_function("document.querySelector('#note').textContent.includes('Riprova')", timeout=10000)
+        except Exception:
+            pass
         ok("Riprova" in page.inner_text("#note"), f"after the choice: retry ({page.inner_text('#note')!r})")
         page.click("#ex-regen")
         page.wait_for_function("document.querySelector('#ex-body') && document.querySelector('#ex-body').innerText.length > 20", timeout=20000)

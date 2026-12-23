@@ -264,6 +264,8 @@ try:
        f"materiale eliminato durante l'analisi: analisi fermata ({st['status']}), nessun argomento orfano")
 
     print("materie pronte da condividere")
+    subj1 = next(x for x in state()["subjects"] if x["id"] == "subj-1")
+    call("PUT", "/api/doc/subjects/subj-1", dict(subj1, real=["Mi parli del diagramma di Wiggers", "Cos'è la legge di\n\n  Frank-Starling?"]))
     before = state()
     n_t = len([t for t in before["topics"] if t["subjectId"] == "subj-1"])
     n_f = len([f for f in before["figures"] if f["subjectId"] == "subj-1"])
@@ -274,8 +276,17 @@ try:
         pk = json.loads(z.read("pacchetto.json"))
         ok(not pk["figure"] and not any(n.startswith("figure/") for n in z.namelist()) and not any(a["figures"] for a in pk["argomenti"]),
            "senza scelta esplicita i grafici delle slide restano fuori")
+        ok(pk["materia"]["domande_vere"] == ["Mi parli del diagramma di Wiggers", "Cos'è la legge di Frank-Starling?"],
+           "le domande vere viaggiano nel pacchetto, anche senza slide")
     s, b = call("POST", "/api/import", raw=plain)
     ok(s == 200 and json.loads(b)["topics"] == n_t and json.loads(b)["figures"] == 0, f"pacchetto senza grafici importato: {b[:120]}")
+    imp = next(x for x in state()["subjects"] if x["id"] == json.loads(b)["subject"])
+    ok(len(imp.get("real", [])) == 2, "materia importata: domande vere comprese")
+    call("PUT", "/api/doc/subjects/subj-2", {"id": "subj-2", "name": "Altra", "at": 2, "real": ["mi parli del diagramma di wiggers", "Domanda solo mia"]})
+    s, b = call("POST", "/api/import?subject=subj-2", raw=plain)
+    merged = next(x for x in state()["subjects"] if x["id"] == "subj-2").get("real")
+    ok(s == 200 and merged == ["mi parli del diagramma di wiggers", "Domanda solo mia", "Cos'è la legge di Frank-Starling?"],
+       f"importata in una materia esistente: domande unite senza doppioni ({merged})")
     with urllib.request.urlopen(urllib.request.Request(B + "/api/export/subj-1?figure=1", headers={"X-VV-Token": app.token})) as resp:
         cd, pack = resp.headers["Content-Disposition"], resp.read()
     ok("Fisiologia.vivavoce" in urllib.parse.unquote(cd), f"esportata: {urllib.parse.unquote(cd)}")

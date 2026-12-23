@@ -165,8 +165,8 @@ const qs = new Map();
 const chain = (k, fn) => { const p = (qs.get(k) || Promise.resolve()).catch(() => {}).then(fn); qs.set(k, p); return p; };
 async function put(c, o) {
   S[c].set(o.id, o); schedule();
-  try { await chain(c + '/' + o.id, () => api('PUT', `/api/doc/${c}/${encodeURIComponent(o.id)}`, o)); }
-  catch (e) { note('Salvataggio non riuscito: ' + e.message, true); }
+  try { await chain(c + '/' + o.id, () => api('PUT', `/api/doc/${c}/${encodeURIComponent(o.id)}`, o)); return true; }
+  catch (e) { note('Salvataggio non riuscito: ' + e.message, true); return false; }
 }
 async function del(c, id) {
   S[c].delete(id); schedule();
@@ -534,6 +534,29 @@ function topicBlock(t, code, gaps, figs) {
 }
 const notesLine = subj => subj.notes ? `\nIl docente interroga così: ${subj.notes} Tienine conto nei punti.` : '';
 const START = 'Inizia ora: saluta lo studente in una frase e fai la prima domanda.';
+/* Domande vere degli esami passati (scritte dallo studente nella materia, una per riga). In Esame e in Allenamento il docente
+   ne riceve al massimo metà delle domande principali, scelte a caso: così non può superare la metà e ogni volta cambiano. */
+const REAL_MAX = 200, REAL_LEN = 300;
+const realOf = subj => (Array.isArray(subj?.real) ? subj.real : []).filter(q => typeof q === 'string').map(q => q.replace(/\s+/g, ' ').trim()).filter(Boolean);
+// una riga per domanda: tolgo solo i segni d'elenco seguiti da uno spazio («- », «2) »), non «-70 mV» né «2,3-DPG»
+const realLines = text => {
+  const out = [], seen = new Set();
+  let cut = 0;
+  for (const line of text.split('\n')) {
+    let q = line.replace(/^\s*(?:[-•*]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim();
+    if (!q || seen.has(q.toLowerCase())) continue;
+    if (q.length > REAL_LEN) { q = q.slice(0, REAL_LEN); cut++; }
+    seen.add(q.toLowerCase()); out.push(q);
+  }
+  return {real: out.slice(0, REAL_MAX), cut, dropped: Math.max(0, out.length - REAL_MAX)};
+};
+function realBlock(subj, cfg) {
+  const k = Math.floor(cfg.n / 2), all = realOf(subj);
+  if (!['esame', 'allenamento'].includes(cfg.mode) || !k || !all.length) return '';
+  const pool = [...all], pick = [];
+  while (pick.length < k && pool.length) pick.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);  // senza preferenze
+  return `DOMANDE VERE DEGLI ESAMI PASSATI (riferite dagli studenti). Puoi usarne come domande principali al massimo ${pick.length === 1 ? 'questa' : `${pick.length} di queste`}, ognuna una volta sola e con parole tue se serve: le altre domande principali vengono dagli argomenti. Usale solo se riguardano un argomento di questa sessione, e indica il codice di quell'argomento.\n${pick.map(q => '- ' + q).join('\n')}`;
+}
 function promptExam(subj, cfg, tl, others, figsByTopic) {
   const m = MODES[cfg.mode], anyFig = figsByTopic.some(x => x.length);
   return [
@@ -542,6 +565,7 @@ function promptExam(subj, cfg, tl, others, figsByTopic) {
 subj.notes ? `COME INTERROGA IL DOCENTE VERO (imitalo): ${subj.notes}` : '',
 `MODALITÀ: ${m.rules}`,
 `ARGOMENTI DI QUESTA SESSIONE, con i punti che una risposta completa deve toccare. Vengono dal materiale del corso: chiedi ciò che c'è qui, con il livello di dettaglio indicato.\n\n${tl.map((t, i) => topicBlock(t, 'A' + (i + 1), cfg.mode === 'lacune', figsByTopic[i])).join('\n\n')}`,
+realBlock(subj, cfg),
 others.length ? `ALTRI ARGOMENTI DEL CORSO (solo per brevi collegamenti, non interrogarli a fondo): ${others.slice(0, 80).join('; ')}.` : '',
 anyFig ? `FIGURE
 Alcuni argomenti hanno figure tratte dalle slide del corso (codici G1, G2…). Usale come all'orale vero: ${cfg.mode === 'flash' ? 'alcune domande flash possono partire da una figura' : 'fai almeno una domanda che parte da una figura'} ("Guardi questo grafico: mi descrive cosa succede in questa fase?"). Per mostrarla allo studente metti il suo codice in "figura" nel JSON: la vede sullo schermo mentre parli, finché non passi a un'altra domanda principale. Non descrivere a voce ciò che la figura mostra: è proprio ciò che deve dire lo studente. Valuta la risposta usando la descrizione della figura.${m.model ? ' Nella risposta modello, se una figura aiuta a capire, indicane il codice in "figura_spiegazione".' : ''}` : '',
@@ -1503,6 +1527,14 @@ function daysHTML() {
 function figGrid(figs) {
   return `<div class="figs">${figs.map(f => `<figure class="fig"><button type="button" data-act="zoom" data-id="${esc(f.id)}" aria-label="Ingrandisci ${esc(f.title || 'figura')}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}</figcaption></figure>`).join('')}</div>`;
 }
+function realBox(s) {
+  const saved = realOf(s), v = S.realDrafts?.[s.id] ?? saved.join('\n');
+  return `<section class="real" aria-labelledby="rq-h"><h2 id="rq-h">Domande vere degli esami</h2>
+    <p class="small mute" id="rq-d">Le domande che il docente ha fatto davvero, una per riga (fino a ${REAL_MAX}). In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali; le altre vengono dagli argomenti. Puoi condividerle senza le slide.</p>
+    <label class="sr" for="rq">Domande vere, una per riga</label>
+    <textarea id="rq" rows="5" aria-describedby="rq-d" placeholder="Per esempio: Mi disegni il diagramma di Wiggers e mi spieghi quando si apre la valvola aortica.">${esc(v)}</textarea>
+    <div class="row"><button class="btn sm pri" type="button" data-act="realSave">Salva le domande</button>${saved.length ? `<button class="btn sm" type="button" data-act="realCopy">Copia le domande (${saved.length})</button>` : ''}</div></section>`;
+}
 function renderSubject() {
   if (busyField('subject')) return;  // «Altro» aperto: non lo chiudo con un nuovo disegno
   const el = $('#v-subject'), s = S.subjects.get(S.subj);
@@ -1559,6 +1591,7 @@ function renderSubject() {
         <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button></div>
       </div>` : ''}</li>`; }).join('')}</ul>
     ${tops.length ? '' : '<p class="mute">Nessun argomento in questo filtro.</p>'}` : `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`}
+    ${realBox(s)}
     <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p>
   </div></section>`;
 }
@@ -1904,7 +1937,7 @@ const ACT = {
     const s = S.subjects.get(S.subj); if (!s) return;
     const nf = [...S.figures.values()].filter(f => f.subjectId === s.id).length;
     openModal(`<h2 id="m-title">Esporta per gli amici</h2>
-      <p>Il file contiene gli argomenti, i punti attesi e le domande tipo. I tuoi progressi e i tuoi voti no.</p>
+      <p>Il file contiene gli argomenti, i punti attesi, le domande tipo e le domande vere che hai scritto. I tuoi progressi e i tuoi voti no.</p>
       ${nf ? `<label class="check"><input type="checkbox" id="ex-figs"> Includi anche i grafici (${nf})</label>
       <p class="small mute">I grafici sono ritagliati dalle slide del tuo corso: includili solo se hai il permesso di condividerle.</p>` : ''}
       <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="exportGo">Esporta</button></div>`);
@@ -2028,6 +2061,19 @@ const ACT = {
   repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
   repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, how: 'rec', picked: [], preview: [], key: ''}; go('setup'); },
   repCopy: () => S.rep && copyReport(S.rep),
+  realSave: async () => {
+    const s = S.subjects.get(S.subj); if (!s) return;
+    const {real, cut, dropped} = realLines($('#rq').value);
+    if (!await put('subjects', {...s, real})) return;  // salvataggio non riuscito: la bozza resta e l'avviso pure
+    delete S.realDrafts?.[s.id]; renderSubject();
+    const extra = [cut ? `${plural(cut, 'domanda accorciata', 'domande accorciate')} a ${REAL_LEN} caratteri` : '', dropped ? `${dropped} oltre le ${REAL_MAX} non salvate` : ''].filter(Boolean).join(', ');
+    note((real.length ? `${plural(real.length, 'domanda vera salvata', 'domande vere salvate')}.` : 'Domande vere tolte.') + (extra ? ` Attenzione: ${extra}.` : ''));
+  },
+  realCopy: async () => {
+    const s = S.subjects.get(S.subj), real = realOf(s);
+    try { await navigator.clipboard.writeText(`Domande vere dell'esame di ${s.name}\n\n` + real.map(q => '- ' + q).join('\n')); note('Domande copiate: incollale dove vuoi.'); }
+    catch { note('Non riesco a copiare: seleziona il testo nel riquadro e copialo a mano.', true); }
+  },
   // «Non sono d'accordo»: una correzione nuova e separata, una volta sola. Chi corregge riceve la stessa richiesta della
   // prima volta, senza sapere del ricorso né del primo voto, e senza le valutazioni parziali date durante l'interrogazione.
   repAppeal: async b => {
@@ -2109,6 +2155,7 @@ $('#mic').addEventListener('click', micClick);
 $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
+$('#v-subject').addEventListener('input', e => { if (e.target.id === 'rq') S.realDrafts = {...S.realDrafts, [S.subj]: e.target.value}; });
 $('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
 $('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? La fascia di voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });

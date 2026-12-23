@@ -204,7 +204,7 @@ Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il 
 | 2 | ChatGPT ufficiale con «Sign in with ChatGPT» | fatta |
 | 3 | Interrogazione a voce: microfono al centro, voto come fascia | fatta |
 | 4 | Fiducia: fonte esatta di ogni punto, «Non sono d'accordo» | fatta |
-| 5 | Domande vere della materia; icone nei colori dell'app | da fare |
+| 5 | Domande vere della materia; icone nei colori dell'app | fatta |
 
 ## Fase 1: cosa è permesso (letto il 23 dicembre 2026)
 
@@ -338,6 +338,31 @@ Conseguenza: la fase 2 sostituisce Codex con «Sign in with ChatGPT» a registra
 - **Da provare a mano.**
   - Un'analisi vera su un PDF di slide: quante fonti l'AI azzecca.
   - Con Gemini e le AI gratuite, se la risposta più lunga (una frase per punto) supera i loro limiti.
+
+## Fase 5: come è andata
+
+- **Domande vere.**
+  - Nella pagina della materia c'è il riquadro «Domande vere degli esami»: una domanda per riga, al massimo 200 da 300 caratteri.
+  - Al salvataggio si tolgono i segni d'elenco seguiti da uno spazio («- », «2) »), ma restano «-70 mV» e «2,3-DPG». I doppioni si tolgono senza badare alle maiuscole.
+  - Se una domanda viene accorciata o scartata, il messaggio lo dice.
+  - Se il salvataggio non riesce, la bozza resta. Le bozze non salvate restano anche durante i ridisegni dell'analisi, una per materia.
+- **Al massimo metà.**
+  - In Esame e in Allenamento il docente riceve al massimo metà delle domande principali (per difetto), scelte a caso e senza preferenze, e le usa una volta sola.
+  - Il programma non si fida dell'AI per rispettare il limite: le altre domande vere non gliele manda proprio.
+  - La scelta resta nella sessione, quindi «Riprendi» non la cambia.
+  - In Domande flash e in Ripasso lacune le domande vere non si usano.
+- **Condividere senza slide.**
+  - «Copia le domande» le copia come testo, da incollare dove si vuole.
+  - Nel pacchetto `.vivavoce` viaggiano come `materia.domande_vere`, anche senza grafici. La finestra d'esportazione lo dice.
+  - Importandole in una materia esistente si uniscono senza doppioni.
+  - Nel server ogni domanda diventa una riga sola, così un pacchetto non può aprire sezioni nuove nel prompt.
+- **Icone.**
+  - `packaging/icone.py` disegna le icone come il logo della pagina: quadrato corallo, barre della voce in inchiostro, ombra piena viola.
+  - Scrive `icona.png`, `icona.ico` e `icona.icns`. Si rilancia con `uv run --with pillow packaging/icone.py`.
+- **Collaudi.**
+  - `tests/test_backend.py` prova esportazione, importazione, unione e domande su più righe.
+  - `tests/e2e.py` prova il salvataggio, i segni d'elenco e il limite di metà, controllato sul prompt di sistema che riceve l'AI.
+  - Il `claude` finto ora registra anche il testo e il prompt di sistema, così i collaudi controllano cosa arriva davvero all'AI.
 
 # Versione 1.4.2
 

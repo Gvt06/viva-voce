@@ -152,7 +152,7 @@ class App:
         fkey = {f["id"]: f"f{k + 1}" for k, f in enumerate(figs)}
         pack = {
             "formato": PACK_FORMAT, "versione": 1, "app": VERSION,
-            "materia": {k: subj.get(k, "") for k in ("name", "notes", "style")},
+            "materia": {**{k: subj.get(k, "") for k in ("name", "notes", "style")}, "domande_vere": _real(subj.get("real"))},
             "materiali": [{"key": mkey[m["id"]], "name": m.get("name", ""), "chars": m.get("chars", 0)} for m in mats],
             "figure": [{"key": fkey[f["id"]], "material": mkey.get(f.get("materialId")), "page": f.get("page", 1), "w": f.get("w", 0),
                         "h": f.get("h", 0), "kind": f.get("kind", ""), "caption": f.get("caption", ""), "context": f.get("context", ""),
@@ -193,6 +193,11 @@ class App:
                 subj = self.store.get("subjects", subject_id)
                 if not subj:
                     raise ValueError("Materia non trovata.")
+                m = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
+                real = _real(list(subj.get("real") or []) + _real(m.get("domande_vere")))
+                if real != (subj.get("real") or []):
+                    subj = dict(subj, real=real)
+                    self.store.put("subjects", subj)
             else:
                 m = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
                 base = str(m.get("name") or "Materia importata").strip()[:80] or "Materia importata"
@@ -200,7 +205,8 @@ class App:
                 while name in names:
                     name, k = f"{base} ({k})", k + 1
                 subj = {"id": rid("subj"), "name": name, "notes": str(m.get("notes") or "")[:1500],
-                        "style": m.get("style") if m.get("style") in ("severo", "equilibrato", "disponibile") else "equilibrato", "at": now}
+                        "style": m.get("style") if m.get("style") in ("severo", "equilibrato", "disponibile") else "equilibrato", "at": now,
+                        "real": _real(m.get("domande_vere"))}
                 self.store.put("subjects", subj)
             sid = subj["id"]
             mats: dict[str, str] = {}
@@ -541,6 +547,19 @@ MATERIALE «{mat['name']}»:
 \"\"\"
 {text}
 \"\"\""""
+
+
+def _real(x) -> list[str]:
+    """Domande vere: testo, una per voce, senza doppioni, al massimo 200 da 300 caratteri (come nella pagina)."""
+    out, seen = [], set()
+    for q in _strs(x):
+        q = " ".join(q.split())[:300]  # una domanda è una riga: niente a capo che aprano sezioni nuove nel prompt
+        if q and q.lower() not in seen:
+            seen.add(q.lower())
+            out.append(q)
+            if len(out) == 200:
+                break
+    return out
 
 
 def _strs(x) -> list[str]:

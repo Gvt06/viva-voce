@@ -52,7 +52,18 @@ Le figure hanno codici diversi a seconda della fase:
 - nell'interrogazione e nella spiegazione sono G1, G2…;
 - gli argomenti già esistenti sono T1, T2….
 
-## Stato al 22 dicembre 2026
+## Stato al 23 dicembre 2026
+
+**Versione 1.5.0** (vedi `PIANO.md`, parte «Versione 1.5.0», con le regole di Anthropic e OpenAI lette e i link):
+- Claude chiede «piano o chiave» se nel computer c'è una chiave API; licenza AGPL-3.0 (`LICENSE`, `LICENZE-TERZE.md`); i grafici escono dall'esportazione solo se scelti.
+- ChatGPT con «Sign in with ChatGPT» (`vv/chatgpt.py`) al posto di Codex. Primo avvio: ChatGPT, Claude, «Non ho abbonamenti»; le altre in «Altre AI».
+- Interrogazione a voce: microfono grande, «Scrivi invece». Voto come fascia (`graded`, `bandOf`) solo in Esame con almeno 4 risposte.
+- Fonti dei punti: l'argomento ha `sources` {testo del punto: {material, page, quote, found}}, controllate da `_source` in `vv/server.py`. «Non sono d'accordo»: `report2` nella sessione, una volta sola.
+- Domande vere: `real` nella materia (al massimo 200), nel pacchetto come `materia.domande_vere`; nel prompt al massimo metà delle domande principali (`realBlock`).
+- Icone nei colori Vivace, disegnate da `packaging/icone.py` (`uv run --with pillow packaging/icone.py`).
+
+**Da provare a mano sulla 1.5.0**: l'accesso vero con ChatGPT Plus (Windows e Mac) e un'interrogazione; un'analisi vera di slide per vedere quante fonti l'AI azzecca, anche con Gemini; il microfono grande con Chrome vero; le icone nuove nell'installatore e nel Dock.
+
 
 **Versione 1.4.2** (vedi `PIANO.md`, parte «Versione 1.4.2»): la voce si ferma uscendo dal punto in cui è partita (`V.own`, `stopVoice` in `go`, `closeModal`, `openModal`, `pagehide`); «Pausa», «Riprendi» e «Ferma» ovunque si ascolta (`vctl`, `pauseVoice`, `resumeVoice`). Collaudo `tests/e2e_stop.py` con le tre voci. **Da provare a mano**: pausa e ripresa con Chrome vero, Isabella e Sara vere.
 
@@ -70,7 +81,7 @@ Le figure hanno codici diversi a seconda della fase:
 - Grafica «Vivace» (corallo e viola, Bricolage Grotesque in `web/font/`), giorni di studio in home, docente che parla in modo più naturale.
 - Collaudi nuovi: `tests/test_free.py`, `tests/test_voce.py` e `tests/e2e_voce.py`, con finti (`fake_openai.py`, `fake_codex/`, `fake_voce.py`). Nei collaudi `VIVAVOCE_VOCE_BASE` punta a un indirizzo locale morto, così non si scarica nulla.
 
-**Da provare a mano sulla 1.4.0**: la voce vera su Mac (librerie `.dylib` con `ctypes`), il download vero della voce dall'app installata su Windows, l'ascolto di Sara e Nicola in un'interrogazione vera. Le icone dell'app sono ancora nel vecchio colore vino.
+**Da provare a mano sulla 1.4.0**: la voce vera su Mac (librerie `.dylib` con `ctypes`), il download vero della voce dall'app installata su Windows, l'ascolto di Sara e Nicola in un'interrogazione vera.
 
 
 **Versione 1.3.0**: le 7 fasi di `PIANO.md` sono fatte e pubblicate (obiettivo: dall'installazione all'interrogazione in due minuti). Lì ci sono le idee tenute e scartate, con il motivo, e lo stato di ogni fase. Leggilo prima di continuare. In breve:
@@ -150,6 +161,5 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
 
 - **CardioFisio**: già convertito in materia pronta con `strumenti/cardiofisio/` (vedi il LEGGIMI). Se CardioFisio cambia, rigenera il pacchetto con quegli script.
 - **Dettatura integrata**, indipendente dal browser: Whisper locale, oppure Gemini con l'audio per chi usa Gemini.
-- **Icone** dell'app nei colori Vivace (`packaging/`).
 - **OCR** per i PDF scansionati.
 - **Esportazione in Anki** delle domande e delle lacune.

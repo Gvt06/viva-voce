@@ -237,6 +237,12 @@ try:
            f"home card: days to the exam and topics per day ({page.inner_text('#v-home .card .exam')})")
         page.screenshot(path=str(OUT / "05c-home-exam.png"))
         page.click("#v-home .card [data-act=open]")
+        page.fill("#rq", "\n".join(f"{k}) Domanda vera numero {k}" for k in range(1, 7)) + "\n- domanda vera numero 1\n-70 mV è il potenziale di cosa?")
+        page.click("[data-act=realSave]")
+        page.wait_for_selector("[data-act=realCopy]", timeout=5000)
+        ok("Copia le domande (7)" in page.inner_text("#v-subject .real") and "-70 mV" in page.input_value("#rq") and "1) " not in page.input_value("#rq"),
+           "real exam questions saved one per line: list marks removed, duplicates dropped, «-70 mV» kept")
+        page.screenshot(path=str(OUT / "05d-domande-vere.png"), full_page=True)
         page.click(".more summary")
         page.click(".more [data-act=custom]")
         page.wait_for_selector("#v-setup h1")
@@ -247,6 +253,9 @@ try:
         page.click("[data-act=start]")
         turn_ready(page, 1)
         ok("a piacere" in page.inner_text("#ss-line") and not page.is_visible("#ss-fig"), "exam opens with a topic of the student's choice")
+        sysp = [y for y in (x.get("system", "") for x in map(json.loads, Path(HOME, "claude.log").read_text("utf-8").splitlines())) if "DOMANDE VERE" in y]
+        given = sysp[-1].split("DOMANDE VERE")[1].split("\n\n")[0].count("\n- ") if sysp else -1
+        ok(given == 2, f"exam with 4 questions: the teacher gets at most half of them as real questions ({given})")
         page.fill("#ans", "prima risposta")
         page.click("#send")
         turn_ready(page, 2)
@@ -283,9 +292,9 @@ try:
         ok("24-27" in appeal and "18-20" in appeal and page.locator("[data-act=repAppeal]").count() == 0,
            f"far-apart second correction: both bands shown, appeal only once ({appeal[:80]})")
         logs = [json.loads(x) for x in Path(HOME, "claude.log").read_text("utf-8").splitlines()]
-        prompt = logs[-1]["text"] + " ".join(logs[-1]["args"])
+        prompt = logs[-1]["text"] + logs[-1]["system"]
         first = next(x for x in reversed(logs[:-1]) if "Dai il voto come" in x.get("text", ""))
-        ok(prompt.split("TRASCRIZIONE")[0] == (first["text"] + " ".join(first["args"])).split("TRASCRIZIONE")[0],
+        ok(prompt.split("TRASCRIZIONE")[0] == (first["text"] + first["system"]).split("TRASCRIZIONE")[0],
            "the second correction gets the same instructions and topics as the first")
         ok(len(Path(HOME, "claude.log").read_text("utf-8").splitlines()) == n_calls + 1 and "24-27" not in prompt and "26/30" not in prompt and '\\"voto\\": 26' not in prompt
            and "ricorso" not in prompt and "accordo" not in prompt and "VALUTAZIONI PARZIALI" not in prompt,

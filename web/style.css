@@ -369,4 +369,5 @@ th{font-size:14px;color:var(--mute)}
 .bill{border:2px solid var(--hot);border-radius:12px;padding:10px 12px;margin:8px 0}
 .pts .src{display:block;font-size:13px;color:var(--mute);margin-top:2px}.pts .src.nf{color:var(--hot-t);font-weight:700}
 .appeal{border:2px solid currentColor;border-radius:12px;padding:10px 12px;margin:10px 0;max-width:46em}
+.real{margin-top:34px;max-width:52em}.real textarea{width:100%;margin:8px 0}
 .altre{margin:10px 0}.altre>summary{cursor:pointer;font-weight:700;padding:8px 0}

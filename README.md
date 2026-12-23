@@ -62,9 +62,11 @@ I limiti giornalieri sono bassi. Inoltre Google può usare i testi inviati per m
 
 1. **Crea una materia.** Se scrivi come interroga il tuo professore, il docente lo imita.
 2. **Aggiungi il materiale.** Puoi caricare PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. I grafici dei PDF vengono ritagliati da soli.
-3. **Ricava argomenti e grafici.** L'AI divide il materiale in argomenti d'esame, con i punti attesi. Poi descrive ogni grafico e lo collega all'argomento giusto.
-4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Rispondi a voce con il microfono oppure scrivendo.
-5. **Leggi il verbale.** Contiene il voto in trentesimi, le lacune di ogni argomento e cosa ripassare.
+3. **Ricava argomenti e grafici.** L'AI divide il materiale in argomenti d'esame, con i punti attesi. Poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «fonte non trovata», e conviene controllare il punto sulle slide.
+4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
+5. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
+
+**Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali. Con «Copia le domande» le mandi agli amici, anche senza le slide.
 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
@@ -74,7 +76,7 @@ Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 Una materia già preparata, con i suoi argomenti, si può passare agli amici.
 
-- **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti e le domande; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
+- **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti, le domande e le domande vere degli esami; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
 - **Per riceverla:** nella schermata delle materie premi «Importa materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
 
 ## Dove sono i dati
