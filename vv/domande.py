@@ -99,7 +99,7 @@ def strip_names(q: str) -> str:
     if m and (re.match(_DATE, m.group(2)) or _person(m.group(2))):
         q = m.group(1)
     q = re.sub(rf"\?\s+(?:{_DATE})\s*$", "?", q)
-    return q.strip(" -–—:;,")
+    return q.rstrip(" -–—:;,").lstrip(" :;,")  # all'inizio un «-» può essere un segno: «-70 mV»
 
 
 def clean_line(s: str) -> str:
@@ -189,6 +189,8 @@ def _numbered(lines: list[str]) -> list[str] | None:
         elif pending:
             items.append(x)
             pending = False
+        elif _MARK.match(x) or is_question(clean_line(x)):
+            items.append(x)  # una voce senza numero in mezzo all'elenco: non la perdo
         elif items and x[:1].islower() and not re.search(r"[?.!:;]$", items[-1]):
             items[-1] += " " + x  # la voce di sopra è andata a capo
         # altrimenti è un titolo di sezione («MICROBIOLOGIA»): non è una voce

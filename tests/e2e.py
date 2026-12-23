@@ -220,7 +220,8 @@ try:
         page.click("#v-home .card [data-act=open]")
         pcs = page.locator("#v-subject .th .pc").all_inner_texts()
         ok("72%" in pcs or "85%" in pcs, f"mastery updated {[p for p in pcs if p != '—']}")
-        ok(page.locator(".sh .row > .btn").count() == 2 and not page.is_visible(".more .menu"), "subject: two main buttons, «Altro» closed")
+        ok(page.locator(".sh .row > .btn").count() == 3 and "Domande d'esame" in page.inner_text(".sh .row") and not page.is_visible(".more .menu"),
+           "subject: three main buttons (Interrogami, Aggiungi materiale, Domande d'esame), «Altro» closed")
         page.click(".more summary")
         ok(page.locator(".more .menu button").count() == 4, "«Altro» lists the 4 less frequent actions")
         page.screenshot(path=str(OUT / "05b-subject-more.png"))
@@ -237,11 +238,18 @@ try:
            f"home card: days to the exam and topics per day ({page.inner_text('#v-home .card .exam')})")
         page.screenshot(path=str(OUT / "05c-home-exam.png"))
         page.click("#v-home .card [data-act=open]")
-        page.fill("#rq", "\n".join(f"{k}) Domanda vera numero {k}" for k in range(1, 7)) + "\n- domanda vera numero 1\n-70 mV è il potenziale di cosa?")
-        page.click("[data-act=realSave]")
-        page.wait_for_selector("[data-act=realCopy]", timeout=5000)
-        ok("Copia le domande (7)" in page.inner_text("#v-subject .real") and "-70 mV" in page.input_value("#rq") and "1) " not in page.input_value("#rq"),
-           "real exam questions saved one per line: list marks removed, duplicates dropped, «-70 mV» kept")
+        page.click("#rq-head")  # «Domande d'esame» nell'intestazione della materia
+        page.fill("#rq-text", "\n".join(f"{k}) Domanda vera numero {k}" for k in range(1, 7)) + "\n- domanda vera numero 1\n-70 mV è il potenziale di cosa?")
+        page.click("[data-act=realText]")
+        page.wait_for_selector("#rp-add", timeout=20000)
+        page.click("#rp-add")
+        page.wait_for_selector("#v-subject .real [data-act=realCopy]", timeout=5000)
+        page.click("#v-subject .real [data-act=realEdit]")
+        ok("Copia le domande (7)" in page.inner_text("#v-subject .real") and "-70 mV" in page.input_value("#rq") and "1) " not in page.input_value("#rq")
+           and "Domande d'esame (7)" in page.inner_text("#rq-head"),
+           f"real exam questions added from typed text: numbers removed, duplicates dropped, «-70 mV» kept, count in the header "
+           f"({page.inner_text('#rq-head')!r}, {page.input_value('#rq')!r})")
+        page.click("#m-body [data-act=close]")
         page.screenshot(path=str(OUT / "05d-domande-vere.png"), full_page=True)
         page.click(".more summary")
         page.click(".more [data-act=custom]")

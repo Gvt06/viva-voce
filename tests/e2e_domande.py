@@ -65,6 +65,11 @@ def ok(c, m):
         fails.append(m)
 
 
+def open_q(page):
+    page.click("#rq-head")
+    page.wait_for_selector("#m-body .rq-modes")
+
+
 def put_subject(tok, real):
     req = urllib.request.Request(URL + "api/doc/subjects/subj-e", method="PUT", headers={"X-VV-Token": tok, "Content-Type": "application/json"},
                                  data=json.dumps({"id": "subj-e", "name": "Fisiologia", "real": real}).encode())
@@ -85,7 +90,7 @@ try:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(URL)
         page.click("#v-home .card [data-act=open]")
-        page.wait_for_selector("#rq-drop")
+        open_q(page)
 
         print("== più file insieme")
         page.set_input_files("#rq-files", [{"name": "elenco.txt", "mimeType": "text/plain", "buffer": LIST},
@@ -108,13 +113,16 @@ try:
         ok(page.inner_text("#rp-add") == "Aggiungi 2 domande", "unchecking updates the count")
         page.click("#rp-add")
         page.wait_for_selector("#modal", state="hidden")
+        page.click("#v-subject .real [data-act=realEdit]")
         saved = page.input_value("#rq").split("\n")
+        page.click("#m-body [data-act=close]")
         ok(saved == ["Mi parli della legge di Frank-Starling", "Cos'è il riflesso barocettivo e a cosa serve?", "Come si regola la filtrazione glomerulare?"],
            f"added to the existing ones, with the edit, without the unchecked one: {saved}")
         st = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
         ok(not st.get("materials") and not st.get("topics"), "no study material and no topics created")
 
         print("== file trascinato e immagine")
+        open_q(page)
         png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
         dt = page.evaluate_handle("""(b64) => { const dt = new DataTransfer(); const bin = atob(b64);
             const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
@@ -131,7 +139,7 @@ try:
         put_subject(tok, [f"Domanda salvata numero {k}?" for k in range(199)])
         page.reload()
         page.click("#v-home .card [data-act=open]")
-        page.wait_for_selector("#rq-drop")
+        open_q(page)
         page.set_input_files("#rq-files", [{"name": "elenco.txt", "mimeType": "text/plain", "buffer": LIST}])
         page.wait_for_selector("#rp-add", timeout=30000)
         ok(page.is_disabled("#rp-add") and "ne entrano ancora 1" in page.inner_text("#rp-room"), "over the limit: said before adding")
@@ -140,17 +148,41 @@ try:
         page.click("#m-body [data-act=close]")
 
         print("== link Google")
+        open_q(page)
         page.fill("#rq-url", "https://docs.google.com/document/d/PRIVATO" + "x" * 25 + "/edit")
         page.click("[data-act=realLink]")
         page.wait_for_selector("#note:has-text('File > Scarica')", timeout=20000)
         ok(True, "private Google file: explains how to download it")
         page.screenshot(path=str(OUT / "q3-google-privato.png"))
+        open_q(page) if not page.locator("#rq-url").is_visible() else None
         page.fill("#rq-url", "https://docs.google.com/document/d/PUBBLICO" + "x" * 25 + "/edit?usp=sharing")
         page.click("[data-act=realLink]")
         page.wait_for_selector("#m-title:has-text('trovate')", timeout=20000)
         ok(page.locator(".rq-prev .rp-t").count() == 2, "shared Google Doc read")
         page.click("#m-body [data-act=close]")
         page.screenshot(path=str(OUT / "q4-riquadro.png"), full_page=True)
+
+        print("== materia con 60 argomenti")
+        for k in range(60):
+            req = urllib.request.Request(URL + f"api/doc/topics/t{k}", method="PUT", headers={"X-VV-Token": tok, "Content-Type": "application/json"},
+                                         data=json.dumps({"id": f"t{k}", "subjectId": "subj-e", "title": f"Argomento {k}", "points": ["Punto"]}).encode())
+            urllib.request.urlopen(req).read()
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.goto(URL)
+        page.click("#v-home .card [data-act=open]")
+        page.wait_for_selector("#rq-head")
+        box, sec = page.locator("#rq-head").bounding_box(), page.locator("#v-subject .real").bounding_box()
+        ok(box and box["y"] + box["height"] <= 720, f"«Domande d'esame» visible without scrolling ({box})")
+        tops = page.locator("#v-subject .topics").bounding_box()
+        ok(sec and tops and sec["y"] < tops["y"], "the questions section is above the topics")
+        page.screenshot(path=str(OUT / "q5-materia-60-argomenti.png"))
+        page.click("#v-subject [data-act=addMat] >> nth=0")
+        ok("Le domande degli esami passati vanno in" in page.inner_text("#m-body"), "material window says where exam questions go")
+        page.click("#m-body .linkbtn[data-act=realOpen]")
+        page.wait_for_selector("#m-body .rq-modes")
+        ok(True, "the link opens the exam questions window")
+        page.screenshot(path=str(OUT / "q6-tre-modi.png"))
+        page.keyboard.press("Escape")
         ok(not errors, f"no page errors: {errors}")
         b.close()
 finally:

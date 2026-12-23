@@ -1060,6 +1060,7 @@ function modalSubject(preset, existing) {
 function modalMaterial(sid) {
   const subj = S.subjects.get(sid); if (!subj) return;
   openModal(`<h2 id="m-title">Aggiungi materiale a «${esc(subj.name)}»</h2>
+  <p class="small">Slide e sbobine creano gli argomenti. Le domande degli esami passati vanno in <button class="linkbtn" type="button" data-act="realOpen" data-id="${esc(sid)}">Domande d'esame</button>.</p>
   <label class="drop" id="drop"><input type="file" id="f-files" multiple accept="${ACCEPT}"><b>Scegli o trascina i file</b><br><span>PDF di slide e sbobine (i grafici vengono estratti da soli), immagini di grafici (PNG, JPG: scelte insieme diventano un solo materiale), Word (.docx), testo.</span></label>
   <ul class="flist" id="f-list"></ul>
   <p class="small mute">Oppure incolla un testo:</p>
@@ -1553,7 +1554,7 @@ async function realRead(jobs) {
   }
   S.realBusy = false;
   $('#rq-drop')?.removeAttribute('aria-busy');
-  if (S.subj !== sid || S.view !== 'subject' || !$('#modal').hidden) {
+  if (S.subj !== sid || S.view !== 'subject' || !($('#modal').hidden || $('#m-body .rq-modes'))) {
     note(items.length ? 'Domande lette, ma nel frattempo hai cambiato schermata: riprova dalla materia.' : '', !!items.length); return;
   }
   if (!items.length && !gone.length) { note(errs.join(' ') || 'Non ho trovato domande.', !!errs.length); return; }
@@ -1599,15 +1600,36 @@ function realCount() {
   $('#rp-room').className = 'small' + (over > 0 ? ' err-t' : '');
 }
 function realBox(s) {
+  const n = realOf(s).length;
+  return `<section class="real" aria-labelledby="rq-h"><div class="head"><h2 id="rq-h">Domande d'esame</h2></div>
+    <p class="small">${n ? `<b>${plural(n, 'domanda vera', 'domande vere')}</b> degli esami passati.` : 'Le domande che il docente ha fatto davvero agli esami passati: da un file, da un link Google o scritte a mano.'} In Esame e in Allenamento il docente le usa sugli argomenti a cui sono collegate.</p>
+    <div class="row"><button class="btn sm pri" type="button" data-act="realOpen">Aggiungi</button>${n ? `<button class="btn sm" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn sm" type="button" data-act="realCopy">Copia le domande (${n})</button>` : ''}</div></section>`;
+}
+function modalRealAdd() {
+  const s = S.subjects.get(S.subj); if (!s) return;
+  openModal(`<h2 id="m-title">Domande d'esame di «${esc(s.name)}»</h2>
+    <p class="small mute">Le domande degli esami passati, raccolte da te o dai compagni. Prima di aggiungerle vedi l'anteprima; il file non viene conservato, ma il suo testo va all'AI che hai collegato.</p>
+    <div class="rq-modes">
+    <section aria-labelledby="rq-m1"><h3 id="rq-m1">Carica file</h3>
+      <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" tabindex="-1"><span>Trascina qui i file, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot.</span></label>
+      <button class="btn pri" type="button" data-act="realPick">Carica file</button></section>
+    <section aria-labelledby="rq-m2"><h3 id="rq-m2">Incolla un link Google</h3>
+      <label class="sr" for="rq-url">Link di Google Documenti o Fogli</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn" type="button" data-act="realLink">Leggi il link</button></div>
+      <p class="small mute" id="rq-url-d">Documenti o Fogli condivisi con «Chiunque abbia il link». Viva voce non accede al tuo account Google.</p></section>
+    <section aria-labelledby="rq-m3"><h3 id="rq-m3">Scrivi o incolla il testo</h3>
+      <label class="sr" for="rq-text">Domande, una per riga</label><textarea id="rq-text" rows="4" placeholder="Una domanda o un argomento per riga, anche numerati."></textarea>
+      <button class="btn" type="button" data-act="realText">Leggi il testo</button></section>
+    </div><div id="rq-prog"></div>
+    <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button></div>`);
+}
+function modalRealEdit() {
+  const s = S.subjects.get(S.subj); if (!s) return;
   const saved = realOf(s), v = S.realDrafts?.[s.id] ?? saved.join('\n');
-  return `<section class="real" aria-labelledby="rq-h"><h2 id="rq-h">Domande vere degli esami</h2>
-    <p class="small mute" id="rq-d">Le domande che il docente ha fatto davvero, una per riga (fino a ${REAL_MAX}). In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali; le altre vengono dagli argomenti. Puoi condividerle senza le slide.</p>
+  openModal(`<h2 id="m-title">Domande d'esame di «${esc(s.name)}»</h2>
+    <p class="small mute" id="rq-d">Una per riga (fino a ${REAL_MAX}). Puoi correggerle, toglierle o aggiungerne. Puoi condividerle senza le slide con «Copia le domande».</p>
     <label class="sr" for="rq">Domande vere, una per riga</label>
-    <textarea id="rq" rows="5" aria-describedby="rq-d" placeholder="Per esempio: Mi disegni il diagramma di Wiggers e mi spieghi quando si apre la valvola aortica.">${esc(v)}</textarea>
-    <div class="row"><button class="btn sm pri" type="button" data-act="realSave">Salva le domande</button>${saved.length ? `<button class="btn sm" type="button" data-act="realCopy">Copia le domande (${saved.length})</button>` : ''}</div>
-    <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}"><b>Aggiungi da file</b><span>Trascinali qui o sceglili, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot. Si aggiungono a quelle che hai; il file non viene conservato.</span></label>
-    <div class="rq-link"><label for="rq-url">Incolla un link Google</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn sm" type="button" data-act="realLink">Leggi il link</button></div>
-    <p class="small mute" id="rq-url-d">Documenti o Fogli Google condivisi con «Chiunque abbia il link». Viva voce non accede al tuo account Google.</p></div></section>`;
+    <textarea id="rq" rows="12" aria-describedby="rq-d">${esc(v)}</textarea>
+    <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button>${saved.length ? `<button class="btn" type="button" data-act="realCopy">Copia le domande (${saved.length})</button>` : ''}<button class="btn pri" type="button" data-act="realSave">Salva le domande</button></div>`);
 }
 function renderSubject() {
   if (busyField('subject')) return;  // «Altro» aperto: non lo chiudo con un nuovo disegno
@@ -1626,7 +1648,7 @@ function renderSubject() {
     <button class="back" type="button" data-go="home">← Materie</button>
     <h1>${esc(s.name)}</h1>
     ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
-    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button>
+    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button><button class="btn line" type="button" data-act="realOpen" id="rq-head">Domande d'esame${realOf(s).length ? ` (${realOf(s).length})` : ''}</button>
       <details class="more"><summary class="btn line">Altro</summary><div class="menu">
         <button type="button" data-act="custom">Personalizza l'interrogazione</button>
         <button type="button" data-act="addTop">Argomenti dal programma</button>
@@ -1651,6 +1673,7 @@ function renderSubject() {
       ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`; }).join('')}</ul>` : `<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>`}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap">
+    ${realBox(s)}
     <div class="head"><h2>Argomenti</h2><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>
     ${all.length ? `<div class="tf" role="group" aria-label="Filtro">${Object.entries(F).map(([k, v]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${v[0]} (${all.filter(v[1]).length})</button>`).join('')}</div>
     <ul class="topics">${tops.map(t => { const open = S.open.has(t.id), figs = topicFigs(t); return `<li>
@@ -1665,7 +1688,6 @@ function renderSubject() {
         <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button></div>
       </div>` : ''}</li>`; }).join('')}</ul>
     ${tops.length ? '' : '<p class="mute">Nessun argomento in questo filtro.</p>'}` : `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`}
-    ${realBox(s)}
     <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p>
   </div></section>`;
 }
@@ -2139,9 +2161,22 @@ const ACT = {
     const s = S.subjects.get(S.subj); if (!s) return;
     const {real, cut, dropped} = realLines($('#rq').value);
     if (!await put('subjects', {...s, real})) return;  // salvataggio non riuscito: la bozza resta e l'avviso pure
-    delete S.realDrafts?.[s.id]; renderSubject();
+    delete S.realDrafts?.[s.id]; closeModal(); renderSubject();
     const extra = [cut ? `${plural(cut, 'domanda accorciata', 'domande accorciate')} a ${REAL_LEN} caratteri` : '', dropped ? `${dropped} oltre le ${REAL_MAX} non salvate` : ''].filter(Boolean).join(', ');
     note((real.length ? `${plural(real.length, 'domanda vera salvata', 'domande vere salvate')}.` : 'Domande vere tolte.') + (extra ? ` Attenzione: ${extra}.` : ''));
+  },
+  realOpen: b => {
+    const id = b?.dataset?.id;
+    if (id && id !== S.subj) go('subject', id);
+    modalRealAdd();
+  },
+  realEdit: () => modalRealEdit(),
+  realPick: () => $('#rq-files')?.click(),
+  realText: () => {
+    const t = $('#rq-text').value.trim();
+    if (!t) { note('Scrivi o incolla prima le domande, una per riga.', true); $('#rq-text').focus(); return; }
+    const sid = encodeURIComponent(S.subj);
+    realRead([['testo scritto', () => api('POST', `/api/real/file?subject=${sid}&name=testo.txt`, new Blob([t], {type: 'text/plain'}), true)]]);
   },
   realRecover: b => {
     const P = S.realPrev, g = P?.gone[+b.dataset.k]; if (!g) return;
@@ -2254,9 +2289,9 @@ $('#mic').addEventListener('click', micClick);
 $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
-$('#v-subject').addEventListener('input', e => { if (e.target.id === 'rq') S.realDrafts = {...S.realDrafts, [S.subj]: e.target.value}; });
+document.addEventListener('input', e => { if (e.target.id === 'rq') S.realDrafts = {...S.realDrafts, [S.subj]: e.target.value}; });
 $('#m-body').addEventListener('input', e => { if (e.target.classList.contains('rp-t')) realCount(); });
-$('#v-subject').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'rq-url') { e.preventDefault(); ACT.realLink(); } });
+$('#modal').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'rq-url') { e.preventDefault(); ACT.realLink(); } });
 $('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
 $('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? La fascia di voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });

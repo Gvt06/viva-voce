@@ -7,7 +7,7 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 |---|---|---|
 | 0 | Sviluppo più leggero: CLAUDE.md corto, storico a parte, `run_all.py --solo/--breve` | fatta |
 | 1 | Lettura delle domande: voci brevi, elenchi di argomenti, legature rotte, niente scarti in silenzio | fatta |
-| 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | da fare |
+| 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | fatta |
 | 3 | Barra di caricamento condivisa, passi, «Annulla» vero | da fare |
 | 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | da fare |
 | 5 | Domande vere collegate agli argomenti | da fare |
@@ -38,6 +38,11 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 2. La finestra ha tre modi: «Carica file» (pulsante e trascinamento), «Incolla un link Google», «Scrivi o incolla il testo». L'anteprima resta la stessa.
 3. Nella pagina la sezione sta sopra gli argomenti ed è compatta: quante sono, «Aggiungi», «Vedi e modifica».
 4. Nel caricamento del materiale c'è scritto: «Slide e sbobine creano gli argomenti. Le domande degli esami passati vanno in Domande d'esame», con il collegamento.
+
+**Fase 2 fatta.**
+- Codice: `realBox` (sezione compatta sopra gli argomenti), `modalRealAdd` (tre modi), `modalRealEdit` («Vedi e modifica»), `#rq-head` nell'intestazione.
+- Il testo scritto passa da `/api/real/file` come `testo.txt`.
+- Corretto anche un difetto di prima: `strip_names` toglieva il «-» di «-70 mV».
 
 ## Fase 3. Barra di caricamento
 - È lo stesso componente del caricamento di slide e sbobine.
