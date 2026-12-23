@@ -18,7 +18,7 @@ OUT = Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True)
 PORT = 8813
 HOME = tempfile.mkdtemp(prefix="vv-e2e-")
 env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", VIVAVOCE_HOME=HOME, PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"],
-           FAKE_CLAUDE_LOG=HOME + "/claude.log", FAKE_CLAUDE_PY=sys.executable, FAKE_CLAUDE_DELAY_FILE=HOME + "/delay.txt")
+           FAKE_CLAUDE_LOG=HOME + "/claude.log", FAKE_CLAUDE_PY=sys.executable, FAKE_CLAUDE_DELAY_FILE=HOME + "/delay.txt", FAKE_VOTO_FILE=HOME + "/voto.txt")
 env.pop("ANTHROPIC_API_KEY", None)
 srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 URL = f"http://127.0.0.1:{PORT}/"
@@ -128,6 +128,11 @@ try:
         ok(page.locator("#v-subject .topics > li").count() >= 3, f"topics: {page.locator('#v-subject .topics > li').count()}")
         ok("1 arricchito" in mats, "slides enriched topics from the sbobina")
         page.screenshot(path=str(OUT / "02-subject.png"), full_page=True)
+        page.click("#v-subject .th:has-text('Ciclo cardiaco')")
+        pts = page.inner_text("#v-subject .pts")
+        ok("pagina 2" in pts and "Le valvole si aprono" in pts and "fonte non trovata" in pts, "each point shows its page and exact phrase, or «fonte non trovata»")
+        page.screenshot(path=str(OUT / "02b-fonti.png"), full_page=True)
+        page.click("#v-subject .th:has-text('Ciclo cardiaco')")
 
         print("2b loose images (screenshots, exported graphs)")
         page.click("[data-act=addMat] >> nth=0")
@@ -269,6 +274,24 @@ try:
         ok(page.locator("#v-report .stamp").count() and page.inner_text("#v-report .stamp b") == "24-27" and page.inner_text("#v-report h1") == "Esame superato",
            f"exam with 4 answers: grade as a band ({page.inner_text('#v-report .stamp b')})")
         page.screenshot(path=str(OUT / "08b-report-esame.png"), full_page=True)
+        ok(page.locator("[data-act=repGaps]").count() == 1 and page.locator("[data-act=repAppeal]").count() == 1, "graded report: «Non sono d'accordo»")
+        Path(HOME, "voto.txt").write_text("19")
+        n_calls = len(Path(HOME, "claude.log").read_text("utf-8").splitlines())
+        page.click("[data-act=repAppeal]"); page.click("#a-yes")
+        page.wait_for_selector("#v-report .appeal", timeout=30000)
+        appeal = page.inner_text("#v-report .appeal")
+        ok("24-27" in appeal and "18-20" in appeal and page.locator("[data-act=repAppeal]").count() == 0,
+           f"far-apart second correction: both bands shown, appeal only once ({appeal[:80]})")
+        logs = [json.loads(x) for x in Path(HOME, "claude.log").read_text("utf-8").splitlines()]
+        prompt = logs[-1]["text"] + " ".join(logs[-1]["args"])
+        first = next(x for x in reversed(logs[:-1]) if "Dai il voto come" in x.get("text", ""))
+        ok(prompt.split("TRASCRIZIONE")[0] == (first["text"] + " ".join(first["args"])).split("TRASCRIZIONE")[0],
+           "the second correction gets the same instructions and topics as the first")
+        ok(len(Path(HOME, "claude.log").read_text("utf-8").splitlines()) == n_calls + 1 and "24-27" not in prompt and "26/30" not in prompt and '\\"voto\\": 26' not in prompt
+           and "ricorso" not in prompt and "accordo" not in prompt and "VALUTAZIONI PARZIALI" not in prompt,
+           "the second correction is told nothing about the appeal, the first grade or the partial scores")
+        Path(HOME, "voto.txt").unlink()
+        page.screenshot(path=str(OUT / "08c-seconda-correzione.png"), full_page=True)
         page.click(".top nav >> text=Storico")
         ok(page.locator("#v-history tbody tr").count() == 2, "two reports in history")
         ok("senza voto" in page.inner_text("#v-history tbody") and "24-27" in page.inner_text("#v-history tbody"), "history: band for the exam, «senza voto» for training")

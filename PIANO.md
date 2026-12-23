@@ -203,7 +203,7 @@ Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il 
 | 1 | Regole: Claude, ChatGPT, licenza, dati, esportazione | fatta |
 | 2 | ChatGPT ufficiale con «Sign in with ChatGPT» | fatta |
 | 3 | Interrogazione a voce: microfono al centro, voto come fascia | fatta |
-| 4 | Fiducia: fonte esatta di ogni punto, «Non sono d'accordo» | da fare |
+| 4 | Fiducia: fonte esatta di ogni punto, «Non sono d'accordo» | fatta |
 | 5 | Domande vere della materia; icone nei colori dell'app | da fare |
 
 ## Fase 1: cosa è permesso (letto il 23 dicembre 2026)
@@ -305,6 +305,39 @@ Conseguenza: la fase 2 sostituisce Codex con «Sign in with ChatGPT» a registra
 - **Collaudi.**
   - `tests/e2e.py` controlla il microfono grande, «Scrivi invece», l'allenamento senza voto e la fascia «24-27» con 4 risposte.
   - Il docente finto ora segue il numero di domande previsto.
+
+## Fase 4: come è andata
+
+- **Fonte di ogni punto.**
+  - L'analisi chiede, per ogni punto, `testo`, `pagina` e `frase`: la frase va copiata parola per parola dal materiale.
+  - Il programma cerca la frase nel testo del materiale (`_source` in `vv/server.py`) e salva `sources` nell'argomento: materiale, pagina, frase e `found`.
+  - Nella pagina della materia, sotto ogni punto, compare «nome del materiale», pagina N: “frase”. Se la frase non c'è compare «fonte non trovata», con una riga che spiega di controllare il punto sulle slide.
+- **Come si confronta la frase.**
+  - Non contano maiuscole, punteggiatura e spazi.
+  - Le legature dei PDF (ﬁ, ﬂ), il trattino morbido e le parole spezzate a fine riga vengono riunite.
+  - Restano i simboli `< > = + − %`: «pO2 < 60» e «pO2 > 60» non sono la stessa frase.
+  - Si confrontano parole intere, quindi «tensione» non si trova dentro «ipotensione».
+  - Si trova anche una frase a cavallo di due pagine.
+  - Una frase sotto i 12 caratteri non vale come fonte.
+  - Se la frase è a un'altra pagina, la pagina viene corretta.
+  - I file Word e il testo incollato non hanno pagine, quindi la pagina non si mostra.
+- **Punti senza fonte.**
+  - Un punto senza frase (viene da una figura) o tratto da immagini sciolte non ha fonte: non c'è niente da controllare.
+  - Lo stesso punto in un secondo materiale non sostituisce una fonte già verificata con una non trovata.
+  - Le fonti non vanno nei pacchetti `.vivavoce`.
+- **«Non sono d'accordo».**
+  - Il pulsante è nel verbale con voto e si può usare una volta sola.
+  - Rifà la correzione da capo, con lo stesso messaggio di sistema e la stessa richiesta della prima. All'AI non arrivano il ricorso, il primo voto, né le valutazioni parziali date durante l'interrogazione.
+  - Se le due correzioni cambiano fascia o distano almeno 3 punti, il verbale le mostra entrambe. Altrimenti dice «in linea con la prima».
+  - La padronanza resta quella della prima correzione.
+  - Il pulsante non c'è se gli argomenti di quell'interrogazione sono stati cancellati o rianalizzati.
+  - Un verbale eliminato durante la seconda correzione non ricompare.
+- **Collaudi.**
+  - `tests/test_backend.py` prova le fonti vere, quelle inventate, le legature, le parole spezzate, i simboli, le parole intere, le due pagine e il Word.
+  - `tests/e2e.py` prova le fonti nella pagina e la seconda correzione lontana (24-27 contro 18-20). Controlla anche, sul testo vero mandato all'AI, che la seconda richiesta sia uguale alla prima.
+- **Da provare a mano.**
+  - Un'analisi vera su un PDF di slide: quante fonti l'AI azzecca.
+  - Con Gemini e le AI gratuite, se la risposta più lunga (una frase per punto) supera i loro limiti.
 
 # Versione 1.4.2
 

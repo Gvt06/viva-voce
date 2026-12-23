@@ -9,6 +9,7 @@ import base64
 import hashlib
 import io
 import json
+import unicodedata
 import os
 import sys
 import webbrowser
@@ -351,6 +352,7 @@ class App:
             others.sort(key=lambda t: t.get("at", 0))
             others = others[:80]
             tcode = {f"T{i + 1}": t["id"] for i, t in enumerate(others)}
+            norm_pages = {i + 1: _page_norm(p) for i, p in enumerate(pages)} if pages and mat.get("kind") in PAGED else None
             for i, (text, sfigs) in enumerate(segs):
                 if i < start:
                     continue
@@ -385,16 +387,17 @@ class App:
                     f = fcode.get(str(fd.get("id", "")).strip()) if isinstance(fd, dict) else None
                     if f:
                         fig_updates[f["id"]] = fd
+                src_pages = None if mat.get("kind") == "immagini" else (norm_pages or _page_texts(text))
                 new_topics = [(a, [fcode[c]["id"] for c in _codes(a.get("figure")) if c in fcode])
                               for a in data.get("argomenti") or [] if isinstance(a, dict)]
                 updates = []
                 for u in data.get("aggiorna") or []:
                     t_id = tcode.get(str(u.get("argomento", "")).strip()) if isinstance(u, dict) else None
                     if t_id:
-                        updates.append((t_id, _strs(u.get("punti_nuovi")), [fcode[c]["id"] for c in _codes(u.get("figure")) if c in fcode]))
+                        updates.append((t_id, _points(u.get("punti_nuovi")), [fcode[c]["id"] for c in _codes(u.get("figure")) if c in fcode]))
                 if not self.store.get("materials", mid):  # eliminato durante l'analisi: non scrivo più niente
                     raise AIError("cancelled", "Annullato.")
-                self._apply_part(subj, mid, run, new_topics, fig_updates, updates)
+                self._apply_part(subj, mid, run, new_topics, fig_updates, updates, src_pages)
                 self._mark(mid, partial=True, doneParts=i + 1, segKey=run["key"], seenTopics=run["seen"], linkedTopics=sorted(run["linked"]),
                            topicCount=len(run["seen"]), linked=len(run["linked"]))
                 job["topics"] = len(run["seen"])
@@ -415,7 +418,7 @@ class App:
             if cur:
                 self.store.put("materials", dict(cur, **fields))
 
-    def _apply_part(self, subj, mid, run, new_topics, fig_updates, updates) -> None:
+    def _apply_part(self, subj, mid, run, new_topics, fig_updates, updates, src_pages=None) -> None:
         """Salva una parte: figure descritte, argomenti nuovi o aggiornati (per titolo, tenendo i progressi),
         punti e figure aggiunti agli argomenti di altri materiali. Non cancella niente: lo fa _finalize alla fine."""
         # sotto il lock dello store: la pagina può salvare padronanza e progressi nello stesso momento
@@ -440,7 +443,7 @@ class App:
             now = int(time.time() * 1000)
             out = {}
             for k, (a, fids) in enumerate(new_topics):
-                nt = _norm_topic(a, subj["id"], mid, now + k)
+                nt = _norm_topic(a, subj["id"], mid, now + k, src_pages)
                 fl = [x for x in fids if x in useful]
                 prev = out.get(nt["title"].lower()) or mine.get(nt["title"].lower())
                 if prev:
@@ -449,7 +452,9 @@ class App:
                     if prev["id"] in run["touched"]:
                         fl = list(dict.fromkeys(list(prev.get("figures") or []) + fl))
                         pts = _merge(prev.get("points"), pts)[:24]
-                    nt = dict(prev, summary=nt["summary"] or prev.get("summary", ""), points=pts, questions=nt["questions"], links=nt["links"], figures=fl)
+                    srcs = _keep_sources(_merge_sources(prev.get("sources"), nt["sources"]), pts)
+                    nt = dict(prev, summary=nt["summary"] or prev.get("summary", ""), points=pts, questions=nt["questions"], links=nt["links"],
+                              figures=fl, sources=srcs)
                 else:
                     nt["figures"] = fl
                     run["new"] += 1
@@ -465,7 +470,9 @@ class App:
                     continue
                 fl = list(dict.fromkeys(list(t.get("figures") or []) + [x for x in fids if x in useful]))
                 mats = list(dict.fromkeys(list(t.get("materials") or []) + [mid]))
-                self.store.put("topics", dict(t, points=_merge(t.get("points"), pts)[:24], figures=fl, materials=mats))
+                merged = _merge(t.get("points"), [p for p, _, _ in pts])[:24]
+                srcs = _keep_sources(_merge_sources(t.get("sources"), _sources(src_pages, mid, pts)), merged)
+                self.store.put("topics", dict(t, points=merged, figures=fl, materials=mats, sources=srcs))
                 run["linked"].add(t_id)
 
     def _finalize(self, mid: str, run: dict) -> None:
@@ -511,7 +518,7 @@ def analysis_prompt(subj: dict, mat: dict, i: int, n: int, text: str, fcode: dic
 Regole:
 - Usa solo i contenuti presenti nel testo e nelle immagini allegate, senza aggiungere argomenti esterni. Correggi i termini tecnici storpiati dalla trascrizione.
 - Un argomento è ciò che si chiede in una domanda d'esame orale (per esempio "Ciclo cardiaco: fasi e diagramma di Wiggers", non "Fisiologia cardiaca"). {many}
-- Per ogni argomento: "titolo" breve e specifico; "sintesi" in una o due frasi; "punti": da 5 a 12 punti che una risposta completa deve toccare, ognuno una frase breve con i dettagli specifici (nomi, numeri, classificazioni, meccanismi, eccezioni, correlazioni cliniche); "domande": due o tre domande come le farebbe il docente all'orale; "collegamenti": da zero a tre; "figure": i codici delle figure che illustrano quell'argomento.
+- Per ogni argomento: "titolo" breve e specifico; "sintesi" in una o due frasi; "punti": da 5 a 12 punti che una risposta completa deve toccare. Ogni punto ha "testo", una frase breve con i dettagli specifici (nomi, numeri, classificazioni, meccanismi, eccezioni, correlazioni cliniche); "pagina", il numero della [Pagina N] da cui viene (null se il testo non ha pagine); "frase", la frase del materiale che lo sostiene, copiata parola per parola, senza riassumere né correggere (vuota se il punto viene solo da una figura); "domande": due o tre domande come le farebbe il docente all'orale; "collegamenti": da zero a tre; "figure": i codici delle figure che illustrano quell'argomento.
 {existing}
 FIGURE
 Le figure F1, F2… sono allegate come immagini, nello stesso ordine dell'elenco qui sotto. Guardale una per una e per ciascuna scrivi in "figure":
@@ -526,8 +533,8 @@ ELENCO DELLE FIGURE
 {figs}
 
 Rispondi solo con JSON:
-{{"argomenti": [{{"titolo": "…", "sintesi": "…", "punti": ["…"], "domande": ["…"], "collegamenti": ["…"], "figure": ["F1"]}}],
- "aggiorna": [{{"argomento": "T1", "punti_nuovi": ["…"], "figure": ["F2"]}}],
+{{"argomenti": [{{"titolo": "…", "sintesi": "…", "punti": [{{"testo": "…", "pagina": 3, "frase": "…"}}], "domande": ["…"], "collegamenti": ["…"], "figure": ["F1"]}}],
+ "aggiorna": [{{"argomento": "T1", "punti_nuovi": [{{"testo": "…", "pagina": 5, "frase": "…"}}], "figure": ["F2"]}}],
  "figure": [{{"id": "F1", "utile": true, "tipo": "grafico", "titolo": "…", "descrizione": "…", "domande": ["…"]}}]}}
 
 MATERIALE «{mat['name']}»:
@@ -554,11 +561,88 @@ def _codes(x) -> list[str]:
     return [s.upper() for s in _strs(x)]
 
 
-def _norm_topic(a: dict, sid: str, mid: str, at: int) -> dict:
+# ---------------------------------------------------------------- fonti dei punti
+# Per ogni punto l'AI indica pagina e frase copiata dal materiale; il programma controlla che la frase ci sia davvero.
+# Il confronto ignora maiuscole, punteggiatura e spazi: la trascrizione dei PDF li cambia spesso.
+MIN_QUOTE = 12  # una frase più corta (due parole) si troverebbe per caso
+SYMBOLS = "<>=+−%"  # restano: «pO2 < 60» e «pO2 > 60» non sono la stessa frase
+
+
+def _qnorm(s: str) -> str:
+    # NFKC scioglie le legature dei PDF (ﬁ, ﬂ) e ricompone le lettere accentate; il trattino morbido sparisce
+    s = unicodedata.normalize("NFKC", str(s or "")).replace("\xad", "").lower()
+    s = re.sub(f"([{SYMBOLS}])", r" \1 ", s)
+    return " ".join(re.sub(f"[^\\w{SYMBOLS}]+|_", " ", s).split())
+
+
+def _page_norm(text: str) -> str:
+    """Il testo della pagina due volte: com'è e con le parole spezzate a fine riga riunite («emo-\ndinamica»).
+    Il separatore « | » non compare mai in una frase normalizzata, quindi una citazione non lo scavalca."""
+    joined = re.sub(r"(\w)-\s*\n\s*(\w)", r"\1\2", str(text or ""))
+    return f" {_qnorm(text)} | {_qnorm(joined)} "
+
+
+def _page_texts(segment: str) -> dict:
+    parts = re.split(r"\[Pagina (\d+)\]\n", segment)
+    if len(parts) == 1:
+        return {0: _page_norm(segment)}  # testo senza pagine (Word, testo incollato)
+    return {int(parts[k]): _page_norm(parts[k + 1]) for k in range(1, len(parts) - 1, 2)}
+
+
+def _points(x) -> list:
+    """Punti come (testo, pagina, frase). Accetta anche i punti semplici delle versioni precedenti."""
+    out = []
+    for v in x if isinstance(x, list) else []:
+        if isinstance(v, dict):
+            text, quote = str(v.get("testo") or v.get("punto") or "").strip(), str(v.get("frase") or "").strip()
+            try:
+                page = int(v.get("pagina"))
+            except (TypeError, ValueError):
+                page = None
+        else:
+            text, page, quote = str(v or "").strip(), None, ""
+        if text:
+            out.append((text[:400], page, quote[:500]))
+    return out
+
+
+def _source(pages, mid: str, page, quote: str):
+    """Fonte di un punto, oppure None se non c'è niente da controllare (nessuna frase, o un materiale senza testo)."""
+    q = _qnorm(quote)
+    if not pages or not q:
+        return None
+    hit = None
+    if len(q) >= MIN_QUOTE:
+        q = f" {q} "  # parole intere: «tensione» non si trova dentro «ipotensione»
+        hit = page if page in pages and q in pages[page] else next((p for p, t in pages.items() if q in t), None)
+        if hit is None:  # una frase a cavallo di due pagine
+            hit = next((p for p in pages if p + 1 in pages and q in f" {pages[p].split(' | ')[1].strip()} {pages[p + 1].split(' | ')[1].strip()} "), None)
+    return {"material": mid, "page": (hit or None) if hit is not None else page, "quote": quote, "found": hit is not None}
+
+
+def _sources(pages, mid: str, pts) -> dict:
+    return {p: s for p, pg, q in pts if (s := _source(pages, mid, pg, q))}
+
+
+def _merge_sources(old, new: dict) -> dict:
+    """Una fonte verificata non viene sostituita da una che non si trova (lo stesso punto in un altro materiale)."""
+    out = dict(old or {})
+    for p, s in new.items():
+        if s["found"] or not (out.get(p) or {}).get("found"):
+            out[p] = s
+    return out
+
+
+def _keep_sources(srcs: dict, points: list) -> dict:
+    return {p: srcs[p] for p in points if p in srcs}
+
+
+def _norm_topic(a: dict, sid: str, mid: str, at: int, pages=None) -> dict:
     a = a if isinstance(a, dict) else {}
+    pts = _points(a.get("punti"))[:16]
     return {"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid], "src": "materiale",
             "title": str(a.get("titolo") or "Argomento").strip()[:160], "summary": str(a.get("sintesi") or "").strip()[:700],
-            "points": [p[:400] for p in _strs(a.get("punti"))[:16]], "questions": [p[:300] for p in _strs(a.get("domande"))[:5]],
+            "points": [p for p, _, _ in pts], "sources": _sources(pages, mid, pts), "questions": [p[:300] for p in _strs(a.get("domande"))[:5]],
             "links": [p[:300] for p in _strs(a.get("collegamenti"))[:4]], "figures": [],
             "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": at}
 

@@ -805,6 +805,12 @@ async function sendAnswer(kind) {
   renderLog();
   profTurn();
 }
+const REPORT_SYSTEM = 'Sei un docente universitario italiano di Medicina e Chirurgia che ha appena concluso un esame orale. Rispondi solo con JSON valido.';
+/* Due correzioni sono «lontane» se cambiano fascia o distano almeno APPEAL_GAP punti: allora si mostrano entrambe. */
+const APPEAL_GAP = 3;
+// la seconda correzione rilegge gli argomenti e i punti attesi: se la materia è stata cancellata o rianalizzata non avrebbe senso
+const appealable = d => graded(d) && Object.values(d.map || {}).every(id => S.topics.has(id));
+const farApart = (a, b) => bandOf(a) !== bandOf(b) || Math.abs(a.voto - b.voto) >= APPEAL_GAP;
 async function finish() {
   const s = S.sess; if (!s || s.status === 'report') return;
   try { s.ctl?.abort(); } catch {}
@@ -816,8 +822,7 @@ async function finish() {
   const subj = S.subjects.get(s.subjectId) || {name: s.subjectName, notes: ''};
   const ctl = new AbortController(); s.rctl = ctl;
   try {
-    const r = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia che ha appena concluso un esame orale. Rispondi solo con JSON valido.',
-      messages: [{role: 'user', content: promptReport(subj, s)}], tier: 'default', json: true, signal: ctl.signal});
+    const r = await ai({system: REPORT_SYSTEM, messages: [{role: 'user', content: promptReport(subj, s)}], tier: 'default', json: true, signal: ctl.signal});
     if (S.sess !== s) return;
     const rep = normReport(r, s);
     const doc = {id: s.id, at: s.startedAt, end: Date.now(), subjectId: s.subjectId, subjectName: s.subjectName, mode: s.cfg.mode, cfg: s.cfg, map: s.map, figs: s.figs, items: s.items, evals: s.evals, report: rep};
@@ -1548,7 +1553,7 @@ function renderSubject() {
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
         ${figs.length ? `<div><h4>Grafici</h4>${figGrid(figs)}</div>` : ''}
         ${t.gaps?.length ? `<div><h4>Lacune dall'ultima interrogazione</h4><ul class="gaps">${t.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
-        ${t.points?.length ? `<div><h4>Punti attesi</h4><ul>${t.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+        ${t.points?.length ? `<div><h4>Punti attesi</h4><ul class="pts">${t.points.map(p => `<li>${esc(p)}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>${t.points.some(p => t.sources?.[p] && !t.sources[p].found) ? '<p class="small mute">«Fonte non trovata»: la frase indicata dall\'AI non è nel testo del materiale. Il punto può essere giusto, ma controllalo sulle slide o sul libro.</p>' : ''}</div>` : ''}
         ${t.questions?.length ? `<div><h4>Domande tipo</h4><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
         <p class="small mute">${t.src === 'programma' ? 'Scheda costruita dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
         <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button></div>
@@ -1655,6 +1660,14 @@ function logHTML(items) {
     return fbHTML(i);
   }).join('');
 }
+/* Fonte di un punto: pagina e frase esatta, controllata dal programma sul testo del materiale (vv/server.py, _source). */
+function srcHTML(src) {
+  if (!src) return '';  // argomenti scritti a mano o analizzati da una versione precedente
+  if (!src.found) return '<span class="src nf">fonte non trovata</span>';
+  const m = S.materials.get(src.material)?.name;
+  const where = [m ? `«${m}»` : 'da un materiale eliminato', src.page ? `pagina ${src.page}` : ''].filter(Boolean).join(', ');
+  return `<span class="src">${esc(where)}${where ? ': ' : ''}“${esc(src.quote)}”</span>`;
+}
 function renderLog() { const s = S.sess; if (s) $('#ss-log').innerHTML = logHTML(s.items); }
 function renderReport() {
   const el = $('#v-report'), d = S.rep;
@@ -1677,8 +1690,11 @@ function renderReport() {
     <div><p class="small">${esc(d.subjectName)} · ${esc(m.name)} · ${fdate(d.at)} · ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')} · ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
     <h1>${title}</h1>
     ${why}${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
+    ${hasGrade && d.report2 ? (farApart(r, d.report2)
+      ? `<p class="appeal" tabindex="-1" role="status"><b>Due correzioni diverse.</b> Prima correzione: ${esc(bandOf(r))}. Seconda correzione, fatta da capo: ${esc(bandOf(d.report2))}. Tienile presenti entrambe; la padronanza degli argomenti resta quella della prima.</p>${d.report2.giudizio ? `<p class="small">Seconda correzione: ${esc(d.report2.giudizio)}</p>` : ''}`
+      : `<p class="appeal" tabindex="-1" role="status">Seconda correzione, fatta da capo: ${esc(bandOf(d.report2))}, in linea con la prima.</p>`) : ''}
     ${nextLine}
-    <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button></div></div>
+    <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button>${appealable(d) && !d.report2 ? `<button class="btn line" type="button" data-act="repAppeal"${aiReady() && !S.appealing ? '' : ' disabled'}>${S.appealing === d.id ? 'Seconda correzione in corso…' : "Non sono d'accordo"}</button>` : ''}</div></div>
   </div></section>
   ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${a.score}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
   ${r.forza.length || r.ripasso.length ? `<section class="band pinkband"><div class="wrap cols">${r.forza.length ? `<div><h2>Punti di forza</h2><ul>${L(r.forza)}</ul></div>` : ''}${r.ripasso.length ? `<div><h2>Da ripassare</h2><ol>${L(r.ripasso)}</ol></div>` : ''}</div></section>` : ''}
@@ -1756,7 +1772,7 @@ async function openExplain(tid, regenerate) {
 async function copyReport(d) {
   const r = d.report, L = [];
   L.push(`Verbale · ${d.subjectName} · ${MODES[d.mode]?.name || ''} · ${fdate(d.at)}`);
-  L.push(graded(d) ? `Voto: ${bandOf(r)}` : `Senza voto (${(MODES[d.mode] || MODES.esame).name}, ${plural(answersOf(d), 'risposta', 'risposte')})`, '');
+  L.push(graded(d) ? `Voto: ${bandOf(r)}${d.report2 ? ` (seconda correzione: ${bandOf(d.report2)})` : ''}` : `Senza voto (${(MODES[d.mode] || MODES.esame).name}, ${plural(answersOf(d), 'risposta', 'risposte')})`, '');
   if (r.giudizio) L.push(r.giudizio, '');
   if (r.args.length) { L.push('Argomenti:'); r.args.forEach(a => { L.push(`- ${a.title}: ${a.score}/100${a.comment ? '. ' + a.comment : ''}`); a.gaps.forEach(g => L.push(`  · da ripassare: ${g}`)); }); L.push(''); }
   const sec = (t, xs) => { if (xs.length) { L.push(t + ':'); xs.forEach(x => L.push('- ' + x)); L.push(''); } };
@@ -2012,6 +2028,24 @@ const ACT = {
   repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
   repNew: () => { S.cfg = {...(S.cfg || {}), subjectId: S.rep?.subjectId, how: 'rec', picked: [], preview: [], key: ''}; go('setup'); },
   repCopy: () => S.rep && copyReport(S.rep),
+  // «Non sono d'accordo»: una correzione nuova e separata, una volta sola. Chi corregge riceve la stessa richiesta della
+  // prima volta, senza sapere del ricorso né del primo voto, e senza le valutazioni parziali date durante l'interrogazione.
+  repAppeal: async b => {
+    const d = S.rep; if (!d || d.report2 || !appealable(d) || S.appealing) return;
+    if (!await ask("Il verbale viene corretto di nuovo, da capo: chi corregge non sa che non sei d'accordo e non vede il primo voto. Si può fare una volta sola per interrogazione.", 'Correggi di nuovo')) return;
+    S.appealing = d.id; renderReport();
+    const subj = S.subjects.get(d.subjectId) || {name: d.subjectName, notes: ''};
+    try {
+      const r = await ai({system: REPORT_SYSTEM, messages: [{role: 'user', content: promptReport(subj, {...d, evals: []})}], tier: 'default', json: true});
+      if (!isFinite(parseFloat(r?.voto))) throw new Error('La seconda correzione non ha dato un voto: riprova.');
+      if (!S.sessions.has(d.id)) return;  // verbale eliminato nel frattempo
+      const doc = {...d, report2: normReport(r, d), appealAt: Date.now()};
+      await put('sessions', doc);
+      if (S.rep?.id === d.id) { S.rep = doc; renderReport(); $('#v-report .appeal')?.focus?.(); }
+    } catch (e) {
+      note(e?.code ? aiFail(e) : e.message, true);
+    } finally { S.appealing = false; if (S.view === 'report' && S.rep?.id === d.id && !S.rep.report2) renderReport(); }
+  },
   delRep: async () => { const d = S.rep; if (d && await ask('Eliminare questo verbale dallo storico? La padronanza degli argomenti non cambia.', 'Elimina')) { await del('sessions', d.id); S.rep = null; go('history'); } },
   prov: async b => {
     const k = b.dataset.k;

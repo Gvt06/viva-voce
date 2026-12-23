@@ -1,5 +1,6 @@
 """Risposte finte ma realistiche per i test: imitano un'AI che segue le istruzioni di Viva voce."""
 import json
+import os
 import re
 
 
@@ -15,7 +16,9 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         existing = re.findall(r"^\[(T\d+)\]", text, re.M)
         tops = [
             {"titolo": "Ciclo cardiaco: fasi e diagramma di Wiggers", "sintesi": "Le quattro fasi del ciclo e le pressioni.",
-             "punti": ["Contrazione isovolumetrica con valvole chiuse", "Eiezione rapida e lenta", "Rilasciamento isovolumetrico", "Riempimento ventricolare"],
+             "punti": [{"testo": "Contrazione isovolumetrica con valvole chiuse", "pagina": 1, "frase": "Le valvole si aprono e chiudono per differenze di pressione"},
+                       {"testo": "Eiezione rapida e lenta", "pagina": 3, "frase": "L'eiezione dura esattamente due secondi in ogni ciclo"},
+                       "Rilasciamento isovolumetrico", "Riempimento ventricolare"],
              "domande": ["Mi descriva le fasi del ciclo cardiaco"], "collegamenti": [], "figure": figs[:1]},
             {"titolo": "Ciclo pressione-volume e lavoro cardiaco", "sintesi": "Il loop PV del ventricolo sinistro.",
              "punti": ["Volume telediastolico circa 120 ml", "Volume telesistolico circa 50 ml", "Area del loop = lavoro sistolico"],
@@ -27,7 +30,7 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
                      "domande": ["Mi parli della sezione"], "collegamenti": [], "figure": []}]
         elif not figs:
             tops = [{"titolo": "Contrazione isovolumetrica", "sintesi": "Valvole chiuse, pressione che sale.",
-                     "punti": ["Tutte le valvole chiuse", "La pressione ventricolare supera quella aortica"], "domande": ["Cosa succede nella contrazione isovolumetrica?"],
+                     "punti": [{"testo": "Tutte le valvole chiuse", "pagina": 1, "frase": "tutte le valvole sono chiuse e la pressione ventricolare sale rapidamente"}, "La pressione ventricolare supera quella aortica"], "domande": ["Cosa succede nella contrazione isovolumetrica?"],
                      "collegamenti": [], "figure": []}]
         fdesc = []
         for k, f in enumerate(figs):
@@ -46,7 +49,9 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
                                                        "punti": ["Barocettori carotidei e aortici", "Sistema renina-angiotensina-aldosterone"],
                                                        "domande": ["Come si regola la pressione a breve termine?"], "collegamenti": []}]}, ensure_ascii=False) + "\n```"
     if "Hai appena interrogato" in text:
-        return "Ecco il verbale:\n" + json.dumps({"voto": 26, "lode": False, "giudizio": "Buona preparazione, lettura dei grafici da migliorare.",
+        vf = os.environ.get("FAKE_VOTO_FILE")  # il collaudo cambia il voto per la seconda correzione
+        voto = int(open(vf).read().strip() or 26) if vf and os.path.exists(vf) else 26
+        return "Ecco il verbale:\n" + json.dumps({"voto": voto, "lode": False, "giudizio": "Buona preparazione, lettura dei grafici da migliorare.",
                                                "argomenti": [{"id": "A1", "punteggio": 72, "commento": "Fasi corrette.", "lacune": ["Apertura della valvola aortica sul grafico"]},
                                                              {"id": "A2", "punteggio": 85, "commento": "Bene.", "lacune": []},
                                                              {"id": "A9", "punteggio": 5, "commento": "inesistente", "lacune": []}],
