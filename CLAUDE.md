@@ -51,6 +51,7 @@ Campi da conoscere:
 - argomento: `sources` {testo del punto: {material, page, quote, found}}, controllate da `_source` in `vv/server.py` (`MIN_QUOTE` vale per le fonti);
 - sessione: `report2`, la seconda correzione di «Non sono d'accordo», una sola volta;
 - materia: `real`, le domande vere (al massimo 200); nel pacchetto `.vivavoce` sono `materia.domande_vere`.
+- materia: `realLinks` {chiave della domanda: {t: argomenti, p: punti che rispondono, sig, by: ai|tu, asked}}. Lo scrive `realSync` in `app.js`, e in Esame e Allenamento si usano solo le domande collegate (`realFor`). Non va nel pacchetto: dopo l'importazione le domande si ricollegano.
 
 Le figure hanno codici diversi a seconda della fase:
 

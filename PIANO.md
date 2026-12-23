@@ -10,7 +10,7 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 | 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | fatta |
 | 3 | Barra di caricamento condivisa, passi, «Annulla» vero | fatta |
 | 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | fatta |
-| 5 | Domande vere collegate agli argomenti | da fare |
+| 5 | Domande vere collegate agli argomenti | fatta |
 | C | Collaudi, suite completa, revisione ECC, pubblicazione | da fare |
 
 ## Fase 0
@@ -85,3 +85,10 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 - OCR per i PDF scansionati.
 - Esportazione in Anki delle domande e delle lacune.
 - CardioFisio: se cambia, rigenera il pacchetto con `strumenti/cardiofisio/`.
+
+**Fase 5 fatta.**
+- `realLinks` nella materia, scritto da `realSync` (a gruppi di 40, solo le domande nuove o con argomenti cambiati, `topicSig`).
+- Correzioni: «Collega a…» e «Non c'entra» (`by: 'tu'`).
+- `realFor` sceglie le domande mai fatte per prime. `cfg.realPick` va nel prompt (`realBlock`). In «Nuova interrogazione» c'è `#su-real`.
+- Il testo scritto a mano (`typed=1`) si legge una voce per riga, senza AI.
+- Collaudo: `tests/e2e_collegate.py`.

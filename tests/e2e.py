@@ -263,7 +263,7 @@ try:
         ok("a piacere" in page.inner_text("#ss-line") and not page.is_visible("#ss-fig"), "exam opens with a topic of the student's choice")
         sysp = [y for y in (x.get("system", "") for x in map(json.loads, Path(HOME, "claude.log").read_text("utf-8").splitlines())) if "DOMANDE VERE" in y]
         given = sysp[-1].split("DOMANDE VERE")[1].split("\n\n")[0].count("\n- ") if sysp else -1
-        ok(given == 2, f"exam with 4 questions: the teacher gets at most half of them as real questions ({given})")
+        ok(given == -1, f"real questions not linked to any topic («Da collegare») are not used in Exam ({given})")
         page.fill("#ans", "prima risposta")
         page.click("#send")
         turn_ready(page, 2)

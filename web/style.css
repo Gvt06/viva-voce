@@ -376,6 +376,8 @@ th{font-size:14px;color:var(--mute)}
 .appeal{border:2px solid currentColor;border-radius:12px;padding:10px 12px;margin:10px 0;max-width:46em}
 .real{margin:0 0 34px;max-width:52em;padding:16px 18px;border:2px solid var(--edge);border-radius:16px;background:var(--card);box-shadow:var(--sh)}.real .head{margin:0}.real h2{font-size:22px;margin:0}.real p{margin:6px 0 10px}
 #rq{width:100%;margin:8px 0}#rq-text{width:100%;margin:4px 0 8px}
+.rq-loose{margin:4px 0 10px}.rq-loose summary{cursor:pointer;font-weight:700}.rq-loose ul{list-style:none;padding:0;display:grid;gap:6px;max-height:40vh;overflow:auto}.rq-loose li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rq-loose select{max-width:100%}
+.rqt{list-style:none;padding:0;display:grid;gap:10px}.rqt-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 .linkbtn{background:none;border:0;padding:0;color:var(--violet);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
 .rq-modes{display:grid;gap:14px;margin-top:10px}.rq-modes section{border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}.rq-modes h3{margin:0 0 8px;font-size:17px}.rq-modes .rq-drop{margin:0 0 10px}.rq-modes .row{flex-wrap:nowrap}.rq-modes input[type=url]{flex:1;min-width:0}
 .rq-drop{margin-top:16px;display:grid;gap:4px}.rq-drop[aria-busy=true]{opacity:.6;pointer-events:none}

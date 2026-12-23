@@ -1,0 +1,196 @@
+"""Collaudo nel browser delle domande vere collegate agli argomenti (finto Claude Code che collega per parole in comune).
+Domanda pertinente e coperta dal materiale, collegata ma non coperta, senza argomento («Da collegare»), correzione dello
+studente, più domande del numero scelto (prima quelle mai fatte), ricollegamento solo delle nuove, tastiera e finestra stretta.
+Uso: python tests/e2e_collegate.py <cartella-screenshot>"""
+import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-collegate-"))
+PORT = 8826
+LOG = TMP / "claude.log"
+env = dict(os.environ, VIVAVOCE_HOME=str(TMP / "dati"), PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"],
+           FAKE_CLAUDE_PY=sys.executable, FAKE_CLAUDE_LOG=str(LOG))
+srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+URL = f"http://127.0.0.1:{PORT}/"
+for _ in range(50):
+    try:
+        urllib.request.urlopen(URL + "api/ping", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.2)
+fails = []
+
+
+def ok(c, m):
+    print(("  ok: " if c else "  FAIL: ") + m, flush=True)
+    if not c:
+        fails.append(m)
+
+
+def put(tok, coll, doc):
+    req = urllib.request.Request(URL + f"api/doc/{coll}/{doc['id']}", method="PUT", headers={"X-VV-Token": tok, "Content-Type": "application/json"},
+                                 data=json.dumps(doc).encode())
+    urllib.request.urlopen(req).read()
+
+
+def links_calls():
+    if not LOG.exists():
+        return []
+    return [x for x in map(json.loads, LOG.read_text("utf-8").splitlines()) if "Colleghi le domande" in x.get("system", "")]
+
+
+def exam_prompts():
+    return [x["system"] for x in map(json.loads, LOG.read_text("utf-8").splitlines()) if "conduce l'esame orale" in x.get("system", "")]
+
+
+def real_given(system):
+    if "DOMANDE VERE" not in system:
+        return []
+    return re.findall(r"^- A\d+: (.*)$", system.split("DOMANDE VERE")[1].split("\n\n")[0], re.M)
+
+
+SHIG = "La Shigella causa dissenteria bacillare"
+REAL = ["Shigella", "Dissenteria bacillare: come si presenta?", "Trasmissione della Shigella",
+        "Micosi da Candida", "Funghi opportunisti negli immunodepressi", "Malaria"]
+
+try:
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    put(tok, "materials", {"id": "mat1", "subjectId": "subj-m", "name": "Lezione 4", "kind": "pdf", "pages": 12, "at": 1})
+    put(tok, "topics", {"id": "t-shig", "subjectId": "subj-m", "title": "Shigella e dissenteria", "at": 1,
+                        "points": [SHIG, "Trasmissione oro-fecale della Shigella"],
+                        "sources": {SHIG: {"material": "mat1", "page": 3, "quote": "Shigella: dissenteria bacillare", "found": True}}})
+    put(tok, "topics", {"id": "t-mic", "subjectId": "subj-m", "title": "Micosi opportunistiche", "at": 2,
+                        "points": ["I funghi opportunisti colpiscono chi ha le difese basse"]})
+    put(tok, "subjects", {"id": "subj-m", "name": "Microbiologia", "real": REAL})
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        page = b.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(URL)
+        page.click("#v-home .card [data-act=open]")
+
+        print("== collegamento automatico, una volta sola")
+        page.wait_for_selector("#v-subject .real:has-text('collegate agli argomenti'):not(:has(.busybar))", timeout=30000)
+        sec = page.inner_text("#v-subject .real")
+        ok("5 collegate agli argomenti, 1 da collegare" in sec, f"linked and to link counted ({sec[:120]!r})")
+        ok(len(links_calls()) == 1, f"one linking call for 6 questions ({len(links_calls())})")
+        page.reload()
+        page.click("#v-home .card [data-act=open]")
+        page.wait_for_selector("#v-subject .real")
+        time.sleep(1)
+        ok(len(links_calls()) == 1, "reopening the subject does not link again")
+
+        print("== negli argomenti: punti del materiale o «non coperta»")
+        page.click("[data-act=toggle][data-id=t-shig]")
+        body = page.inner_text("#v-subject .topics li:has([data-id=t-shig])")
+        ok("Domande vere collegate (3)" in body and SHIG in body and "pagina 3" in body and "Shigella: dissenteria bacillare" in body,
+           "pertinent question: the answering point with page and sentence")
+        page.click("[data-act=toggle][data-id=t-mic]")
+        body = page.inner_text("#v-subject .topics li:has([data-id=t-mic])")
+        ok("Domande vere collegate (2)" in body and "Non coperta dal tuo materiale" in body and "Micosi da Candida" in body and "I funghi opportunisti" in body,
+           "linked but not covered: said, nothing invented")
+        page.screenshot(path=str(OUT / "c1-collegate.png"), full_page=True)
+
+        print("== correzioni dello studente, da tastiera")
+        page.click("#v-subject .rq-loose summary")
+        page.focus("#v-subject .rq-loose select")
+        page.select_option("#v-subject .rq-loose select", "t-mic")
+        page.wait_for_selector("#v-subject .real:has-text('6 collegate agli argomenti')", timeout=5000)
+        ok(page.locator("#v-subject .rq-loose").count() == 0, "«Malaria» linked by hand: nothing left to link")
+        un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last
+        un.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#v-subject .real:has-text('1 da collegare')", timeout=5000)
+        ok(True, "«Non c'entra» unlinks it again (keyboard)")
+        time.sleep(1)
+        ok(len(links_calls()) == 1, "corrections are not overwritten by a new linking")
+
+        print("== più domande del numero scelto: prima quelle mai fatte")
+        page.click(".more summary")
+        page.click(".more [data-act=custom]")
+        page.wait_for_selector("#v-setup h1")
+        page.click("[data-act=mode][data-k=esame]")
+        page.click("[data-act=how][data-k=mine]")
+        page.check("#pk-t-shig")
+        page.check("#pk-t-mic")
+        page.click("[data-act=nq][data-k='4']")
+        ok(page.inner_text("#su-real") == "5 sugli argomenti scelti: ne uso 4, prima quelle mai fatte", f"setup says how many ({page.inner_text('#su-real')!r})")
+        page.screenshot(path=str(OUT / "c2-prima-di-iniziare.png"))
+        page.click("[data-act=start]")
+        if page.locator("#mc-skip").count():
+            page.click("#mc-skip")
+        page.wait_for_selector("#v-session:not([hidden])")
+        for _ in range(50):
+            if exam_prompts():
+                break
+            time.sleep(0.2)
+        first = real_given(exam_prompts()[-1])
+        ok(len(first) == 4 and "Malaria" not in first, f"exam with 4 questions: 4 linked real questions, never the unlinked one ({first})")
+        ok("trasformala in una vera domanda da orale" in exam_prompts()[-1], "a one-word item becomes an oral question")
+        page.goto(URL)  # esco dall'interrogazione: resta da riprendere, non conta
+        page.click("#v-home .card [data-act=open]")
+        page.click(".more summary")
+        page.click(".more [data-act=custom]")
+        page.click("[data-act=mode][data-k=esame]")
+        page.click("[data-act=how][data-k=mine]")
+        page.check("#pk-t-shig")
+        page.check("#pk-t-mic")
+        page.click("[data-act=nq][data-k='4']")
+        n0 = len(exam_prompts())
+        page.click("[data-act=start]")
+        for _ in range(50):
+            if len(exam_prompts()) > n0:
+                break
+            time.sleep(0.2)
+        second = real_given(exam_prompts()[-1])
+        left = [q for q in REAL[:5] if q not in first]
+        ok(second[:len(left)] == left or set(left) <= set(second), f"second exam: the never-asked ones come first ({second}, left {left})")
+
+        print("== solo le domande nuove si ricollegano")
+        page.goto(URL)
+        page.click("#v-home .card [data-act=open]")
+        page.click("#v-subject .real [data-act=realOpen]")
+        page.fill("#rq-text", "Shigella e antibiotici")
+        page.click("[data-act=realText]")
+        page.wait_for_selector("#rp-add", timeout=20000)
+        page.click("#rp-add")
+        page.wait_for_selector("#v-subject .real:has-text('7 domande vere'):not(:has(.busybar))", timeout=30000)
+        page.wait_for_selector("#v-subject .real:has-text('6 collegate')", timeout=30000)
+        calls = links_calls()
+        ok(len(calls) == 2 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
+           f"only the new question is linked ({len(calls)} calls)")
+
+        print("== finestra stretta")
+        page.set_viewport_size({"width": 380, "height": 800})
+        page.reload()
+        page.click("#v-home .card [data-act=open]")
+        page.wait_for_selector("#rq-head")
+        ok(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "narrow window: no sideways scrolling")
+        hb = page.locator("#rq-head").bounding_box()
+        ok(hb and hb["y"] + hb["height"] <= 800, "narrow window: «Domande d'esame» visible without scrolling")
+        page.click("[data-act=toggle][data-id=t-shig]")
+        page.screenshot(path=str(OUT / "c3-stretta.png"), full_page=True)
+        page.click("#rq-head")
+        page.wait_for_selector("#m-body .rq-modes")
+        ok(page.evaluate("document.querySelector('#m-body').scrollWidth <= document.querySelector('#m-body').clientWidth + 1"), "narrow window: the window fits")
+        page.screenshot(path=str(OUT / "c4-stretta-finestra.png"))
+        ok(not errors, f"no page errors: {errors}")
+        b.close()
+finally:
+    srv.terminate()
+print("RESULT:", "ALL OK" if not fails else f"{len(fails)} FAILED")
+sys.exit(1 if fails else 0)

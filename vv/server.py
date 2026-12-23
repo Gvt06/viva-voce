@@ -175,7 +175,7 @@ class App:
         name = re.sub(r"[^\w .-]", "", str(subj.get("name") or "materia")).strip()[:80] or "materia"
         return name + ".vivavoce", buf.getvalue()
 
-    def real_job(self, subject_id: str, name: str, data: bytes | None = None, url: str | None = None) -> str:
+    def real_job(self, subject_id: str, name: str, data: bytes | None = None, url: str | None = None, typed: bool = False) -> str:
         """Lettura delle domande come lavoro lungo: la pagina mostra il passo in corso e può annullarla davvero."""
         if not self.store.get("subjects", subject_id):
             raise ValueError("Materia non trovata.")
@@ -189,10 +189,10 @@ class App:
             if url is not None:
                 step("Scarico il documento da Google")
                 nm, dt = domande.fetch_google(url, cancel=job["cancel"], on_pct=lambda p: job.update(pct=p))
-            return self.real_from(subject_id, nm, dt, step=step, cancel=job["cancel"])
+            return self.real_from(subject_id, nm, dt, step=step, cancel=job["cancel"], typed=typed)
         return self.start_job("real", fn, "Leggo il testo")
 
-    def real_from(self, subject_id: str, name: str, data: bytes, step=None, cancel=None) -> dict:
+    def real_from(self, subject_id: str, name: str, data: bytes, step=None, cancel=None, typed: bool = False) -> dict:
         """Domande vere da un file: anteprima soltanto. Né il file né il suo testo restano sul computer."""
         step = step or (lambda msg: None)
         subj = self.store.get("subjects", subject_id)
@@ -204,6 +204,8 @@ class App:
         try:
             step("Cerco le domande")
             parsed = domande.parse_list(r)
+            if parsed is None and typed:  # scritto dallo studente, una voce per riga: niente AI
+                parsed = ([(q, []) for q in map(domande.clean_line, domande.file_lines(r)) if q], [])
             if parsed is None:
                 items, discarded = self._real_ai(name, r, warn, cancel)
                 via = "immagine" if r.images else "ai"
@@ -997,7 +999,7 @@ def make_handler(app: App):
                             return self._err(413, "File troppo grande: per le domande basta un file più piccolo.")
                         name, data = q.get("name", ["file"])[0], self._body()
                         if q.get("job") == ["1"]:
-                            return self._json({"job": app.real_job(sid, name, data)})
+                            return self._json({"job": app.real_job(sid, name, data, typed=q.get("typed") == ["1"])})
                     return self._json(app.real_from(sid, name, data))
                 if path == "/api/import":
                     return self._json(app.import_pack(self._body(), q.get("subject", [""])[0]))

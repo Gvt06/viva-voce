@@ -5,6 +5,19 @@ import re
 
 
 def respond(system: str, text: str, n_images: int = 0) -> str:
+    if "Colleghi le domande d'esame" in system:  # collegamento domande-argomenti: per parole in comune (di almeno 5 lettere)
+        words = lambda x: {w for w in re.findall(r"[a-zà-ù]{5,}", x.lower()) if w not in {"della", "delle", "degli", "parli", "quali", "funzione"}}
+        tops = re.findall(r"^\[(T\d+)\] (.*)\n((?:\d+\. .*\n?)*)", text, re.M)
+        out = {}
+        for code, q in re.findall(r"^\[(D\d+)\] (.*)$", text, re.M):
+            qw, links = words(q), []
+            for tc, title, pts in tops:
+                pl = [ln.split(". ", 1)[1] for ln in pts.strip().splitlines() if ". " in ln]
+                hit = [k + 1 for k, ptxt in enumerate(pl) if qw & words(ptxt)]
+                if qw & words(title) or hit:
+                    links.append({"argomento": tc, "punti": hit})
+            out[code] = links
+        return json.dumps(out, ensure_ascii=False)
     if "Trovi le domande d'esame" in system:  # domande vere da un file: copia le righe con «?» e ne inventa una
         if n_images:
             return json.dumps({"domande": ["Cosa mostra la curva di dissociazione dell'emoglobina?"]}, ensure_ascii=False)

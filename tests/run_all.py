@@ -37,6 +37,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("Claude: piano o chiave API (chiave finta)", ["e2e_chiave.py", shots]))
     steps.append(("ChatGPT nel browser: primo avvio, accesso, uscita (OpenAI finto)", ["e2e_chatgpt.py", shots]))
     steps.append(("domande vere da file nel browser: anteprima, trascinamento, link", ["e2e_domande.py", shots]))
+    steps.append(("domande vere collegate agli argomenti", ["e2e_collegate.py", shots]))
 solo = [a for i, a in enumerate(sys.argv[1:], 1) if sys.argv[i - 1] == "--solo"]
 if solo:
     picked = [st for st in steps if any(n.lower() in st[1][0].lower() for n in solo)]
