@@ -58,7 +58,7 @@ def _test_base(env: str, default: str) -> str:
 
 
 def open_terminal(root: Path, slug: str, title: str, exe: str, args: str, msg_on: str) -> None:
-    """Apre una finestra del terminale che esegue il comando ufficiale di accesso (claude auth login, codex login).
+    """Apre una finestra del terminale che esegue il comando ufficiale di accesso (claude auth login).
     L'accesso lo fa l'utente nel browser, con il flusso del fornitore: Viva voce non vede né salva le credenziali."""
     msg_off = "Fatto: torna su Viva voce. Puoi chiudere questa finestra."
     if re.search(r'["%^&|<>\'$`!\r\n]', exe):  # il percorso finisce in un file di comandi: niente caratteri speciali
@@ -373,199 +373,6 @@ def _map_claude_error(text: str, err) -> AIError:
     return AIError("upstream", text[:300] or "Errore di Claude Code.")
 
 
-# =====================================================================  Codex (ChatGPT)
-class Codex:
-    """Usa il comando `codex` ufficiale di OpenAI, collegato dall'utente al suo account ChatGPT con `codex login`
-    nel suo terminale. Ogni richiesta è un `codex exec` in sola lettura, in una cartella vuota, senza salvare la
-    sessione. Viva voce non legge né copia mai `~/.codex/auth.json`. Sperimentale: vedi PIANO.md."""
-    name = "codex"
-    label = "ChatGPT (Codex)"
-    vision = True
-
-    def __init__(self, workdir: Path, settings: dict):
-        self.workdir = workdir
-        self.settings = settings
-        self._bin = None
-        self._flags = None
-        self._status = None
-        self._status_at = 0.0
-
-    def binary(self) -> str | None:
-        if self._bin and Path(self._bin).exists():
-            return self._bin
-        exe = "codex.exe" if IS_WIN else "codex"
-        home, local = Path.home(), os.environ.get("LOCALAPPDATA", "")
-        cands = [self.settings.get("codexPath") or "", shutil.which("codex") or "",
-                 str(Path(local) / "Programs" / "OpenAI" / "Codex" / "bin" / exe) if IS_WIN and local else "",
-                 str(home / ".local" / "bin" / exe), str(home / ".codex" / "bin" / exe),
-                 str(Path(os.environ.get("APPDATA", "")) / "npm" / "codex.cmd") if IS_WIN else ""]
-        if not os.environ.get("VIVAVOCE_ISOLATO"):  # nei collaudi mai un Codex vero (tests/isola.py)
-            cands += ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
-        for c in cands:
-            if c and Path(c).exists():
-                self._bin = c
-                return c
-        return None
-
-    def _env(self) -> dict:
-        env = dict(os.environ)
-        # Con una chiave API nell'ambiente Codex fatturerebbe a consumo: la tolgo, si usa il piano ChatGPT.
-        for k in ("OPENAI_API_KEY", "CODEX_API_KEY"):
-            env.pop(k, None)
-        return env
-
-    def _run(self, args: list[str], timeout: int = 30):
-        return subprocess.run([self.binary(), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, cwd=self._empty_dir(), env=self._env(), stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
-
-    def _empty_dir(self) -> Path:
-        d = self.workdir / "codex-vuota"
-        d.mkdir(parents=True, exist_ok=True)
-        return d
-
-    def flags(self) -> set[str]:
-        if self._flags is None:
-            try:
-                out = self._run(["exec", "--help"]).stdout
-            except Exception:
-                out = ""
-            found = set(re.findall(r"--[a-z][a-z-]+", out))
-            if not found:
-                return found  # riprovo la prossima volta, invece di perdere --ephemeral per sempre
-            self._flags = found
-        return self._flags
-
-    def status(self, refresh: bool = False) -> dict:
-        if not refresh and self._status and time.time() - self._status_at < 60:
-            return self._status
-        b = self.binary()
-        st = {"name": self.name, "label": self.label, "installed": bool(b), "ready": False, "detail": "", "experimental": True}
-        if not b:
-            st["detail"] = "Codex non è installato su questo computer."
-        else:
-            try:
-                st["version"] = self._run(["--version"]).stdout.strip().replace("codex-cli ", "")
-                r = self._run(["login", "status"])
-                st["ready"] = r.returncode == 0 and "not logged" not in (r.stdout + r.stderr).lower()
-                st["detail"] = "Collegato al tuo account ChatGPT." if st["ready"] else "Installato ma non collegato: premi «Accedi con ChatGPT»."
-            except Exception as e:
-                st["detail"] = f"Codex non risponde: {e}"
-        self._status, self._status_at = st, time.time()
-        return st
-
-    def install(self, job: dict | None = None) -> dict:
-        out = _official_install("irm https://chatgpt.com/codex/install.ps1 | iex", "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-                                "VIVAVOCE_TEST_CODEX_INSTALLER")
-        self._bin = self._flags = self._status = None
-        if not self.binary():
-            raise AIError("install_failed", "Installazione di Codex non riuscita: controlla la connessione e riprova. Dettagli: " + out.strip()[-400:])
-        return {"path": self.binary()}
-
-    def open_login(self, root: Path) -> None:
-        b = self.binary()
-        if not b:
-            raise AIError("not_configured", "Prima installa Codex.")
-        self._status = None
-        open_terminal(root, "collega-chatgpt", "Collega ChatGPT", b, "login",
-                      "Accedi con il tuo account ChatGPT nella pagina che si apre nel browser.")
-
-    def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
-                 want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: int = 420) -> str:
-        b = self.binary()
-        if not b:
-            raise AIError("not_configured", "Codex non è installato.")
-        text = ("ISTRUZIONI DA SEGUIRE IN TUTTA LA RISPOSTA (non usare strumenti, non leggere file, rispondi solo con il testo):\n"
-                f"{system}\n\n{_render_conversation(messages)}")
-        if want_json:
-            text += "\n\nRispondi solo con il JSON richiesto, senza testo prima o dopo."
-        fl = self.flags()
-        out = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, dir=self.workdir)
-        out.close()
-        args = [b, "exec"]
-        for p in images or []:  # subito dopo exec: -i accetta più valori e si mangerebbe il «-» finale
-            args += ["-i", str(p)]
-        args += ["--sandbox", "read-only", "--skip-git-repo-check", "-C", str(self._empty_dir()), "-o", out.name]
-        if "--ephemeral" in fl:
-            args.append("--ephemeral")
-        if "--json" in fl:
-            args.append("--json")
-        model = self.settings.get("codexQuickModel" if tier == "quick" else "codexModel")
-        if model:
-            args += ["-m", str(model)]
-        args += ["-c", 'model_reasoning_effort="low"' if tier == "quick" else 'model_reasoning_effort="medium"',
-                 "-c", "shell_environment_policy.inherit=none"]  # un eventuale comando non vede l'ambiente
-        args.append("-")
-        try:
-            proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    cwd=self._empty_dir(), env=self._env(), creationflags=NO_WINDOW)
-        except OSError as e:
-            os.unlink(out.name)
-            raise AIError("not_configured", f"Non riesco ad avviare Codex: {e}")
-        stderr: list[bytes] = []
-        threading.Thread(target=lambda: stderr.append(proc.stderr.read()), daemon=True).start()
-
-        def feed():
-            try:
-                proc.stdin.write(text.encode("utf-8"))
-                proc.stdin.close()
-            except Exception:
-                pass
-        threading.Thread(target=feed, daemon=True).start()
-        start, err, acc = time.time(), "", ""
-
-        def guard():  # timeout e Annulla anche se Codex resta muto
-            while proc.poll() is None:
-                if (cancel and cancel.is_set()) or time.time() - start > timeout:
-                    proc.kill()
-                    return
-                time.sleep(0.5)
-        threading.Thread(target=guard, daemon=True).start()
-        try:
-            for raw in proc.stdout:
-                if (cancel and cancel.is_set()) or time.time() - start > timeout:
-                    proc.kill()
-                    break
-                try:
-                    ev = json.loads(raw)
-                except Exception:
-                    continue
-                item = ev.get("item") or {}
-                if ev.get("type") == "item.completed" and item.get("type") == "agent_message" and item.get("text"):
-                    acc = item["text"]
-                    if on_text:
-                        on_text(acc)
-                elif ev.get("type") in ("error", "turn.failed"):
-                    err = str(ev.get("message") or (ev.get("error") or {}).get("message") or ev)
-            try:
-                proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-            final = Path(out.name).read_text("utf-8", "replace").strip()
-        finally:
-            try:
-                os.unlink(out.name)
-            except OSError:
-                pass
-        if cancel and cancel.is_set():
-            raise AIError("cancelled", "Annullato.")
-        result = final or acc
-        if not result.strip():
-            tail = err or b"".join(stderr).decode("utf-8", "replace")[-400:]
-            raise _map_codex_error(tail)
-        return result
-
-
-def _map_codex_error(text: str) -> AIError:
-    low = text.lower()
-    if any(k in low for k in ("not logged", "login", "401", "unauthorized", "sign in")):
-        return AIError("not_logged_in", "Codex non è collegato al tuo account ChatGPT: premi «Accedi con ChatGPT».")
-    if "usage limit" in low or "rate limit" in low or "429" in low or "quota" in low:
-        return AIError("usage_limit", "Hai raggiunto il limite del tuo piano ChatGPT: riprova quando si azzera.")
-    if "model" in low and ("not supported" in low or "not found" in low or "does not exist" in low):
-        return AIError("bad_model", "Il modello scelto non è disponibile con il tuo piano ChatGPT.")
-    return AIError("upstream", ("Codex non ha dato risposta. " + text[:200]).strip())
-
-
 # =====================================================================  Gemini
 class Gemini:
     name = "gemini"
@@ -858,21 +665,22 @@ KEY_PAGES = {"gemini": "https://aistudio.google.com/apikey", "groq": "https://co
              "openrouter": "https://openrouter.ai/settings/keys"}
 
 # Errori dopo i quali si passa al fornitore successivo, senza fermare l'interrogazione
-FALLBACK = {"rate_limited", "usage_limit", "upstream", "timeout", "no_vision", "bad_key", "bad_model", "not_logged_in", "not_configured", "refused"}
+FALLBACK = {"rate_limited", "usage_limit", "upstream", "timeout", "no_vision", "bad_key", "bad_model", "not_logged_in", "not_configured", "refused", "not_eligible"}
 
 
 # =====================================================================  scelta automatica
 class Router:
-    ORDER = ("claude", "codex", "gemini", "groq", "openrouter")
+    ORDER = ("claude", "chatgpt", "gemini", "groq", "openrouter")
 
     def __init__(self, workdir: Path, settings: dict):
         self.settings = settings
         self.claude = ClaudeCode(workdir, settings)
-        self.codex = Codex(workdir, settings)
+        from .chatgpt import ChatGPT  # qui: chatgpt.py usa AIError di questo modulo
+        self.chatgpt = ChatGPT(workdir.parent, settings)
         self.gemini = Gemini(settings)
         self.groq = Groq(settings)
         self.openrouter = OpenRouter(settings)
-        self.by_name = {p.name: p for p in (self.claude, self.codex, self.gemini, self.groq, self.openrouter)}
+        self.by_name = {p.name: p for p in (self.claude, self.chatgpt, self.gemini, self.groq, self.openrouter)}
 
     def statuses(self, refresh: bool = False) -> dict:
         provs = [self.by_name[n].status(refresh) for n in self.ORDER]
@@ -881,8 +689,10 @@ class Router:
                 "providers": provs, "keyPages": KEY_PAGES}
 
     def _usable(self, p) -> bool:
-        if p.name in ("claude", "codex"):
+        if p.name == "claude":
             return bool(p.binary()) and bool(p.status().get("ready"))
+        if p.name == "chatgpt":
+            return p.ready()
         return bool(p.key())
 
     def chain(self, images: bool = False) -> list:
@@ -890,7 +700,7 @@ class Router:
         pref = self.settings.get("provider", "auto")
         if pref in self.by_name:
             p = self.by_name[pref]
-            ok = bool(p.binary()) if pref in ("claude", "codex") else bool(p.key())
+            ok = bool(p.binary()) if pref == "claude" else p.ready() if pref == "chatgpt" else bool(p.key())
             return [p] if ok else []
         return list(self._lazy(images))
 

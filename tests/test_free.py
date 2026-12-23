@@ -1,5 +1,5 @@
 """Collaudo delle AI della 1.4.0 con finti locali (nessuna quota consumata):
-aggiornamento da un archivio della 1.3.0, chiavi gratuite (Gemini, Groq, OpenRouter), ripiego automatico, Codex sperimentale.
+aggiornamento da un archivio della 1.3.0, chiavi gratuite (Gemini, Groq, OpenRouter), ripiego automatico. ChatGPT è in tests/test_chatgpt.py.
 Uso: python tests/test_free.py <cartella con i file di tests/make_samples.py>"""
 import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
 import json
@@ -38,9 +38,7 @@ groq_base, groq = fake_openai.start(GROQ_KEY, ["whisper-large-v3", "llama-3.3-70
 or_base, orr = fake_openai.start(OR_KEY, ["openai/gpt-5", "meta-llama/llama-3.3-70b-instruct:free", "deepseek/deepseek-chat-v3:free"])
 os.environ.update({"VIVAVOCE_HOME": str(HOME), "VIVAVOCE_GEMINI_BASE": f"http://127.0.0.1:{gsrv.server_address[1]}",
                    "VIVAVOCE_GROQ_BASE": groq_base, "VIVAVOCE_OPENROUTER_BASE": or_base,
-                   "PATH": str(ROOT / "tests" / "fake_codex") + os.pathsep + os.environ["PATH"],
-                   "FAKE_CLAUDE_PY": sys.executable, "FAKE_CODEX_LOGGED": "0", "FAKE_CODEX_LOG": str(HOME / "codex.log"),
-                   "OPENAI_API_KEY": "sk-da-non-usare"})  # deve sparire dall'ambiente di codex
+                   "FAKE_CLAUDE_PY": sys.executable})
 sys.path.insert(0, str(ROOT))
 from vv.server import serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
@@ -93,11 +91,11 @@ try:
 
     print("schermata «Quale AI hai già?»")
     s, pv = call("GET", "/api/providers?refresh=1")
-    ok([p["name"] for p in pv["providers"]] == ["claude", "codex", "gemini", "groq", "openrouter"], "cinque AI, abbonamenti prima")
+    ok([p["name"] for p in pv["providers"]] == ["claude", "chatgpt", "gemini", "groq", "openrouter"], "cinque AI, abbonamenti prima")
     ok(pv["keyPages"]["groq"] == "https://console.groq.com/keys" and pv["keyPages"]["gemini"].startswith("https://aistudio.google.com"),
        "pagine ufficiali per prendere la chiave")
-    codex = [p for p in pv["providers"] if p["name"] == "codex"][0]
-    ok(codex["installed"] and not codex["ready"] and codex.get("experimental"), f"Codex trovato ma non collegato: {codex['detail']}")
+    cg = [p for p in pv["providers"] if p["name"] == "chatgpt"][0]
+    ok(not cg["ready"], f"ChatGPT non collegato: {cg['detail']}")
     s, r = call("PUT", "/api/settings", {"groqKey": "gsk riga\nspezzata"})
     ok(s == 400, "chiave con a capo rifiutata")
     s, r = call("PUT", "/api/settings", {"provider": "../../etc"})
@@ -139,25 +137,7 @@ try:
     groq["mode"] = "ok"
     urllib.request.urlopen(urllib.request.Request(os.environ["VIVAVOCE_GEMINI_BASE"] + "/_mode", data=b'{"mode":"ok"}', method="POST"))
 
-    print("ChatGPT con Codex (sperimentale)")
-    os.environ["FAKE_CODEX_LOGGED"] = "1"
-    s, pv = call("GET", "/api/providers?refresh=1")
-    ok(pv["active"] == "codex", f"Codex collegato: diventa la prima AI ({pv['active']})")
-    d = done(stream(EXAM))
-    ok(d.get("provider") == "codex" and "DOCENTE:" in d.get("text", ""), "il docente risponde con Codex")
-    log = [json.loads(x) for x in (HOME / "codex.log").read_text("utf-8").splitlines()]
-    a = log[-1]
-    ok("read-only" in a["args"] and "--ephemeral" in a["args"] and "--skip-git-repo-check" in a["args"], "codex exec in sola lettura, senza salvare la sessione")
-    ok(a["cwd"].endswith("codex-vuota") and not os.listdir(a["cwd"]), "in una cartella vuota")
-    ok(not a["has_api_key"], "senza OPENAI_API_KEY: si usa il piano ChatGPT, non la fatturazione a consumo")
-    os.environ["FAKE_CODEX_MODE"] = "limit"
-    d = done(stream(EXAM))
-    ok(d.get("provider") == "gemini", f"limite del piano ChatGPT: continua Gemini ({d.get('provider')})")
-    os.environ.pop("FAKE_CODEX_MODE")
-
     print("analisi con ripiego")
-    os.environ["FAKE_CODEX_LOGGED"] = "0"
-    call("GET", "/api/providers?refresh=1")
     urllib.request.urlopen(urllib.request.Request(os.environ["VIVAVOCE_GEMINI_BASE"] + "/_mode", data=b'{"mode":"429"}', method="POST"))
     groq["mode"] = "nojson"  # modello che non accetta il formato JSON: si riprova senza
     s, r = call("POST", "/api/paste", {"subject": "s1", "name": "Appunti", "text": "Il ciclo cardiaco ha quattro fasi. " * 40})

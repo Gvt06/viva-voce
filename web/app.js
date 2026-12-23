@@ -90,7 +90,7 @@ async function refreshProviders(refresh) {
   updChip();
 }
 const aiReady = () => !!S.prov?.active;
-const AI_NAMES = {claude: 'Claude Code', codex: 'ChatGPT', gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter'};
+const AI_NAMES = {claude: 'Claude Code', chatgpt: 'ChatGPT', gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter'};
 const aiName = () => AI_NAMES[S.prov?.active] || '';
 function updChip() {
   const c = $('#ai-chip'); c.hidden = !S.prov;
@@ -1228,9 +1228,31 @@ function fillVoices() {
 const CLI = {
   claude: {title: 'Claude', plan: 'Serve un piano Claude Pro o superiore: usi il tuo, senza costi in più.', login: 'Accedi al tuo account Claude',
     cmd: ['irm https://claude.ai/install.ps1 | iex', 'curl -fsSL https://claude.ai/install.sh | bash'], bin: 'claude'},
-  codex: {title: 'ChatGPT', plan: 'Usa il tuo piano ChatGPT, anche quello gratuito (con limiti più bassi). Sperimentale: Codex lavora in sola lettura, in una cartella vuota.',
-    login: 'Accedi con ChatGPT', cmd: ['irm https://chatgpt.com/codex/install.ps1 | iex', 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'], bin: 'codex login'},
 };
+const SUBS = ['chatgpt', 'claude'];  // con il proprio abbonamento: in vista; le altre in «Altre AI»
+/* ChatGPT con «Sign in with ChatGPT» (guida ufficiale di OpenAI, PIANO.md 1.5.0): l'accesso si fa nelle pagine di OpenAI,
+   i token restano sul computer. Il pulsante ha il testo richiesto dalla guida, «Continue with ChatGPT». */
+const GPT_BTN = 'Continue with ChatGPT';
+function gptCard(st, active) {
+  if (st.login === 'waiting' && !S.gptWait) setTimeout(() => ACT.gptWatch());
+  const inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '', busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
+  const usage = `<a class="btn sm" id="gpt-usage" href="${esc(st.usagePage || 'https://chatgpt.com/settings/usage')}" target="_blank" rel="noopener">Gestisci l'uso</a>`;
+  const body = st.ready
+    ? `<p class="small">${esc(st.detail || '')} <b>Usi il tuo piano ChatGPT.</b></p>${S.provTest?.chatgpt ? `<p class="small ${S.provTest.chatgpt.ready ? 'ok-t' : 'err-t'}" role="status">${esc(S.provTest.chatgpt.detail || '')}</p>` : ''}
+      <div class="row">${usage}<button class="btn sm" type="button" data-act="provTest" data-k="chatgpt">Prova collegamento</button><button class="btn sm" type="button" data-act="gptLogout">Esci</button></div>`
+    : st.login === 'waiting'
+      ? `<p class="small"><b>Accedi nella pagina di OpenAI che si è aperta nel browser</b> e conferma l'uso del tuo piano. Quando hai finito, qui diventa verde da solo.</p>${busy}
+        <div class="row">${st.loginUrl ? `<a class="btn sm" id="gpt-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}<button class="btn sm" type="button" data-act="gptLogin">Ricomincia l'accesso</button></div>`
+      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="gptLogin">${GPT_BTN}</button></div>`;
+  return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="chatgpt" tabindex="-1"><div class="prov-h"><b>ChatGPT</b>${pill(st)}${inUse}</div>
+    <p class="small mute">Usa il tuo piano ChatGPT. Con Plus il limite delle 5 ore vale anche per le altre app; con Pro non c'è. Viva voce non vede la tua password.</p>
+    ${body}</div>`;
+}
+function modalGptFirst() {
+  openModal(`<h2 id="m-title">Stai usando il tuo piano ChatGPT</h2>
+    <p>Le domande e le valutazioni di Viva voce usano il tuo piano ChatGPT, con i suoi limiti. Puoi controllare l'uso nelle impostazioni di ChatGPT.</p>
+    <div class="row end"><a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Gestisci l'uso</a><button class="btn pri" type="button" data-act="gptSeen">Ho capito</button></div>`);
+}
 const FREE = {
   gemini: {title: 'Gemini', privacy: 'Google può usare i testi del livello gratuito per addestrare i suoi modelli: non incollare dati di pazienti.', limits: 'Limiti giornalieri bassi.'},
   groq: {title: 'Groq', privacy: 'Groq non usa i testi per addestrare e non li conserva.', limits: 'Molto veloce, limiti al minuto e al giorno.'},
@@ -1251,6 +1273,7 @@ function modalBilling() {
   if (!$('#m-body [data-bill]')) $('#m-body').insertAdjacentHTML('afterbegin', `<div class="bill" data-bill="inline" role="group" aria-label="Come paghi Claude"><p class="small">${BILL_Q}</p>${billBtns()}</div>`);
 }
 function provCard(p, active) {
+  if (p?.name === 'chatgpt') return gptCard(p, active);
   const st = p || {}, inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '';
   const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
   const test = S.provTest?.[st.name];
@@ -1274,7 +1297,7 @@ function provCard(p, active) {
         : `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova collegamento</button></div>${testLine}`;
     const models = st.name === 'claude' && st.ready ? `<details class="small"><summary>Modelli</summary><div class="row"><label style="flex:1 1 220px">Per le domande<select id="st-cq">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeQuickModel || 'haiku') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <label style="flex:1 1 220px">Per analisi e voto<select id="st-cm">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeModel || 'sonnet') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div></details>` : '';
-    return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${c.title}</b>${st.experimental ? '<span class="tag">sperimentale</span>' : ''}${pill(st)}${inUse}</div>
+    return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${c.title}</b>${pill(st)}${inUse}</div>
       <p class="small mute">${c.plan}</p>
       ${st.installed ? `<p class="small">${esc(st.detail || '')}${st.version ? ' <span class="mute">(' + esc(st.version) + ')</span>' : ''}</p>` : ''}
       ${st.name === 'claude' && st.apiKeyEnv ? billingBox(st.billing) : ''}
@@ -1301,12 +1324,12 @@ function aiPicker(cur) {
     : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
 }
 async function modalSettings(refresh) {
-  const st = S.settings; S.aiMsg = '';
+  const st = S.settings; S.aiMsg = ''; S.altreOpen = false;
   const body = () => `<h2 id="m-title">Impostazioni</h2>
   <h3>Quale AI hai già?</h3>
   <p class="small mute">Basta una. Con «Automatica» Viva voce usa la prima pronta in quest'ordine; se una è piena o non risponde passa alla successiva, senza fermare l'interrogazione.</p>
-  ${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${S.prov.providers.filter(p => CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}
-  <p class="lbl">Gratis, con una chiave</p>${S.prov.providers.filter(p => !CLI[p.name]).map(p => provCard(p, S.prov.active)).join('')}` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
+  ${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => S.prov.providers.find(p => p.name === k)).filter(Boolean).map(p => provCard(p, S.prov.active)).join('')}
+  <details class="altre" id="altre-ai"${S.showFree || S.altreOpen || S.prov.providers.some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>Altre AI: gratis, con una chiave</summary>${S.prov.providers.filter(p => !SUBS.includes(p.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
   <div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
@@ -1340,7 +1363,7 @@ async function modalSettings(refresh) {
     // anche il focus resta dov'era (tastiera, lettori di schermo)
     const fsel = !$('#m-body').contains(a) ? '' : a.id ? '#' + CSS.escape(a.id)
       : a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ''}` : '';
-    $('#m-body').innerHTML = body(); wire(); voiceUI();
+    S.altreOpen = !!$('#altre-ai')?.open; $('#m-body').innerHTML = body(); wire(); voiceUI();
     $$('#m-body details').forEach((d, i) => { if (open[i]) d.open = true; });
     if (typing) { const i = $('#' + typing.id); if (i) i.value = typing.v; }
     if (fsel) $('#m-body').querySelector(fsel)?.focus({preventScroll: true});
@@ -1390,9 +1413,9 @@ const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}
 function setupAIBand() {
   if (!S.prov || aiReady()) return '';
   return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>Hai Claude Pro o superiore?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano, senza costi in più.</p><button class="btn pri" type="button" data-act="connectClaude">Collega Claude Code</button></div>
-    <div class="card"><h3>Hai ChatGPT?</h3><ol><li>Premi «Collega ChatGPT»: Viva voce installa Codex, il programma ufficiale di OpenAI.</li><li>Accedi con il tuo account ChatGPT, anche gratuito.</li></ol><p class="small mute">Sperimentale.</p><button class="btn" type="button" data-act="connectCodex">Collega ChatGPT</button></div>
-    <div class="card"><h3>Non hai abbonamenti?</h3><ol><li>Premi «AI gratuite» e poi «Prendi la chiave gratis» su Groq o Gemini.</li><li>Copia la chiave e incollala.</li></ol><p class="small mute">Gratis, con limiti giornalieri.</p><button class="btn" type="button" data-act="settings">AI gratuite</button></div>
+    <div class="card"><h3>Hai ChatGPT?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
+    <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
+    <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Usa un'AI gratuita».</li><li>Prendi la chiave gratis su Groq o Gemini, copiala e incollala.</li></ol><p class="small mute">Gratis, con limiti giornalieri.</p><button class="btn" type="button" data-act="freeAI">Usa un'AI gratuita</button></div>
   </div></div></section>`;
 }
 function renderHome() {
@@ -1737,7 +1760,27 @@ const ACT = {
   settings: () => modalSettings(true),
   // abbonamenti: un clic installa il programma ufficiale e apre l'accesso nel terminale dell'utente
   connectClaude: () => ACT.connectCli({dataset: {k: 'claude'}}),
-  connectCodex: () => ACT.connectCli({dataset: {k: 'codex'}}),
+  connectGpt: async () => { await modalSettings(true); $('.prov[data-prov=chatgpt]')?.scrollIntoView({block: 'nearest'}); if (!S.prov?.providers?.find(p => p.name === 'chatgpt')?.ready) ACT.gptLogin(); },
+  freeAI: async () => { S.showFree = true; await modalSettings(true); S.showFree = false; $('#altre-ai')?.scrollIntoView({block: 'start'}); },
+  gptLogin: async () => {
+    try { await api('POST', '/api/chatgpt/login'); } catch (e) { note(e.message, true); return; }
+    ACT.gptWatch();
+  },
+  gptWatch: async () => {
+    const card = () => S.prov?.providers?.find(p => p.name === 'chatgpt');
+    if (S.gptWait) { await refreshProviders(); S.rerenderSettings?.(); return; }  // già in attesa: è solo un nuovo tentativo
+    S.gptWait = true;
+    await refreshProviders(); S.rerenderSettings?.();
+    const until = Date.now() + 11 * 60000;  // il server smette di aspettare dopo 10 minuti
+    while (Date.now() < until && (!S.prov || card()?.login === 'waiting')) { await sleep(2000); await refreshProviders(); S.rerenderSettings?.(); }
+    S.gptWait = false; await refreshProviders(); S.rerenderSettings?.(); schedule();
+    if (!card()?.ready) return;
+    note('ChatGPT collegato: puoi farti interrogare.');
+    // l'avviso del primo uso non copre un'altra finestra aperta: in quel caso compare alla prossima apertura delle Impostazioni
+    if (card().firstUse && ($('#modal').hidden || $('#m-title')?.textContent === 'Impostazioni')) modalGptFirst();
+  },
+  gptSeen: async () => { try { await api('POST', '/api/chatgpt/seen'); } catch {} closeModal(); refreshProviders(); },
+  gptLogout: async () => { try { await api('POST', '/api/chatgpt/logout'); } catch (e) { note(e.message, true); } await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
   connectCli: async b => {
     const k = b.dataset.k;
     await modalSettings(true);
@@ -1748,7 +1791,7 @@ const ACT = {
   cliInstall: async b => {
     const k = b.dataset.k; S.cliJob = S.cliJob || {};
     if (S.cliJob[k]?.status === 'running') return;
-    S.cliJob[k] = {status: 'running', message: k === 'claude' ? 'Scarico Claude Code dal sito di Anthropic…' : 'Scarico Codex dal sito di OpenAI…'}; S.rerenderSettings?.();
+    S.cliJob[k] = {status: 'running', message: 'Scarico Claude Code dal sito di Anthropic…'}; S.rerenderSettings?.();
     try {
       const {job} = await api('POST', `/api/${k}/install`);
       for (;;) {
@@ -1954,6 +1997,7 @@ const ACT = {
     const k = b.dataset.k;
     if (k !== 'auto' && !S.prov?.providers?.find(p => p.name === k)?.ready) {
       const card = document.querySelector(`.prov[data-prov="${k}"]`);
+      card?.closest('details')?.setAttribute('open', '');
       card?.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center'});
       (card?.querySelector('button.pri, input, button') || card)?.focus({preventScroll: true});
       S.aiMsg = `Prima collega ${AI_NAMES[k]}: segui i passi nel suo riquadro qui sotto.`;

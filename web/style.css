@@ -355,3 +355,4 @@ th{font-size:14px;color:var(--mute)}
 @media (prefers-reduced-motion:reduce){.orb span{transform:scale(.6)!important}.sk::after{display:none}}
 .vctl{display:inline-flex;gap:8px;flex-wrap:wrap}.vctl[hidden]{display:none}
 .bill{border:2px solid var(--hot);border-radius:12px;padding:10px 12px;margin:8px 0}
+.altre{margin:10px 0}.altre>summary{cursor:pointer;font-weight:700;padding:8px 0}

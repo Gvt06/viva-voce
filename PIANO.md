@@ -201,7 +201,7 @@ Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il 
 | Fase | Cosa | Stato |
 |---|---|---|
 | 1 | Regole: Claude, ChatGPT, licenza, dati, esportazione | fatta |
-| 2 | ChatGPT ufficiale con «Sign in with ChatGPT» | da fare |
+| 2 | ChatGPT ufficiale con «Sign in with ChatGPT» | fatta |
 | 3 | Interrogazione a voce: microfono al centro, voto come fascia | da fare |
 | 4 | Fiducia: fonte esatta di ogni punto, «Non sono d'accordo» | da fare |
 | 5 | Domande vere della materia; icone nei colori dell'app | da fare |
@@ -259,6 +259,31 @@ Conseguenza: la fase 2 sostituisce Codex con «Sign in with ChatGPT» a registra
 - Il README diceva «i dati restano lì», ma i testi e le immagini vanno all'AI scelta. Ora una parte «Cosa esce dal computer» li elenca.
 - «Esporta per gli amici» lascia fuori i grafici delle slide, salvo la casella «Includi anche i grafici» (`/api/export/<id>?figure=1`). Accanto c'è l'avviso sul permesso di condividere le slide. Un pacchetto senza grafici si importa normalmente.
 - Chi aggiorna non perde nulla: i dati restano dove sono, e `claudeAuth` vale solo se c'è una chiave nel computer.
+
+## Fase 2: come è andata
+
+- **Codex tolto.** Al suo posto c'è `vv/chatgpt.py`, che segue la guida ufficiale passo per passo:
+  - registrazione dinamica (`dynamic_agent_client`, `agent_name_hint` «Viva voce», `ext_agent_host_id` di tipo `urn:uuid` salvato in `chatgpt/computer.txt`);
+  - PKCE S256, con state e nonce nuovi a ogni tentativo;
+  - ritorno su `http://127.0.0.1:1455/auth/callback`; se la porta è occupata se ne usa un'altra, perché la guida permette di cambiare solo la porta. Il socket non si condivide (niente `SO_REUSEADDR`, che su Windows permetterebbe a un altro programma di prendersi la porta).
+- **Controlli all'accesso.**
+  - Un ritorno con un altro `state` viene ignorato.
+  - Un `client_id` diverso da quello registrato viene rifiutato.
+  - L'`id_token` si controlla con il JWKS di OpenAI: la firma RS256 si verifica con la sola libreria standard (PKCS#1 v1.5), e poi emittente, destinatario, scadenza e nonce.
+  - Senza `chatgpt.tokens.use.direct` non si collega, e lo studente vede il motivo.
+- **Token.** Stanno solo in `~/VivaVoce/chatgpt/accesso.json`, scritto in modo atomico e leggibile solo dal proprietario. Non sono in `dati.json`, quindi nemmeno nei backup, nel registro (il server di ritorno non scrive nulla) o nella pagina. Il rinnovo avviene uno alla volta, perché il token di rinnovo cambia a ogni uso. Se il rinnovo è rifiutato, si riaccede. «Esci» revoca il token da OpenAI e lo cancella; resta il `client_id` registrato, da riusare.
+- **Richieste.** Vanno a `/v1/responses` con `store: false`, `stream: true` e `instructions` al posto del messaggio di sistema. Una risposta vale solo con `response.completed`. Gli errori `subscription_sharing_*` diventano messaggi in italiano; il limite d'uso fa passare all'AI successiva, con «Automatica».
+- **Interfaccia.**
+  - Al primo avvio ci sono tre schede: «Hai ChatGPT?» (pulsante principale «Continue with ChatGPT»), «Hai Claude?» e «Non ho abbonamenti».
+  - Nelle Impostazioni gli abbonamenti sono in vista; Gemini, Groq e OpenRouter sono in «Altre AI», aperta solo se una di loro è in uso o pronta.
+  - Dopo il primo accesso c'è l'avviso «Stai usando il tuo piano ChatGPT», con «Gestisci l'uso» e «Ho capito».
+  - Il pulsante resta in inglese, «Continue with ChatGPT», come chiede la guida; la guida non dice se si può tradurre.
+- **Chi aggiorna.** Chi aveva scelto ChatGPT con Codex lo ritrova scelto (`provider` da `codex` a `chatgpt`); deve solo accedere una volta con il nuovo pulsante.
+- **Collaudi.**
+  - `tests/fake_chatgpt.py` è un finto OpenAI completo, che firma con una chiave RSA generata al momento.
+  - `tests/test_chatgpt.py` prova il rifiuto, il permesso mancante, una firma falsa, un ritorno estraneo, l'accesso, i token mai nella pagina, le risposte, il rinnovo con rotazione, il limite, il rinnovo rifiutato, il riaccesso con lo stesso client, un client diverso e l'uscita con revoca.
+  - `tests/e2e_chatgpt.py` prova primo avvio, accesso, avviso e uscita nel browser.
+- **Da provare a mano.** L'accesso vero con un account ChatGPT Plus su Windows e su Mac, e un'interrogazione vera.
 
 # Versione 1.4.2
 

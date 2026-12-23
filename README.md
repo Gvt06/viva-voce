@@ -43,6 +43,14 @@ Viva voce non vede né salva le tue credenziali. Le interrogazioni consumano i l
 
 Se sul computer c'è una chiave API di Anthropic (`ANTHROPIC_API_KEY`), Claude Code la userebbe al posto del piano, e la chiave si paga a consumo. Viva voce te lo chiede una volta: «Usa il mio piano» oppure «Usa la chiave». Puoi cambiare idea nelle Impostazioni.
 
+**ChatGPT** (piano Plus o Pro)
+
+1. Nella schermata iniziale premi «Continue with ChatGPT».
+2. Nella pagina di OpenAI accedi con il tuo account e conferma l'uso del tuo piano.
+3. Torna su Viva voce, che diventa verde da solo.
+
+Viva voce non vede la tua password. Il collegamento resta salvato solo sul tuo computer, e con «Esci» lo cancelli. Con Plus il limite delle 5 ore vale anche per le altre app che usano il tuo piano; l'uso si controlla in «Gestisci l'uso».
+
 **Gemini** (gratis)
 
 1. Apri [aistudio.google.com/apikey](https://aistudio.google.com/apikey), accedi con Google e crea una chiave.

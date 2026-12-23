@@ -9,7 +9,9 @@ import base64
 import hashlib
 import io
 import json
+import os
 import sys
+import webbrowser
 import zipfile
 import mimetypes
 import re
@@ -37,6 +39,12 @@ PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da cond
 VERSION = "1.4.2"
 
 
+def open_url(url: str) -> None:
+    """Apre una pagina nel browser predefinito; nei collaudi no (tests/isola.py): la apre il collaudo."""
+    if not os.environ.get("VIVAVOCE_ISOLATO"):
+        webbrowser.open(url)
+
+
 def rid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
 
@@ -46,6 +54,8 @@ class App:
         self.root = root
         self.store = Store(root)
         self.router = Router(root / "ai-lavoro", self.store.settings)
+        if self.store.settings.get("provider") == "codex":  # dalla 1.5.0 ChatGPT si collega con «Sign in with ChatGPT»
+            self.store.update_settings({"provider": "chatgpt"})
         self.voce = Voce(root)
         self.token = secrets.token_urlsafe(24)
         self.jobs: dict[str, dict] = {}
@@ -692,7 +702,7 @@ def make_handler(app: App):
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                                "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "codexModel", "codexQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth"}  # mai percorsi di programmi dal client
+                               "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth"}  # mai percorsi di programmi dal client
                     for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                         v = patch.get(k)
                         if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
@@ -798,7 +808,15 @@ def make_handler(app: App):
                     with app.voce.start_lock:  # due clic insieme: un solo download
                         running = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)
                         return self._json({"job": running or app.start_job("voce", app.voce.install, "Scarico la voce del docente…")})
-                m = re.match(r"^/api/(claude|codex)/(install|login)$", path)
+                if path == "/api/chatgpt/login":  # apre la pagina di OpenAI; il ritorno arriva su 127.0.0.1
+                    return self._json({"url": app.router.chatgpt.start_login(open_url)})
+                if path == "/api/chatgpt/logout":
+                    app.router.chatgpt.logout()
+                    return self._json({"ok": True})
+                if path == "/api/chatgpt/seen":
+                    app.router.chatgpt.seen()
+                    return self._json({"ok": True})
+                m = re.match(r"^/api/(claude)/(install|login)$", path)
                 if m:
                     cli = getattr(app.router, m.group(1))
                     if m.group(2) == "login":
@@ -806,14 +824,13 @@ def make_handler(app: App):
                         return self._json({"ok": True})
                     if any(j["status"] == "running" and j.get("kind") == "install" for j in app.jobs.values()):
                         return self._err(409, "Installazione già in corso.", "busy")
-                    who = "Claude Code dal sito di Anthropic" if m.group(1) == "claude" else "Codex dal sito di OpenAI"
-                    return self._json({"job": app.start_job("install", lambda job: cli.install(job), f"Scarico {who}…")})
+                    return self._json({"job": app.start_job("install", lambda job: cli.install(job), "Scarico Claude Code dal sito di Anthropic…")})
                 m = re.match(r"^/api/providers/test/(\w+)$", path)
                 if m:  # «Prova collegamento»: una sola verifica leggera (stato o elenco dei modelli), nessuna domanda all'AI
                     p = app.router.by_name.get(m.group(1))
                     if not p:
                         return self._err(404, "AI sconosciuta.")
-                    return self._json(p.status(refresh=True))
+                    return self._json(p.test() if hasattr(p, "test") else p.status(refresh=True))
                 return self._err(404, "Non trovato.")
             except ValueError as e:
                 return self._err(400, str(e))

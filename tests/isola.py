@@ -1,6 +1,6 @@
-"""Importato per primo da ogni collaudo: mai un Codex vero, che consumerebbe il piano ChatGPT di chi prova.
+"""Importato per primo da ogni collaudo: mai un programma AI vero installato sul PC (un vecchio Codex, per esempio).
 
-Cartelle personali vuote (dove gli installer mettono codex), PATH senza codex e niente cartelle di sistema
+Cartelle personali vuote (dove gli installer mettono i programmi), PATH senza codex e niente cartelle di sistema
 (`/opt/homebrew/bin`, `/usr/local/bin`). Il browser dei collaudi resta dove l'ha messo Playwright.
 """
 import os
@@ -19,4 +19,4 @@ if not os.environ.get("VIVAVOCE_ISOLATO"):
         os.environ[_k] = str(_tmp / _k)
     os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
                                          if not any((Path(d) / n).exists() for n in ("codex", "codex.exe", "codex.cmd")))
-    os.environ["VIVAVOCE_ISOLATO"] = "1"  # letto anche da vv/ai.py: salta le cartelle di sistema
+    os.environ["VIVAVOCE_ISOLATO"] = "1"  # letto da vv/server.py: non apre il browser

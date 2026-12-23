@@ -20,7 +20,8 @@ samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
          ("via gratuita Gemini finta", ["test_gemini.py", samples]),
-         ("AI gratuite con ripiego, Codex, aggiornamento dalla 1.3.0", ["test_free.py", samples]),
+         ("AI gratuite con ripiego, aggiornamento dalla 1.3.0", ["test_free.py", samples]),
+         ("ChatGPT con «Sign in with ChatGPT» (OpenAI finto)", ["test_chatgpt.py"]),
          ("voce offline del docente (archivi e motore finti)", ["test_voce.py"]),
          ("voce naturale Azure (Azure finto)", ["test_azure.py"])]
 if "--no-ui" not in sys.argv:
@@ -30,6 +31,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("voce offline, giorni di studio, testo letto", ["e2e_voce.py", shots]))
     steps.append(("voce: stop uscendo e pausa (Azure, Kokoro, browser)", ["e2e_stop.py", shots]))
     steps.append(("Claude: piano o chiave API (chiave finta)", ["e2e_chiave.py", shots]))
+    steps.append(("ChatGPT nel browser: primo avvio, accesso, uscita (OpenAI finto)", ["e2e_chatgpt.py", shots]))
 failed = []
 for title, (script, *args) in steps:
     print(f"\n=== {title} ===", flush=True)

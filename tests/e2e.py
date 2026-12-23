@@ -305,11 +305,14 @@ try:
         print("6 settings: AI cards, voices, provider switch")
         page.click(".top nav >> text=Impostazioni")
         page.wait_for_selector(".prov")
-        ok("in uso" in page.inner_text(".prov >> nth=0"), "Claude Code card marked in use")
+        ok("in uso" in page.inner_text(".prov[data-prov=claude]"), "Claude Code card marked in use")
+        ok([page.locator(".prov[data-prov] >> nth=%d" % i).get_attribute("data-prov") for i in range(2)] == ["chatgpt", "claude"]
+           and not page.locator("#altre-ai").get_attribute("open") is not None, "subscriptions first (ChatGPT, Claude), the rest in «Altre AI», closed")
         ok(page.locator("#st-voice option").count() == 3, "Italian voices listed (2 + automatic)")
         ok("Quale AI hai già?" in page.inner_text("#m-body") and page.locator(".prov[data-prov]").count() == 5, "one screen «Quale AI hai già?» with 5 AIs")
-        ok("✓ Pronto" in page.inner_text(".prov[data-prov=claude]") and "sperimentale" in page.inner_text(".prov[data-prov=codex]").lower(),
-           "Claude «Pronto», ChatGPT marked experimental")
+        ok("✓ Pronto" in page.inner_text(".prov[data-prov=claude]") and page.locator(".prov[data-prov=chatgpt] [data-act=gptLogin]").inner_text() == "Continue with ChatGPT",
+           "Claude «Pronto», ChatGPT with the official «Continue with ChatGPT» button")
+        page.click("#altre-ai > summary")
         free = page.locator(".prov[data-prov=groq]")
         ok(free.locator("a", has_text="Prendi la chiave gratis").get_attribute("href") == "https://console.groq.com/keys"
            and "non usa i testi per addestrare" in free.inner_text(), "free AI: official key page and privacy line")
