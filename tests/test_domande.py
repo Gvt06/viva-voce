@@ -287,6 +287,8 @@ try:
                                           "LEGENDA: (?) = non sicuro, x = non si sa"}
        and "non ricordata" in gone["x"] and "titolo" in gone["BATTERI"] and "legenda" in gone["LEGENDA: (?) = non sicuro, x = non si sa"]
        and "già" in gone["Shigella"], f"lette 25, tenute 19, scartate la «x», i titoli, la legenda e il doppione, ognuna con il motivo: {r['discarded']}")
+    p = domande.parse_list(domande.Read(text="1.\nShigella\n2.\nMalaria (?)\n3.\nStreptococco agalactie\n\nLEGENDA:\n(?) = non sicuro\nx  = non si sa"))
+    ok([q for q, _ in p[0]] == ["Shigella", "Malaria", "Streptococco agalactie"] and len(p[1]) == 3, f"legenda su più righe: non si attacca all'ultima voce ({p})")
     ok(domande.repair("Flora intes/nale e iden/ficazione")[0] == "Flora intes/nale e iden/ficazione", "senza difetti provati, nessuna riparazione a intuito")
     t = "Sinapsi pre/-post\nSpazio intra/-extracellulare\nvitamine/(minerali)"
     ok(domande.repair(t)[0] == t, "barra prima di «-» o «(»: non è una prova, resta")

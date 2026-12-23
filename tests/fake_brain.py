@@ -6,15 +6,19 @@ import re
 
 def respond(system: str, text: str, n_images: int = 0) -> str:
     if "Colleghi le domande d'esame" in system:  # collegamento domande-argomenti: per parole in comune (di almeno 5 lettere)
-        words = lambda x: {w for w in re.findall(r"[a-zà-ù]{5,}", x.lower()) if w not in {"della", "delle", "degli", "parli", "quali", "funzione"}}
-        tops = re.findall(r"^\[(T\d+)\] (.*)\n((?:\d+\. .*\n?)*)", text, re.M)
+        words = lambda x: {w for w in re.findall(r"[a-zà-ù0-9]{5,}", x.lower()) if w not in {"della", "delle", "degli", "parli", "quali", "funzione"}}
+        tops = []  # (codice, parole del titolo, [parole di ogni punto])
+        for line in text.split("DOMANDE VERE DEGLI ESAMI")[0].splitlines():
+            if m := re.match(r"\[(T\d+)\] (.*)", line):
+                tops.append((m.group(1), words(m.group(2)), []))
+            elif tops and (m := re.match(r"\d+\. (.*)", line)):
+                tops[-1][2].append(words(m.group(1)))
         out = {}
         for code, q in re.findall(r"^\[(D\d+)\] (.*)$", text, re.M):
             qw, links = words(q), []
             for tc, title, pts in tops:
-                pl = [ln.split(". ", 1)[1] for ln in pts.strip().splitlines() if ". " in ln]
-                hit = [k + 1 for k, ptxt in enumerate(pl) if qw & words(ptxt)]
-                if qw & words(title) or hit:
+                hit = [k + 1 for k, w in enumerate(pts) if qw & w]
+                if qw & title or hit:
                     links.append({"argomento": tc, "punti": hit})
             out[code] = links
         return json.dumps(out, ensure_ascii=False)
@@ -24,6 +28,19 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         body = text.split("<<<INIZIO FILE>>>")[-1].split("<<<FINE FILE>>>")[0]
         found = [m.strip() for line in body.splitlines() for m in re.findall(r"[^.!?|]*\?", line) if len(m.strip()) > 10]
         return json.dumps({"domande": found + ["Mi parli della pompa sodio-potassio nel tessuto osseo inventata?"]}, ensure_ascii=False)
+    if "Costruisci le schede degli argomenti" in text and "§T " in text:  # corso simulato: «§T titolo :: punto; punto», una riga per argomento
+        head, body = text.split("MATERIALE «", 1)
+        existing = re.findall(r"^\[(T\d+)\] (.*)$", head, re.M)
+        tops, agg = [], []
+        for line in re.findall(r"^§T (.*)$", body, re.M):
+            title, _, pts = line.partition("::")
+            title, pts = title.strip(), [x.strip() for x in pts.split(";") if x.strip()]
+            code = next((c for c, t in existing if t.strip().lower() == title.lower()), None)
+            if code:
+                agg.append({"argomento": code, "punti_nuovi": pts, "figure": []})
+            else:
+                tops.append({"titolo": title, "sintesi": "Prova.", "punti": pts, "domande": ["Mi parli di " + title], "collegamenti": [], "figure": []})
+        return json.dumps({"argomenti": tops, "aggiorna": agg, "figure": []}, ensure_ascii=False)
     if "Costruisci le schede degli argomenti" in text and "raccolta di immagini" in text:
         figs = re.findall(r"^\[(F\d+)\]", text, re.M)
         existing = re.findall(r"^\[(T\d+)\]", text, re.M)
@@ -96,5 +113,11 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
                       "figura_spiegazione": "G1" if has_fig else None}
         data = {"valuta": valuta, "azione": "apertura" if answers == 0 else "nuova_domanda", "argomento": None if free else "A1", "principale": answers + 1,
                 "figura": "G1" if (answers == 0 and has_fig and not free) else None, "fine": fine}
+        real = re.findall(r"^- (V\d+), (A\d+): (.*)$", system, re.M)  # le domande vere, nell'ordine in cui le riceve
+        if real and not fine:
+            v = real[answers] if answers < len(real) and not free else None
+            data["vera"] = v and v[0]
+            if v:
+                say, data["argomento"] = f"Domanda {answers + 1}: {v[2]}", v[1]
         return f"DOCENTE: {say}\n<<<JSON>>>\n" + json.dumps(data, ensure_ascii=False)
     return "ok"

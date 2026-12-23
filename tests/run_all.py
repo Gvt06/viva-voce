@@ -22,6 +22,7 @@ work = Path(tempfile.mkdtemp(prefix="vv-tests-"))
 samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
+         ("sequenze di un corso: lezioni una alla volta, rianalisi, eliminazioni, condivisione", ["test_sequenze.py"]),
          ("via gratuita Gemini finta", ["test_gemini.py", samples]),
          ("AI gratuite con ripiego, aggiornamento dalla 1.3.0", ["test_free.py", samples]),
          ("ChatGPT con «Sign in with ChatGPT» (OpenAI finto)", ["test_chatgpt.py"]),
@@ -38,6 +39,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("ChatGPT nel browser: primo avvio, accesso, uscita (OpenAI finto)", ["e2e_chatgpt.py", shots]))
     steps.append(("domande vere da file nel browser: anteprima, trascinamento, link", ["e2e_domande.py", shots]))
     steps.append(("domande vere collegate agli argomenti", ["e2e_collegate.py", shots]))
+    steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
 solo = [a for i, a in enumerate(sys.argv[1:], 1) if sys.argv[i - 1] == "--solo"]
 if solo:
     picked = [st for st in steps if any(n.lower() in st[1][0].lower() for n in solo)]

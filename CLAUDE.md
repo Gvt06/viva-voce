@@ -41,7 +41,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vv/azure.py` | Voce naturale Azure AI Speech (Isabella, Diego) con la chiave e la regione dello studente, via REST (`/api/azure/parla`). Conta i caratteri del mese e si ferma a 500.000 (livello gratuito F0), anche con una risorsa a pagamento. Nella pagina la voce scelta ripiega frase per frase su Kokoro (se scaricata) e poi sul browser (`voiceChain`, `kvSpeak`) |
 | `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`) |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
-| `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti. I `.dmg` non aspettano `collaudo-mac`. `rilancia.yml` rilancia da solo i job annullati (nessun server Mac), fino a 3 tentativi; non rilancia se un job è fallito davvero o se c'è un push più recente |
+| `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti. I `.dmg` non aspettano `collaudo-mac`. `rilancia.yml` rilancia da solo i job annullati (nessun server Mac), fino a 8 tentativi; non rilancia se un job è fallito davvero o se c'è un push più recente |
 
 Le materie si possono condividere come file `.vivavoce`. È uno zip che contiene `pacchetto.json` (`formato: "vivavoce-pacchetto"`, `versione: 1`, con le chiavi `materia`, `materiali`, `figure` e `argomenti`) e la cartella `figure/<chiave>.png`. Nel file, argomenti e figure si collegano con chiavi locali (m1, f1…). Le funzioni sono `App.export_pack` (senza progressi né file originali) e `App.import_pack`, che crea nuovi id, controlla le dimensioni e accetta solo PNG; le rotte sono `GET /api/export/<materia>` e `POST /api/import[?subject=]`. I materiali importati hanno `kind: "pacchetto"` e non si rianalizzano.
 
@@ -51,7 +51,13 @@ Campi da conoscere:
 - argomento: `sources` {testo del punto: {material, page, quote, found}}, controllate da `_source` in `vv/server.py` (`MIN_QUOTE` vale per le fonti);
 - sessione: `report2`, la seconda correzione di «Non sono d'accordo», una sola volta;
 - materia: `real`, le domande vere (al massimo 200); nel pacchetto `.vivavoce` sono `materia.domande_vere`.
-- materia: `realLinks` {chiave della domanda: {t: argomenti, p: punti che rispondono, sig, by: ai|tu, asked}}. Lo scrive `realSync` in `app.js`, e in Esame e Allenamento si usano solo le domande collegate (`realFor`). Non va nel pacchetto: dopo l'importazione le domande si ricollegano.
+- materia: `realLinks` {chiave della domanda: {t: argomenti, p: punti che rispondono, ok: confermati da te, no: esclusi da te, asked}} e `realSeen` {argomento: impronta già confrontata}. Li scrive `realSync` in `app.js`: confronta solo le domande e gli argomenti nuovi, aggiunge e non toglie mai. In Esame e Allenamento si usano solo le domande collegate (`realFor`). Nel pacchetto i collegamenti viaggiano in `collegamenti`, senza le domande già fatte;
+- argomento: `extra` {materiale: [punti aggiunti]} quando più lezioni parlano dello stesso argomento, `newPoints` i punti mai chiesti;
+- materiale: `digest` (lo stesso file non entra due volte), `queued` (in coda per l'analisi).
+
+Nell'interrogazione le domande vere hanno i codici V1, V2… e il docente indica quale sta facendo con il campo `"vera"`: solo allora diventa «già fatta».
+
+Dalla pagina si salvano solo i campi cambiati, con `patch()` (`PUT /api/doc/<raccolta>/<id>?patch=1`): mai l'oggetto intero, perché nel frattempo l'analisi o un'altra finestra possono averlo cambiato. Una finestra con dati non salvati imposta `S.guard`.
 
 Le figure hanno codici diversi a seconda della fase:
 
@@ -61,7 +67,7 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato
 
-Versione pubblicata: **1.5.3**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
+Versione pubblicata: **1.5.4**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.

@@ -2,6 +2,24 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
+## Versione 1.5.4 (23 dicembre 2026)
+
+Corretta dopo aver simulato un semestre intero: domande d'esame all'inizio, lezioni una alla volta, azioni in ordine sparso.
+
+- Domande e lezioni:
+  - le domande si ricollegano da sole a ogni lezione, anche se intanto si guarda un'altra pagina, dopo un'importazione e quando si collega un'AI (`realSyncAll`);
+  - il confronto riguarda solo gli argomenti nuovi o cambiati (`realSeen`): con 300 argomenti e 200 domande si passa da 1,75 milioni di caratteri a meno di 10.000 per lezione;
+  - «Non c'entra» esclude quell'argomento, non la domanda; i collegamenti fatti a mano restano dopo «Rianalizza», una correzione di battitura e la condivisione della materia.
+- Lezioni:
+  - una lezione che riprende un argomento lo arricchisce (`extra`), «Rianalizza» ed «Elimina» non toccano quello che hanno portato le altre;
+  - un argomento già studiato torna da ripassare, con i punti nuovi segnati (`newPoints`);
+  - coda di analisi, analisi seguita anche dopo aver ricaricato la pagina, stesso file rifiutato.
+- Interrogazione: domande vere divise tra gli argomenti scelti; «già fatta» solo se il docente l'ha fatta davvero (`vera`); avviso prima di sostituirne una a metà.
+- Esame passato: ripassi in pausa e data modificabile; spostando la data i ripassi si ricalcolano.
+- Salvataggi: solo i campi cambiati (`patch`), così due finestre non si cancellano i dati; conferma prima di perdere modifiche o domande lette.
+- Legenda su più righe non più attaccata all'ultima domanda.
+- Collaudi: `test_sequenze.py`, `e2e_sequenze.py`.
+
 ## Versione 1.5.3 (23 dicembre 2026)
 
 - Impostazioni: la prova del microfono si salva subito; alla chiusura della pagina le impostazioni in sospeso partono con `keepalive` (`flushSettings`). Era la causa dei fallimenti di `e2e_collegate`: la prova ricompariva e il collaudo rileggeva il prompt del primo esame. Tolte le attese di 8bce064 e 587ddcc.

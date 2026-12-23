@@ -1,7 +1,17 @@
-# Piano: Viva voce 1.5.3
+# Piano: Viva voce 1.5.4
 
 Sul ramo `lavoro-in-corso`, un commit per fase. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
+
+## Versione 1.5.4 (solo correzioni)
+
+Fatta fuori da Claude Code, simulando un semestre: il dettaglio è in `docs/STORICO.md`. Suite completa verde.
+
+Idee proposte, da decidere:
+- distinguere le domande del docente di quest'anno da quelle degli esami passati, e dare la precedenza alle prime;
+- «pronto su N di M domande»: quante domande vere sono già andate bene;
+- «Sostituisci con la versione nuova» per le slide corrette dal docente;
+- archiviare le materie superate; unire il pacchetto di un compagno a una materia che c'è già.
 
 ## Versione 1.5.3 (solo correzioni)
 

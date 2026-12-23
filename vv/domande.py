@@ -208,6 +208,7 @@ def _title(x: str) -> bool:
 
 
 _LEGEND = re.compile(r"^legenda\b", re.I)
+_SIGN = re.compile(r"^(?:\(.{1,3}\)|\S{1,3})\s*[=:]\s*\S")  # «(?) = non sicuro», «x = non si sa»: righe della legenda
 
 
 def _numbered(lines: list[str]) -> tuple[list[str], list[dict]] | None:
@@ -219,9 +220,10 @@ def _numbered(lines: list[str]) -> tuple[list[str], list[dict]] | None:
     covered = sum(1 for i, m in enumerate(nums) if m or (i and nums[i - 1] and not nums[i - 1].group(2).strip()))
     if sum(1 for m in nums if m) < 3 or covered * 2 < len(lines):
         return None
-    items, gone, pending = [], [], False
+    items, gone, pending, legend = [], [], False, False
     for x, m in zip(lines, nums):
         if m:
+            legend = False
             if m.group(2).strip():
                 items.append(m.group(2).strip())
                 pending = False
@@ -230,7 +232,8 @@ def _numbered(lines: list[str]) -> tuple[list[str], list[dict]] | None:
         elif pending:
             items.append(x)
             pending = False
-        elif _LEGEND.match(x):
+        elif _LEGEND.match(x) or (legend and _SIGN.match(x)):
+            legend = True
             gone.append({"q": x, "why": "legenda dei segni, non una domanda"})
         elif items and x.startswith("("):
             items[-1] += " " + x  # «(epidermidis)» da solo: completa la voce di sopra

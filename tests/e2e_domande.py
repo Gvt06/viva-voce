@@ -118,7 +118,7 @@ try:
            f"preview: list read, AI questions kept, names and invented question gone, saved one not repeated: {vals}")
         page.click(".rp-gone summary")
         body = page.inner_text("#m-body")
-        ok("Lette 5, tenute 3, scartate 2" in body and "c'è già" in body and "non è nel file" in body,
+        ok("Lette 5, tenute 3, scartate 2" in body and "è già tra le tue domande" in body and "non è nel file" in body,
            f"preview: read, kept, discarded, and why ({body[:120]!r})")
         page.click("[data-act=realRecover] >> nth=1")  # la domanda inventata dall'AI: la recupero e poi la tolgo
         ok(page.locator(".rq-prev .rp-t").count() == 4 and page.inner_text("#rp-add") == "Aggiungi 4 domande", "«Recupera» puts it back in the list")
@@ -150,7 +150,7 @@ try:
         ok(page.locator(".rq-prev .pill.warn").count() == 1 and "vanno ricontrollate" in page.inner_text("#m-body"),
            "dropped image: question marked «da ricontrollare»")
         page.screenshot(path=str(OUT / "q2-immagine.png"))
-        page.click("#m-body [data-act=close]")
+        page.click("#m-body [data-act=drop]")
 
         print("== limite di 200")
         put_subject(tok, [f"Domanda salvata numero {k}?" for k in range(199)])
@@ -162,7 +162,7 @@ try:
         ok(page.is_disabled("#rp-add") and "ne entrano ancora 1" in page.inner_text("#rp-room"), "over the limit: said before adding")
         page.uncheck("#rp-c1")
         ok(not page.is_disabled("#rp-add"), "within the limit again")
-        page.click("#m-body [data-act=close]")
+        page.click("#m-body [data-act=drop]")
 
         print("== link Google privato, con la pagina in fondo")
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
@@ -220,7 +220,7 @@ try:
         page.screenshot(path=str(OUT / "q7-google-lento.png"))
         page.wait_for_selector("#m-title:has-text('trovate')", timeout=20000)
         ok(page.locator(".rq-prev .rp-t").count() == 2, "slow Google file read in the end, preview opens")
-        page.click("#m-body [data-act=close]")
+        page.click("#m-body [data-act=drop]")
         open_q(page)
         link = "https://docs.google.com/document/d/LENTOANNULLA" + "x" * 25 + "/edit"
         page.fill("#rq-url", link)
@@ -238,7 +238,7 @@ try:
         page.click("[data-act=realLink]")
         page.wait_for_selector("#m-title:has-text('trovate')", timeout=20000)
         ok(page.locator(".rq-prev .rp-t").count() == 2, "shared Google Doc read")
-        page.click("#m-body [data-act=close]")
+        page.click("#m-body [data-act=drop]")
         page.screenshot(path=str(OUT / "q4-riquadro.png"), full_page=True)
 
         print("== materia con 60 argomenti")

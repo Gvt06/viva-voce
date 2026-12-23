@@ -254,7 +254,10 @@ try:
                 return s_
         return s_
 
-    mid_2 = json.loads(call("POST", "/api/paste", {"subject": "subj-lungo", "name": "Seconda dispensa", "text": lungo})[1])["material"]["id"]
+    s, b = call("POST", "/api/paste", {"subject": "subj-lungo", "name": "La stessa dispensa", "text": lungo})
+    ok(s == 400 and "Dispensa lunga" in json.loads(b)["error"], f"stesso testo nella stessa materia: non si ricarica ({json.loads(b)['error']})")
+    lungo2 = lungo.replace("§SEZIONE-", "§SEZIONE-9")  # un'altra dispensa, con altri argomenti
+    mid_2 = json.loads(call("POST", "/api/paste", {"subject": "subj-lungo", "name": "Seconda dispensa", "text": lungo2})[1])["material"]["id"]
     call("POST", f"/api/jobs/{start_and_wait_first(mid_2)}/cancel")
     time.sleep(1.5)
     m2 = [m for m in state()["materials"] if m["id"] == mid_2][0]

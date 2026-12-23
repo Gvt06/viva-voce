@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 COLLS = ("subjects", "materials", "topics", "figures")
+MAPS = ("realLinks", "realSeen")  # mappe della materia che si salvano a pezzi (vedi Store.patch)
 ID_RE = re.compile(r"^[A-Za-z0-9_.~:@+-]{1,80}$")
 
 
@@ -100,6 +101,28 @@ class Store:
             self.data[coll][obj["id"]] = obj
             self._save()
         return obj
+
+    def patch(self, coll: str, doc_id: str, fields: dict) -> dict | None:
+        """Cambia solo alcuni campi: ciò che nel frattempo hanno scritto l'analisi o un'altra finestra resta.
+        Le mappe di MAPS si uniscono chiave per chiave (null toglie la chiave). None se il documento non c'è più."""
+        if coll not in COLLS:
+            raise ValueError("raccolta sconosciuta")
+        if not isinstance(fields, dict):
+            raise ValueError("modifica non valida")
+        with self.lock:
+            cur = self.data[coll].get(doc_id)
+            if cur is None:
+                return None
+            new = dict(cur)
+            for k, v in fields.items():
+                if k == "id":
+                    continue
+                if k in MAPS and isinstance(v, dict):
+                    v = {a: b for a, b in {**(cur.get(k) if isinstance(cur.get(k), dict) else {}), **v}.items() if b is not None}
+                new[k] = v
+            self.data[coll][doc_id] = new
+            self._save()
+        return new
 
     def delete(self, coll: str, doc_id: str) -> None:
         if coll == "sessions":

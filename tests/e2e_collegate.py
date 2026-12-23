@@ -59,7 +59,7 @@ def exam_prompts():
 def real_given(system):
     if "DOMANDE VERE" not in system:
         return []
-    return re.findall(r"^- A\d+: (.*)$", system.split("DOMANDE VERE")[1].split("\n\n")[0], re.M)
+    return re.findall(r"^- V\d+, A\d+: (.*?)(?: \(non coperta dal materiale\))?$", system.split("DOMANDE VERE")[1].split("\n\n")[0], re.M)
 
 
 def start_exam(page, mic):
@@ -102,7 +102,7 @@ try:
         print("== collegamento automatico, una volta sola")
         page.wait_for_selector("#v-subject .real:has-text('collegate agli argomenti'):not(:has(.busybar))", timeout=30000)
         sec = page.inner_text("#v-subject .real")
-        ok("5 collegate agli argomenti, 1 da collegare" in sec, f"linked and to link counted ({sec[:120]!r})")
+        ok("5 collegate agli argomenti, 1 in attesa della sua lezione" in sec, f"linked and waiting counted ({sec[:120]!r})")
         ok(len(links_calls()) == 1, f"one linking call for 6 questions ({len(links_calls())})")
         page.reload()
         page.click("#v-home .card [data-act=open]")
@@ -123,10 +123,12 @@ try:
 
         print("== correzioni dello studente, da tastiera")
         page.click("#v-subject .rq-loose summary")
+        page.focus("#v-subject .rq-loose [data-act=looseHand]")
+        page.keyboard.press("Enter")
         page.focus("#v-subject .rq-loose select")
         page.keyboard.press("ArrowDown")  # con le frecce non si collega ancora nulla
         time.sleep(0.5)
-        ok("1 da collegare" in page.inner_text("#v-subject .real"), "arrow keys alone do not link")
+        ok("1 in attesa" in page.inner_text("#v-subject .real"), "arrow keys alone do not link")
         page.select_option("#v-subject .rq-loose select", "t-mic")
         page.click("#v-subject .rq-loose [data-act=realLinkTo]")
         page.wait_for_selector("#v-subject .real:has-text('6 collegate agli argomenti')", timeout=5000)
@@ -134,10 +136,11 @@ try:
         un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last
         un.focus()
         page.keyboard.press("Enter")
-        page.wait_for_selector("#v-subject .real:has-text('1 da collegare')", timeout=5000)
+        page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
         ok(True, "«Non c'entra» unlinks it again (keyboard)")
         time.sleep(1)
-        ok(len(links_calls()) == 1, "corrections are not overwritten by a new linking")
+        ok("1 in attesa" in page.inner_text("#v-subject .real") and len(links_calls()) == 2 and "[D2]" not in links_calls()[-1]["text"],
+           f"corrections stay; linking by hand only asks which points answer that question ({len(links_calls())} calls)")
 
         print("== più domande del numero scelto: prima quelle mai fatte")
         page.click(".more summary")
@@ -153,7 +156,16 @@ try:
         first = real_given(start_exam(page, True))
         ok(len(first) == 4 and "Malaria" not in first, f"exam with 4 questions: 4 linked real questions, never the unlinked one ({first})")
         ok("trasformala in una vera domanda da orale" in exam_prompts()[-1], "a one-word item becomes an oral question")
-        page.goto(URL)  # esco subito dall'interrogazione: resta da riprendere, non conta; la prova del microfono resta fatta
+        for k in range(2, 5):  # rispondo fino alla quarta domanda: solo quelle fatte davvero contano come «già fatte»
+            page.wait_for_selector(f"#ss-prog:has-text('Domanda {k - 1} di 4')", timeout=15000)
+            page.wait_for_selector("#send:not([disabled])", timeout=15000)
+            page.evaluate("document.querySelector('#ans').value = 'Una risposta di prova'")
+            page.evaluate("document.querySelector('#send').click()")
+        page.wait_for_selector("#ss-prog:has-text('Domanda 4 di 4')", timeout=15000)
+        page.wait_for_selector("#send:not([disabled])", timeout=15000)
+        page.goto(URL)  # esco subito: resta da riprendere; la prova del microfono resta fatta
+        page.click("#v-home [data-act=resumeDrop]")
+        page.click("#a-yes")
         page.click("#v-home .card [data-act=open]")
         page.click(".more summary")
         page.click(".more [data-act=custom]")
@@ -162,15 +174,21 @@ try:
         page.check("#pk-t-shig")
         page.check("#pk-t-mic")
         page.click("[data-act=nq][data-k='4']")
+        t0 = time.time() * 1000
         second = real_given(start_exam(page, False))
         left = [q for q in REAL[:5] if q not in first]
-        ok(second[:len(left)] == left or set(left) <= set(second), f"second exam: the never-asked ones come first ({second}, left {left})")
+        ok(second[:len(left)] == left and left, f"second exam: the never-asked ones come first ({second}, left {left})")
+        by = {q: next(c for c, x in re.findall(r"^- V\d+, (A\d+): (.*?)(?: \(non.*)?$", exam_prompts()[-1], re.M) if x == q) for q in second}
+        ok(sorted(by.values()) == ["A1", "A1", "A2", "A2"], f"questions are spread over the chosen topics ({by})")
 
         state = lambda: json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
         tts0 = state()["settings"].get("tts", True)
         page.click("#ss-voice")  # salvataggio dopo 400 ms: chiudere subito lo manda alla chiusura della pagina
         page.goto(URL)
         ok(state()["settings"].get("tts") == (not tts0), "a setting changed just before leaving is saved anyway (pagehide)")
+        links = state()["subjects"][0]["realLinks"].values()
+        now = sum(1 for x in links if (x.get("asked") or 0) >= t0)
+        ok(now <= 1 and sum(1 for x in links if x.get("asked")) >= 4, f"exam left at the first question: the others are not marked as asked ({now})")
 
         print("== solo le domande nuove si ricollegano")
         page.click("#v-home .card [data-act=open]")
@@ -182,7 +200,7 @@ try:
         page.wait_for_selector("#v-subject .real:has-text('7 domande vere'):not(:has(.busybar))", timeout=30000)
         page.wait_for_selector("#v-subject .real:has-text('6 collegate')", timeout=30000)
         calls = links_calls()
-        ok(len(calls) == 2 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
+        ok(len(calls) == 3 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
            f"only the new question is linked ({len(calls)} calls)")
 
         print("== finestra stretta")

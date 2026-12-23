@@ -38,7 +38,7 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 
 
 def open_url(url: str) -> None:
@@ -102,6 +102,7 @@ class App:
     def ingest(self, subject_id: str, name: str, data: bytes) -> dict:
         if not self.store.get("subjects", subject_id):
             raise ValueError("Materia non trovata.")
+        digest = self._not_twice(subject_id, name, data)
         mid = rid("m")
         try:
             ex = ingest.read_any(name, data, self.root / "figure", mid)
@@ -114,7 +115,15 @@ class App:
             raise ValueError(f"«{name}»: poco o nessun testo leggibile. Se è una scansione senza grafici, incolla il testo.")
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else "txt"
         (self.root / "materiali" / f"{mid}.{ext if re.match(r'^[a-z0-9]{1,6}$', ext) else 'bin'}").write_bytes(data)
-        return self._save_material(subject_id, mid, name, ex)
+        return self._save_material(subject_id, mid, name, ex, digest)
+
+    def _not_twice(self, subject_id: str, name: str, data: bytes) -> str:
+        """Impronta del file. Lo stesso file nella stessa materia non si ricarica: sarebbe un'analisi in più per niente."""
+        digest = hashlib.sha1(data).hexdigest()
+        same = next((m for m in self.store.all("materials") if m.get("subjectId") == subject_id and m.get("digest") == digest), None)
+        if same:
+            raise ValueError(f"«{name}» c'è già in questa materia («{same.get('name', '')}»): non l'ho caricato di nuovo.")
+        return digest
 
     def ingest_images(self, subject_id: str, name: str, items: list[tuple[str, bytes]]) -> dict:
         """Più immagini scelte insieme diventano un solo materiale: una sola analisi le collega agli argomenti."""
@@ -122,11 +131,12 @@ class App:
             raise ValueError("Materia non trovata.")
         if not items:
             raise ValueError("Nessuna immagine ricevuta.")
+        digest = self._not_twice(subject_id, name or items[0][0], b"".join(d for _, d in items))
         mid = rid("m")
         ex = ingest.read_images(items, self.root / "figure", mid)
-        return self._save_material(subject_id, mid, name or items[0][0], ex)
+        return self._save_material(subject_id, mid, name or items[0][0], ex, digest)
 
-    def _save_material(self, subject_id: str, mid: str, name: str, ex) -> dict:
+    def _save_material(self, subject_id: str, mid: str, name: str, ex, digest: str = "") -> dict:
         text = ex.text
         self.store.text_path(mid).write_text(text, "utf-8")
         self.store.pages_path(mid).write_text(json.dumps(ex.pages, ensure_ascii=False), "utf-8")
@@ -138,7 +148,7 @@ class App:
                          "useful": None, "title": "", "desc": "", "questions": [], "at": now + k})
         mat = {"id": mid, "subjectId": subject_id, "name": re.sub(r"\.[^.]+$", "", name)[:120], "kind": ex.kind,
                "chars": len(text), "pages": len(ex.pages) if ex.kind in PAGED else 0, "figures": len(figs),
-               "at": now, "analyzedAt": None, "topicCount": 0, "warnings": ex.warnings}
+               "at": now, "analyzedAt": None, "topicCount": 0, "warnings": ex.warnings, "digest": digest}
         if figs:
             self.store.put_many("figures", figs)
         self.store.put("materials", mat)
@@ -155,11 +165,14 @@ class App:
         figs = [f for f in self.store.all("figures") if with_figures and f.get("subjectId") == sid
                 and FIG_RE.match(str(f.get("file") or "")) and (self.root / "figure" / str(f.get("file"))).exists()]
         tops = [t for t in self.store.all("topics") if t.get("subjectId") == sid]
+        real = _real(subj.get("real"))
+        tpos = {t["id"]: k for k, t in enumerate(tops)}
         mkey = {m["id"]: f"m{k + 1}" for k, m in enumerate(mats)}
         fkey = {f["id"]: f"f{k + 1}" for k, f in enumerate(figs)}
         pack = {
             "formato": PACK_FORMAT, "versione": 1, "app": VERSION,
-            "materia": {**{k: subj.get(k, "") for k in ("name", "notes", "style")}, "domande_vere": _real(subj.get("real"))},
+            "materia": {**{k: subj.get(k, "") for k in ("name", "notes", "style")}, "domande_vere": real},
+            "collegamenti": _links_out(subj, real, tpos),  # facoltativo: le versioni prima della 1.5.4 lo ignorano
             "materiali": [{"key": mkey[m["id"]], "name": m.get("name", ""), "chars": m.get("chars", 0)} for m in mats],
             "figure": [{"key": fkey[f["id"]], "material": mkey.get(f.get("materialId")), "page": f.get("page", 1), "w": f.get("w", 0),
                         "h": f.get("h", 0), "kind": f.get("kind", ""), "caption": f.get("caption", ""), "context": f.get("context", ""),
@@ -218,7 +231,8 @@ class App:
         dropped = len(discarded)
         subj = self.store.get("subjects", subject_id) or subj  # rilette: nel frattempo possono essere cambiate
         saved = [q for q in subj.get("real") or [] if isinstance(q, str)]
-        seen, out, marks, dups = {_qnorm(q) for q in saved}, [], {}, 0
+        mine = {_qnorm(q) for q in saved}
+        seen, out, marks, dups = set(mine), [], {}, 0
         for q, mk in items:
             q = " ".join(str(q).split())[:300]
             k = _qnorm(q)
@@ -226,7 +240,7 @@ class App:
                 continue
             if k in seen:
                 dups += 1
-                discarded.append({"q": q, "why": "c'è già"})
+                discarded.append({"q": q, "why": "è già tra le tue domande" if k in mine else "c'è già: nel file compare due volte"})
                 continue
             seen.add(k)
             out.append(q)
@@ -299,6 +313,7 @@ class App:
             if not isinstance(pack, dict) or pack.get("formato") != PACK_FORMAT:
                 raise bad
             now = int(time.time() * 1000)
+            m0 = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
             if subject_id:
                 subj = self.store.get("subjects", subject_id)
                 if not subj:
@@ -361,10 +376,15 @@ class App:
                 tdocs.append({"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid],
                               "src": "programma" if a.get("src") == "programma" else "materiale",
                               "title": str(a.get("title") or "Argomento").strip()[:160], "summary": str(a.get("summary") or "").strip()[:700],
-                              "points": [p[:600] for p in _strs(a.get("points"))[:24]], "questions": [q[:300] for q in _strs(a.get("questions"))[:6]],
+                              "points": [p[:600] for p in _strs(a.get("points"))[:POINTS_MAX]], "questions": [q[:300] for q in _strs(a.get("questions"))[:6]],
                               "links": [x[:300] for x in _strs(a.get("links"))[:4]],
                               "figures": [figs[x] for x in a.get("figures") or [] if isinstance(x, str) and x in figs],
                               "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": now + k})
+            links = _links_in(pack.get("collegamenti"), _real(m0.get("domande_vere")), tdocs)
+            if links:
+                cur = self.store.get("subjects", sid) or subj
+                old = cur.get("realLinks") if isinstance(cur.get("realLinks"), dict) else {}
+                self.store.put("subjects", dict(cur, realLinks={**links, **old}))
             for m in mdocs:
                 m["figures"] = sum(1 for f in fdocs if f["materialId"] == m["id"])
                 m["topicCount"] = sum(1 for t in tdocs if t["materialId"] == m["id"])
@@ -388,11 +408,21 @@ class App:
             fig_ids = {f["id"] for f in figs}
             self.store.delete("materials", mid)
             for t in self.store.all("topics"):
-                if t.get("materialId") == mid:
+                mine, others = t.get("materialId") == mid, [m for m in t.get("materials") or [] if m != mid and self.store.get("materials", m)]
+                if mine and not others:
                     self.store.delete("topics", t["id"])
-                elif fig_ids & set(t.get("figures") or []):
-                    t = dict(t, figures=[x for x in t["figures"] if x not in fig_ids])
-                    self.store.put("topics", t)
+                    continue
+                if not mine and mid not in (t.get("materials") or []) and not fig_ids & set(t.get("figures") or []):
+                    continue
+                extra = {m: ps for m, ps in (t.get("extra") or {}).items() if m != mid}
+                gone = set() if mine else set((t.get("extra") or {}).get(mid) or [])
+                pts = [p for p in t.get("points") or [] if p not in gone]
+                new = dict(t, figures=[x for x in t.get("figures") or [] if x not in fig_ids], extra=extra, points=pts,
+                           sources=_keep_sources(t.get("sources") or {}, pts), materials=[m for m in t.get("materials") or [] if m != mid])
+                if mine:  # ne parla anche un altro materiale: l'argomento resta, con punti, progressi e collegamenti, e passa a lui
+                    new.update(materialId=others[0], materials=others)
+                    extra.pop(others[0], None)
+                self.store.put("topics", new)
             for f in figs:
                 self.store.delete("figures", f["id"])
                 (self.root / "figure" / f["file"]).unlink(missing_ok=True)
@@ -438,6 +468,7 @@ class App:
         run = {"seen": [], "touched": set(), "linked": set(), "figs": 0, "new": 0}
         mat = None
         try:
+            self._mark(mid, queued=None)
             mat = self.store.get("materials", mid)
             subj = mat and self.store.get("subjects", mat["subjectId"])
             if not mat or not subj:
@@ -466,7 +497,7 @@ class App:
             last_call, last_who = 0.0, ""
             others = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"] and t.get("materialId") != mid]
             others.sort(key=lambda t: t.get("at", 0))
-            others = others[:80]
+            others = others[:300]  # solo i titoli: un corso intero ci sta, e una lezione nuova ritrova anche gli argomenti recenti
             tcode = {f"T{i + 1}": t["id"] for i, t in enumerate(others)}
             norm_pages = {i + 1: _page_norm(p) for i, p in enumerate(pages)} if pages and mat.get("kind") in PAGED else None
             for i, (text, sfigs) in enumerate(segs):
@@ -555,22 +586,36 @@ class App:
             if changed_figs:
                 self.store.put_many("figures", changed_figs)
             useful = {f["id"] for f in self.store.all("figures") if f.get("materialId") == mid and f.get("useful") is not False}
-            mine = {t["title"].lower(): t for t in self.store.all("topics") if t.get("materialId") == mid}
+            tops = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"]]
+            mine = {t["title"].lower(): t for t in tops if t.get("materialId") == mid}
+            altri = {t["title"].lower(): t for t in tops if t.get("materialId") != mid}
+            titles = {str(a.get("titolo") or "").strip().lower() for a, _ in new_topics}
             now = int(time.time() * 1000)
-            out = {}
+            out, updates = {}, list(updates)
             for k, (a, fids) in enumerate(new_topics):
                 nt = _norm_topic(a, subj["id"], mid, now + k, src_pages)
+                key = nt["title"].lower()
                 fl = [x for x in fids if x in useful]
-                prev = out.get(nt["title"].lower()) or mine.get(nt["title"].lower())
+                prev = out.get(key) or mine.get(key)
+                if not prev and key in altri:  # c'è già, ricavato da un altro materiale: lo arricchisco, niente doppioni
+                    updates.append((altri[key]["id"], _points(a.get("punti"))[:16], fids))
+                    continue
+                if not prev:  # Rianalizza: l'AI cambia spesso le parole del titolo, ma l'argomento (con i suoi progressi) è lo stesso
+                    prev = max((t for t in mine.values() if t["id"] not in run["touched"] and t["title"].lower() not in titles and _alike(nt, t)),
+                               key=lambda t: _alike(nt, t), default=None)
                 if prev:
-                    # stesso titolo: tengo id e progressi; se l'ho già toccato in questa analisi unisco punti e figure
+                    # tengo id e progressi; se l'ho già toccato in questa analisi unisco punti e figure
                     pts = nt["points"]
                     if prev["id"] in run["touched"]:
                         fl = list(dict.fromkeys(list(prev.get("figures") or []) + fl))
-                        pts = _merge(prev.get("points"), pts)[:24]
+                        pts = _merge(prev.get("points"), pts)[:POINTS_MAX]
+                    else:  # quello che hanno aggiunto gli altri materiali resta
+                        others_figs = [x for x in prev.get("figures") or [] if x not in figs]
+                        fl = list(dict.fromkeys(fl + others_figs))
+                        pts = _merge(pts, [p for p in prev.get("points") or [] if p in _others_points(prev, mid)])[:POINTS_MAX]
                     srcs = _keep_sources(_merge_sources(prev.get("sources"), nt["sources"]), pts)
-                    nt = dict(prev, summary=nt["summary"] or prev.get("summary", ""), points=pts, questions=nt["questions"], links=nt["links"],
-                              figures=fl, sources=srcs)
+                    nt = dict(prev, title=nt["title"], summary=nt["summary"] or prev.get("summary", ""), points=pts, questions=nt["questions"],
+                              links=nt["links"], figures=fl, sources=srcs)
                 else:
                     nt["figures"] = fl
                     run["new"] += 1
@@ -586,9 +631,20 @@ class App:
                     continue
                 fl = list(dict.fromkeys(list(t.get("figures") or []) + [x for x in fids if x in useful]))
                 mats = list(dict.fromkeys(list(t.get("materials") or []) + [mid]))
-                merged = _merge(t.get("points"), [p for p, _, _ in pts])[:24]
+                extra = dict(t.get("extra") or {})
+                old = list(extra.get(mid) or [])
+                if t_id not in run["linked"]:  # rianalisi: i punti aggiunti l'altra volta lasciano il posto a quelli di adesso
+                    base, old = [p for p in t.get("points") or [] if p not in set(old)], []
+                else:
+                    base = list(t.get("points") or [])
+                merged = _merge(base, [p for p, _, _ in pts])[:POINTS_MAX]
+                extra[mid] = old + [p for p in merged if p not in base]  # chi ha aggiunto cosa: serve a Rianalizza e a Elimina
                 srcs = _keep_sources(_merge_sources(t.get("sources"), _sources(src_pages, mid, pts)), merged)
-                self.store.put("topics", dict(t, points=merged, figures=fl, materials=mats, sources=srcs))
+                new = dict(t, points=merged, figures=fl, materials=mats, sources=srcs, extra=extra)
+                if t.get("attempts") and mid not in (t.get("materials") or []) and extra[mid]:
+                    # già studiato, ma questa lezione aggiunge qualcosa di mai chiesto: si ripassa da oggi
+                    new.update(newPoints=_merge(t.get("newPoints"), extra[mid]), due=min(t.get("due") or "9999", time.strftime("%Y-%m-%d")))
+                self.store.put("topics", new)
                 run["linked"].add(t_id)
 
     def _finalize(self, mid: str, run: dict) -> None:
@@ -598,8 +654,25 @@ class App:
             if not self.store.get("materials", mid):
                 return
             for t in self.store.all("topics"):
+                extra = dict(t.get("extra") or {})
                 if t.get("materialId") == mid and t["id"] not in keep:
-                    self.store.delete("topics", t["id"])
+                    left = {m: ps for m, ps in extra.items() if m != mid and ps and self.store.get("materials", m)}
+                    for p in [] if left else sorted(_others_points(t, mid)):  # argomenti nati prima della 1.5.4
+                        src = (t.get("sources") or {}).get(p) or {}
+                        if self.store.get("materials", str(src.get("material"))):
+                            left.setdefault(src["material"], []).append(p)
+                    if not left:
+                        self.store.delete("topics", t["id"])
+                        continue
+                    owner = next(iter(left))  # qui non c'è più, ma un altro materiale ne parla: resta con i punti di quello
+                    pts = _merge([], [p for ps in left.values() for p in ps])
+                    self.store.put("topics", dict(t, materialId=owner, materials=list(left), points=pts, sources=_keep_sources(t.get("sources") or {}, pts),
+                                                  extra={m: ps for m, ps in left.items() if m != owner}))
+                elif mid in extra and t["id"] not in run["linked"] and t.get("materialId") != mid:  # questo materiale non ne parla più
+                    gone = set(extra.pop(mid))
+                    pts = [p for p in t.get("points") or [] if p not in gone]
+                    self.store.put("topics", dict(t, points=pts, extra=extra, materials=[m for m in t.get("materials") or [] if m != mid],
+                                                  sources=_keep_sources(t.get("sources") or {}, pts)))
             self._mark(mid, analyzedAt=int(time.time() * 1000), topicCount=len(keep), linked=len(run["linked"]),
                        partial=False, doneParts=0, segKey="", seenTopics=[], linkedTopics=[])
 
@@ -775,6 +848,67 @@ def _keep_sources(srcs: dict, points: list) -> dict:
     return {p: srcs[p] for p in points if p in srcs}
 
 
+POINTS_MAX = 40  # punti di un argomento che cresce lezione dopo lezione
+_STOP = {"alla", "alle", "agli", "allo", "anche", "come", "con", "cosa", "dalla", "dalle", "dallo", "degli", "dei", "della", "delle", "dello", "nella",
+         "nelle", "negli", "nello", "ogni", "oppure", "ossia", "però", "quali", "quale", "quando", "sono", "sulla", "sulle", "sullo", "tipi", "tutte",
+         "tutti", "verso", "generale", "generali", "caratteristiche"}
+
+
+def _others_points(t: dict, mid: str) -> set:
+    """I punti di un argomento che vengono da altri materiali (per gli argomenti nati prima della 1.5.4 lo dice la fonte)."""
+    out = {p for m, ps in (t.get("extra") or {}).items() if m != mid for p in ps}
+    return out | {p for p, s in (t.get("sources") or {}).items() if isinstance(s, dict) and s.get("material") not in (None, "", mid)}
+
+
+def _words(x) -> set:
+    return {w for w in re.findall(r"[^\W\d_]{4,}", str(x).lower()) if w not in _STOP}
+
+
+def _alike(a: dict, b: dict) -> float:
+    """Quanto due schede parlano dello stesso argomento, da 0 (diverse) a 1. Contano titolo e punti insieme."""
+    ta, tb = _words(a.get("title")), _words(b.get("title"))
+    pa, pb = _words(" ".join(a.get("points") or [])), _words(" ".join(b.get("points") or []))
+    title = len(ta & tb) / len(ta | tb) if ta and tb else 0.0
+    points = len(pa & pb) / min(len(pa), len(pb)) if len(pa) > 2 and len(pb) > 2 else 0.0
+    return (title + points) / 2 if title >= 0.6 and points >= 0.3 or title >= 0.2 and points >= 0.6 else 0.0
+
+
+def _links_out(subj: dict, real: list, tpos: dict) -> list:
+    """Collegamenti tra domande e argomenti per il pacchetto, con le posizioni al posto degli id."""
+    links = subj.get("realLinks") if isinstance(subj.get("realLinks"), dict) else {}
+    out = []
+    for k, q in enumerate(real):
+        x = links.get(_real_key(q)) or {}
+        tops = [t for t in x.get("t") or [] if t in tpos]
+        if x.get("ok") or tops:
+            out.append({"domanda": k, "argomenti": [{"n": tpos[t], "punti": _strs((x.get("p") or {}).get(t))[:POINTS_MAX]} for t in tops],
+                        "no": [tpos[t] for t in x.get("no") or [] if t in tpos]})
+    return out
+
+
+def _links_in(x, real: list, tdocs: list) -> dict:
+    out = {}
+    for c in (x if isinstance(x, list) else [])[:400]:
+        k = c.get("domanda") if isinstance(c, dict) else None
+        if not isinstance(k, int) or isinstance(k, bool) or not 0 <= k < len(real):
+            continue
+        pos = lambda n: tdocs[n]["id"] if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < len(tdocs) else None
+        t, p = [], {}
+        for a in (c.get("argomenti") if isinstance(c.get("argomenti"), list) else [])[:50]:
+            tid = pos(a.get("n")) if isinstance(a, dict) else None
+            if tid and tid not in t:
+                t.append(tid)
+                p[tid] = [q[:600] for q in _strs(a.get("punti"))[:POINTS_MAX]]
+        no = [i for i in map(pos, (c.get("no") if isinstance(c.get("no"), list) else [])[:200]) if i]
+        out[_real_key(real[k])] = {"t": t, "p": p, "no": no}
+    return out
+
+
+def _real_key(q: str) -> str:
+    """La stessa chiave di realKey in app.js: minuscole, solo lettere, numeri e segni che cambiano il senso."""
+    return " ".join(re.sub(r"[^\w<>=+−%]+|_", " ", str(q).lower()).split())
+
+
 def _norm_topic(a: dict, sid: str, mid: str, at: int, pages=None) -> dict:
     a = a if isinstance(a, dict) else {}
     pts = _points(a.get("punti"))[:16]
@@ -881,7 +1015,8 @@ def make_handler(app: App):
             if path == "/api/alive":
                 return self._json({"ok": True, "home": str(app.root)})
             if path == "/api/state":
-                return self._json(app.store.snapshot())
+                job = next((j for j in app.jobs.values() if j["status"] == "running" and j.get("kind") == "analysis"), None)
+                return self._json({**app.store.snapshot(), "job": {"id": job["id"], "materialId": job["materialId"]} if job else None})
             if path == "/api/voce":
                 job = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)
                 return self._json({**app.voce.status(), "job": job})
@@ -916,6 +1051,12 @@ def make_handler(app: App):
                 if m:
                     coll, did = m.groups()
                     obj = self._jbody()
+                    if urllib.parse.urlparse(self.path).query == "patch=1":  # solo i campi cambiati
+                        if coll not in COLLS or not isinstance(obj, dict):
+                            return self._err(400, "Modifica non valida.")
+                        if app.store.patch(coll, did, obj) is None:
+                            return self._err(404, "Non c'è più: è stato eliminato nel frattempo.", "gone")
+                        return self._json({"ok": True})
                     if coll not in COLLS + ("sessions",) or not isinstance(obj, dict) or obj.get("id") != did:
                         return self._err(400, "Documento non valido.")
                     app.store.put(coll, obj)
