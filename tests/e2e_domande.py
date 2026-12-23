@@ -197,7 +197,7 @@ try:
         page.keyboard.press("Enter")  # da tastiera
         page.wait_for_selector("#alert:not([hidden])", timeout=3000)
         ab = page.locator("#a-body").bounding_box()
-        ok(ab["y"] >= 0 and ab["y"] + ab["height"] <= vh and page.evaluate("document.activeElement.dataset.act") == "errClose"
+        ok(ab["y"] >= 0 and ab["y"] + ab["height"] <= vh and page.evaluate("document.activeElement.textContent") == "Vedi e modifica"
            and "copiare" in page.inner_text("#a-body"), "error outside windows, page at the bottom: centred window on screen, focus on its button")
         page.screenshot(path=str(OUT / "q8-errore-in-fondo.png"))
         page.keyboard.press("Escape")
