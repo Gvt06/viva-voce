@@ -11,7 +11,7 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 | 3 | Barra di caricamento condivisa, passi, «Annulla» vero | fatta |
 | 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | fatta |
 | 5 | Domande vere collegate agli argomenti | fatta |
-| C | Collaudi, suite completa, revisione ECC, pubblicazione | da fare |
+| C | Collaudi, suite completa, revisione ECC, pubblicazione | fatta: suite completa verde, revisione corretta, pubblicata 1.5.2 |
 
 ## Fase 0
 - `CLAUDE.md` sotto 120 righe, con il metodo per risparmiare token; storico in `docs/STORICO.md`.

@@ -61,14 +61,14 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato
 
-Versione pubblicata: **1.5.1**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
+Versione pubblicata: **1.5.2**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
 - Mac: «Apri comunque», il lanciatore `--server`, Safari o Chrome, microfono, voce Kokoro (`.dylib`), icone nel Dock.
 - ChatGPT: accesso vero con Plus (Windows e Mac) e con un account gratuito (messaggio, poi Plus).
 - Voci: Azure vero (Isabella, Diego, ripiego staccando internet), Sara e Nicola, pausa e ripresa con Chrome vero.
-- Domande vere: elenchi veri in Word, Excel, PDF e foto; link Google veri, condivisi e privati.
+- Domande vere: il PDF vero dell'appello (75 voci); elenchi veri in Word, Excel e foto; link Google veri, condivisi e privati, anche lenti, con «Annulla»; collegamento agli argomenti con un'analisi vera e con Gemini.
 - Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
 
 **Come si lavora**

@@ -2,6 +2,21 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
+## Versione 1.5.2 (23 dicembre 2026)
+
+- Lettura delle domande:
+  - elenchi numerati di argomenti senza AI, anche di una parola, con «x» e «(?)»;
+  - legature rotte riparate solo con una prova certa («An/bio/ci», «Meningi/»), barre vere intatte;
+  - mai scarti in silenzio: lette, tenute e scartate, con «Recupera».
+- Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta sopra gli argomenti.
+- Barra di caricamento condivisa con passi, percentuale vera e «Annulla» che ferma davvero.
+- Avvisi:
+  - errori in una finestra al centro o dentro quella aperta, conferme fisse in basso;
+  - file Google privato con due strade.
+- Domande collegate agli argomenti dall'AI (`realLinks`), correggibili; in Esame e Allenamento tutte le pertinenti, prima le mai fatte.
+- Collaudi: `REAL_PDF` in `test_domande.py`, `e2e_collegate.py`, Google finto lento e annullato.
+- Una volta su sei `e2e_domande` ha mostrato un errore diverso al posto di quello del file privato: non riprodotto.
+
 ## Stato delle versioni (da CLAUDE.md, 23 dicembre 2026)
 
 
