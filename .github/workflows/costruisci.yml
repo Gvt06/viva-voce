@@ -20,34 +20,59 @@ concurrency:
 jobs:
   collaudo-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv run --with playwright==1.63.0 playwright install --with-deps chromium
+      # il browser dei collaudi: al massimo 5 minuti, e un secondo tentativo se il primo fallisce o si blocca
+      - id: browser
+        continue-on-error: true
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install --with-deps chromium
+      - if: steps.browser.outcome == 'failure'
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install --with-deps chromium
       - name: Collaudi (AI finte, nessun costo)
         run: uv run tests/run_all.py
 
   collaudo-windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv run --with playwright==1.63.0 playwright install chromium
+      # il browser dei collaudi: al massimo 5 minuti, e un secondo tentativo se il primo fallisce o si blocca
+      - id: browser
+        continue-on-error: true
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install chromium
+      - if: steps.browser.outcome == 'failure'
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install chromium
       - name: Collaudi (AI finte, nessun costo)
         run: uv run tests/run_all.py
 
   collaudo-mac:
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv run --with playwright==1.63.0 playwright install chromium
+      # il browser dei collaudi: al massimo 5 minuti, e un secondo tentativo se il primo fallisce o si blocca
+      - id: browser
+        continue-on-error: true
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install chromium
+      - if: steps.browser.outcome == 'failure'
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install chromium
       - name: Collaudi (AI finte, nessun costo)
         run: uv run tests/run_all.py
 
   windows:
     needs: [collaudo-linux, collaudo-windows]
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,6 +110,7 @@ jobs:
   mac:
     needs: [collaudo-linux, collaudo-windows]
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -148,6 +174,7 @@ jobs:
   mac-intel:
     needs: pubblica
     runs-on: macos-15-intel
+    timeout-minutes: 20
     continue-on-error: true
     permissions:
       contents: write
