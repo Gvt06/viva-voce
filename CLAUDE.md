@@ -18,7 +18,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
   - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
-  - Per i tempi dell'interfaccia (apertura, cambio schermata, avvio dell'interrogazione): `uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/misura_tempi.py`. Gli ultimi valori sono in `PIANO.md`.
+  - Per i tempi dell'interfaccia (apertura, cambio schermata, avvio dell'interrogazione): `uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/misura_tempi.py`. Gli ultimi valori sono in `docs/STORICO.md`.
 - **Eseguibile:** `python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build`.
   - Va lanciato sul sistema di destinazione, con pyinstaller, `pymupdf<2` e python-docx installati.
   - Per provarlo: `python packaging/smoke_test.py <eseguibile> tests/fixtures/prova_grafici.pdf`.
@@ -47,98 +47,41 @@ Le materie si possono condividere come file `.vivavoce`. È uno zip che contiene
 
 Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `argomento`, `principale`, `figura` e `fine`. Con l'argomento a piacere (`cfg.free`, solo in modalità esame) la domanda di apertura ha `"argomento": null`, e un argomento scelto che non è nell'elenco si valuta come `A0`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
 
+Campi da conoscere:
+- argomento: `sources` {testo del punto: {material, page, quote, found}}, controllate da `_source` in `vv/server.py` (`MIN_QUOTE` vale per le fonti);
+- sessione: `report2`, la seconda correzione di «Non sono d'accordo», una sola volta;
+- materia: `real`, le domande vere (al massimo 200); nel pacchetto `.vivavoce` sono `materia.domande_vere`.
+
 Le figure hanno codici diversi a seconda della fase:
 
 - nell'analisi sono F1, F2…;
 - nell'interrogazione e nella spiegazione sono G1, G2…;
 - gli argomenti già esistenti sono T1, T2….
 
-## Stato al 23 dicembre 2026
+## Stato
 
-**Versione 1.5.1** (vedi `PIANO.md`, parte «Versione 1.5.1»):
-- ChatGPT con un account gratuito: OpenAI risponde `invalid_grant`. Il programma conserva il `client_id`, spiega che serve Plus o Pro e propone un'AI gratuita. Il codice esce dalla barra dell'indirizzo con un 303 verso `/auth/fatto`.
-- Domande vere da file e da link Google con anteprima (`vv/domande.py`). Gemini usa la chiave gratuita di AI Studio, non l'abbonamento.
+Versione pubblicata: **1.5.1**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
-**Da provare a mano sulla 1.5.1**: l'accesso con un account ChatGPT gratuito vero (messaggio, poi un secondo tentativo con Plus); un elenco vero di domande in Word, Excel, PDF e una foto; un link vero di Google Documenti e Fogli, condiviso e privato.
-
-
-**Versione 1.5.0** (vedi `PIANO.md`, parte «Versione 1.5.0», con le regole di Anthropic e OpenAI lette e i link):
-- Claude chiede «piano o chiave» se nel computer c'è una chiave API; licenza AGPL-3.0 (`LICENSE`, `LICENZE-TERZE.md`); i grafici escono dall'esportazione solo se scelti.
-- ChatGPT con «Sign in with ChatGPT» (`vv/chatgpt.py`) al posto di Codex. Primo avvio: ChatGPT, Claude, «Non ho abbonamenti»; le altre in «Altre AI».
-- Interrogazione a voce: microfono grande, «Scrivi invece». Voto come fascia (`graded`, `bandOf`) solo in Esame con almeno 4 risposte.
-- Fonti dei punti: l'argomento ha `sources` {testo del punto: {material, page, quote, found}}, controllate da `_source` in `vv/server.py`. «Non sono d'accordo»: `report2` nella sessione, una volta sola.
-- Domande vere: `real` nella materia (al massimo 200), nel pacchetto come `materia.domande_vere`; nel prompt al massimo metà delle domande principali (`realBlock`).
-- Icone nei colori Vivace, disegnate da `packaging/icone.py` (`uv run --with pillow packaging/icone.py`).
-
-**Da provare a mano sulla 1.5.0**: l'accesso vero con ChatGPT Plus (Windows e Mac) e un'interrogazione; un'analisi vera di slide per vedere quante fonti l'AI azzecca, anche con Gemini; il microfono grande con Chrome vero; le icone nuove nell'installatore e nel Dock.
-
-
-**Versione 1.4.2** (vedi `PIANO.md`, parte «Versione 1.4.2»): la voce si ferma uscendo dal punto in cui è partita (`V.own`, `stopVoice` in `go`, `closeModal`, `openModal`, `pagehide`); «Pausa», «Riprendi» e «Ferma» ovunque si ascolta (`vctl`, `pauseVoice`, `resumeVoice`). Collaudo `tests/e2e_stop.py` con le tre voci. **Da provare a mano**: pausa e ripresa con Chrome vero, Isabella e Sara vere.
-
-**Versione 1.4.1** (vedi `PIANO.md`, parte «Versione 1.4.1»):
-- Scelta dell'AI in vista nelle Impostazioni («AI in uso»), con lo stato di ognuna.
-- Voce naturale Azure (Isabella predefinita, Diego) con la chiave dello studente e procedura guidata «Attiva la voce naturale»; caratteri gratuiti del mese nelle Impostazioni; ripiego frase per frase su Sara/Nicola e poi sul browser. Kokoro non si scarica più da sola.
-- Palcoscenico dell'interrogazione (cerchio che segue la voce, stato in grande), microinterazioni, scheletri di caricamento. Tempi invariati (`tests/misura_tempi.py`).
-- I collaudi importano `tests/isola.py` per non usare mai un Codex vero.
-
-**Da provare a mano sulla 1.4.1**: la procedura guidata con un account Azure vero (Azure for Students, risorsa Free F0, chiave e regione), Isabella e Diego in un'interrogazione vera, il ripiego staccando internet a metà, il palcoscenico con il microfono vero, il tutto su Windows e su Mac.
-
-**Versione 1.4.0** (vedi `PIANO.md`, parte «Versione 1.4.0»):
-- AI gratuite con ripiego (Gemini, Groq, OpenRouter), ChatGPT con Codex sperimentale, schermata «Quale AI hai già?».
-- Voce offline del docente (Kokoro: Sara predefinita, Nicola), scaricata da sola alla prima interrogazione, con anteprima nelle Impostazioni. Se il computer è troppo lento o la voce non risponde, parla quella del browser.
-- Grafica «Vivace» (corallo e viola, Bricolage Grotesque in `web/font/`), giorni di studio in home, docente che parla in modo più naturale.
-- Collaudi nuovi: `tests/test_free.py`, `tests/test_voce.py` e `tests/e2e_voce.py`, con finti (`fake_openai.py`, `fake_codex/`, `fake_voce.py`). Nei collaudi `VIVAVOCE_VOCE_BASE` punta a un indirizzo locale morto, così non si scarica nulla.
-
-**Da provare a mano sulla 1.4.0**: la voce vera su Mac (librerie `.dylib` con `ctypes`), il download vero della voce dall'app installata su Windows, l'ascolto di Sara e Nicola in un'interrogazione vera.
-
-
-**Versione 1.3.0**: le 7 fasi di `PIANO.md` sono fatte e pubblicate (obiettivo: dall'installazione all'interrogazione in due minuti). Lì ci sono le idee tenute e scartate, con il motivo, e lo stato di ogni fase. Leggilo prima di continuare. In breve:
-- Home vuota con una zona di trascinamento: il nome della materia viene dal file, poi caricamento e analisi partono da soli. «Non ho i file: scrivo gli argomenti» per il programma.
-- L'analisi salva parte per parte (`_apply_part`, `_finalize`, ripresa con `segKey`): ci si interroga mentre continua.
-- Pagina della materia con due pulsanti e «Altro»; «Interroga» tolto dal menu in alto.
-- Prova del microfono prima della prima interrogazione; «Può ripetere?» riconosciuto senza AI; «Prossimo ripasso» nel verbale.
-- Data dell'esame facoltativa (`exam` nella materia, non esportata): ripassi fino al giorno prima, argomenti al giorno in home; lacune aperte sulla scheda.
-- Argomento a piacere in modalità esame.
-
-**Da provare a mano sulla 1.3.0**: la prova cronometrata dei due minuti su un PC Windows vero (dal Setup all'interrogazione), il trascinamento dei file nella home, la prova del microfono in Chrome.
-
-**Versione 1.2.1**
-- Pubblicate su GitHub (Releases): `Viva.voce.Setup.exe`, `Viva.voce.Mac.Apple.Silicon.dmg` e `Viva.voce.Mac.Intel.dmg`.
-- Con `macos-latest` GitHub non trovava un server Mac e annullava il job `collaudo-mac` dopo 15 minuti. Dal 20 dicembre 2026 `collaudo-mac` e `mac` usano `macos-15`. Dal 23 dicembre 2026 il rilancio è automatico (`rilancia.yml`); se dopo 3 tentativi manca ancora un `.dmg`, usa «Re-run failed jobs».
-
-**Verificato da GitHub**
-- Collaudi su Windows, Mac e Linux.
-- Eseguibili veri: avvio, grafici da PDF, chiusura.
-- Installazione, avvio e disinstallazione del Setup su Windows.
-
-**Verificato su un PC Windows vero**
-- Installazione e interfaccia.
-- Gemini gratuito risponde, ma spesso dà errori di sovraccarico: meglio Claude Code.
-- La dettatura di Edge non trascriveva: dalla 1.2.1 si apre Chrome, e compare un avviso con il livello del microfono.
-
-**Ancora da provare su Windows**
-- «Collega Claude Code»: installazione, e finestra `claude auth login` aperta con `os.startfile`.
-- Interrogazione con Haiku e analisi con Sonnet tramite Claude Code.
-- Dettatura in Chrome.
-- Chiusura automatica.
-- Aggiornamento sopra la versione installata.
-
-**Ancora da provare su un Mac**
-- «Apri comunque».
-- Il lanciatore `--server`.
-- Safari o Chrome.
-- Il microfono.
-
-**Prossimi lavori proposti**
-- Revisione di sicurezza: server locale e token, importazione dei `.vivavoce`, comandi eseguiti, CSP.
-- Dettatura integrata, indipendente dal browser.
-- OCR.
-- Esportazione in Anki.
+**Da provare a mano** (accumulato, il dettaglio è nello storico):
+- Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
+- Mac: «Apri comunque», il lanciatore `--server`, Safari o Chrome, microfono, voce Kokoro (`.dylib`), icone nel Dock.
+- ChatGPT: accesso vero con Plus (Windows e Mac) e con un account gratuito (messaggio, poi Plus).
+- Voci: Azure vero (Isabella, Diego, ripiego staccando internet), Sara e Nicola, pausa e ripresa con Chrome vero.
+- Domande vere: elenchi veri in Word, Excel, PDF e foto; link Google veri, condivisi e privati.
+- Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
 
 **Come si lavora**
+
 - Lo sviluppo continua con Claude Code in PowerShell su Windows.
 - Si usa il piano Claude Pro: niente servizi a pagamento.
 - Ogni modifica va collaudata con `uv run tests/run_all.py` prima del push.
+
+## Metodo (risparmia token senza ridurre i controlli)
+
+- Cerca con grep e leggi solo le righe utili: mai `web/app.js` intero.
+- Durante il lavoro lancia solo i collaudi toccati (`uv run tests/run_all.py --solo <nome> --breve`). Suite completa una volta prima del push.
+- Revisione ECC di codice e sicurezza una volta alla fine, solo sulle modifiche.
+- Piano e stato in `PIANO.md`, aggiornati a ogni fase, così il lavoro si può riprendere.
 
 ## Rilasciare una nuova versione
 
@@ -164,10 +107,3 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
   - Non c'è console: i messaggi vanno in `registro.txt`.
   - Nell'app senza console, i processi figli vanno avviati con `stdin=DEVNULL`.
 - **Firma**: gli eseguibili non sono firmati, quindi al primo avvio compaiono SmartScreen (Windows) e Gatekeeper (Mac). Per toglierli servono un certificato di firma per Windows (gratuito con SignPath se il progetto è open source) e l'Apple Developer Program con notarizzazione.
-
-## Prossimi passi possibili
-
-- **CardioFisio**: già convertito in materia pronta con `strumenti/cardiofisio/` (vedi il LEGGIMI). Se CardioFisio cambia, rigenera il pacchetto con quegli script.
-- **Dettatura integrata**, indipendente dal browser: Whisper locale, oppure Gemini con l'audio per chi usa Gemini.
-- **OCR** per i PDF scansionati.
-- **Esportazione in Anki** delle domande e delle lacune.

@@ -6,7 +6,10 @@
 
     uv run tests/run_all.py            # la prima volta: uv run --with playwright==1.63.0 playwright install chromium
     uv run tests/run_all.py --no-ui    # senza il collaudo dell'interfaccia nel browser
+    uv run tests/run_all.py --solo domande --solo chatgpt   # solo i collaudi con quel pezzo nel nome del file
+    uv run tests/run_all.py --breve    # solo esito ed errori; tutto il resto nel registro, di cui stampa il percorso
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,12 +37,39 @@ if "--no-ui" not in sys.argv:
     steps.append(("Claude: piano o chiave API (chiave finta)", ["e2e_chiave.py", shots]))
     steps.append(("ChatGPT nel browser: primo avvio, accesso, uscita (OpenAI finto)", ["e2e_chatgpt.py", shots]))
     steps.append(("domande vere da file nel browser: anteprima, trascinamento, link", ["e2e_domande.py", shots]))
+solo = [a for i, a in enumerate(sys.argv[1:], 1) if sys.argv[i - 1] == "--solo"]
+if solo:
+    picked = [st for st in steps if any(n.lower() in st[1][0].lower() for n in solo)]
+    if not picked:
+        sys.exit("Nessun collaudo con quel nome: " + ", ".join(st[1][0] for st in steps))
+    if any(samples in st[1] for st in picked) and steps[0] not in picked:
+        picked.insert(0, steps[0])  # servono i PDF di prova
+    steps = picked
+brief = "--breve" in sys.argv
+log = work / "registro.txt"
 failed = []
 for title, (script, *args) in steps:
-    print(f"\n=== {title} ===", flush=True)
-    if subprocess.run([sys.executable, str(HERE / script), *map(str, args)]).returncode:
+    cmd = [sys.executable, str(HERE / script), *map(str, args)]
+    if not brief:
+        print(f"\n=== {title} ===", flush=True)
+        code = subprocess.run(cmd).returncode
+    else:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # su Windows una pipe sarebbe cp1252
+        code = res.returncode
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(f"\n=== {title} ===\n{res.stdout}")
+        print(("ok   " if not code else "FAIL ") + title, flush=True)
+        if code:  # solo le righe che dicono cosa non va, e la fine di un eventuale errore
+            out = res.stdout.splitlines()
+            bad = [x for x in out if "FAIL" in x or "Error" in x or "error:" in x.lower()]
+            for x in (bad[-15:] or out[-15:]):
+                print("     " + x[:300])
+    if code:
         failed.append(title)
 print("\n" + ("TUTTO OK" if not failed else "FALLITI: " + ", ".join(failed)))
-if "--no-ui" not in sys.argv:
+if brief:
+    print("Registro completo:", log)
+if "--no-ui" not in sys.argv and not solo or any(st[1][0].startswith("e2e") for st in steps):
     print("Screenshot dell'interfaccia:", shots)
 sys.exit(1 if failed else 0)
