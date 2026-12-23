@@ -1,0 +1,37 @@
+# Rilancia da solo i job annullati di «costruisci» (succede quando nessun server Mac di GitHub li prende).
+# Parte quando una costruzione su main finisce; non rilancia se:
+#   - un job è fallito davvero (un collaudo rosso va guardato da una persona);
+#   - la costruzione è stata sostituita da un push più recente (annullata apposta);
+#   - si è già al tentativo MAX_TENTATIVI.
+name: rilancia
+on:
+  workflow_run:
+    workflows: [costruisci]
+    types: [completed]
+    branches: [main]
+
+env:
+  MAX_TENTATIVI: "3"
+
+jobs:
+  rilancia:
+    if: github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      TENTATIVO: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - run: |
+          if [ "$TENTATIVO" -ge "$MAX_TENTATIVI" ]; then echo "Già $TENTATIVO tentativi: mi fermo."; exit 0; fi
+          ultima=$(gh run list --workflow costruisci.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')
+          if [ "$ultima" != "$RUN" ]; then echo "C'è una costruzione più recente ($ultima): non rilancio."; exit 0; fi
+          esiti=$(gh run view "$RUN" --json jobs -q '.jobs[].conclusion')
+          echo "$esiti" | sort | uniq -c
+          if echo "$esiti" | grep -qx failure; then echo "Un job è fallito davvero: non rilancio."; exit 0; fi
+          if ! echo "$esiti" | grep -qx cancelled; then echo "Nessun job annullato."; exit 0; fi
+          echo "Rilancio i job annullati (tentativo $((TENTATIVO + 1)) di $MAX_TENTATIVI)."
+          gh run rerun "$RUN" --failed

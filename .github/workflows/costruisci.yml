@@ -80,8 +80,10 @@ jobs:
           name: Viva voce Windows
           path: dist/Viva voce Setup.exe
 
+  # Non aspetta collaudo-mac: se nessun server Mac lo prende, il .dmg si costruisce lo stesso
+  # (i collaudi Linux e Windows sono già passati, e qui c'è comunque la prova dell'app vera).
   mac:
-    needs: collaudo-mac
+    needs: [collaudo-linux, collaudo-windows]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
