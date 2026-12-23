@@ -13,6 +13,11 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applicazioni"
 OUT="dist/Viva voce Mac ${KIND}.dmg"
 rm -f "$OUT"
-hdiutil create -volname "Viva voce" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
+# sui server di GitHub hdiutil a volte risponde «Resource busy»: riprovo qualche volta prima di arrendermi
+for i in 1 2 3 4 5; do
+  hdiutil create -volname "Viva voce" -srcfolder "$STAGE" -ov -format UDZO "$OUT" && break
+  [ "$i" = 5 ] && exit 1
+  echo "hdiutil occupato, riprovo tra $((i * 10)) s"; sleep $((i * 10))
+done
 rm -rf "$STAGE"
 echo "Pronto: $OUT"
