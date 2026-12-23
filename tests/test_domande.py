@@ -249,10 +249,21 @@ try:
     ok(r["marks"].get("Meningiti") == ["riparata"] and r["marks"].get("Antibiotici beta-lattamici") == ["riparata"]
        and "Shigella" not in r["marks"], f"voci riparate segnate: {r['marks']}")
     ok(r["marks"].get("Ciclo vitale del Plasmodio") == ["incerta"], "«(?)» tolto e segnato come incerta")
-    ok(r["read"] == 18 and [d["q"] for d in r["discarded"]] == ["x"] and "non ricordata" in r["discarded"][0]["why"],
-       f"lette 18, tenute 17, scartata la «x» con il motivo: {r['discarded']}")
+    gone = {d["q"]: d["why"] for d in r["discarded"]}
+    ok(r["read"] == 21 and set(gone) == {"x", "DOMANDE ESAME MICROBIOLOGIA", "BATTERI", "VIRUS"} and "non ricordata" in gone["x"]
+       and "titolo" in gone["BATTERI"], f"lette 21, tenute 17, scartate la «x» e i titoli, ognuna con il motivo: {r['discarded']}")
     ok(domande.repair("Usare e/o mg/dl e ore 10:30. Nota: vedi sotto")[1] == set(), "barre e due punti veri restano")
     ok(domande.repair("Meningi/ e Candida")[1] == set(), "un difetto solo, non ripetuto: niente riparazioni")
+    t = domande.repair("Mi parli del rapporto ventilazione/perfusione.\nCurva pressione/volume del polmone?\nForza/lunghezza")[0]
+    ok("ventilazione/perfusione" in t and "pressione/volume" in t, f"barre vere tra parole lunghe restano: {t!r}")
+    t = domande.repair("An/bio/ci, Meningi/, dell'an/biogramma e ventilazione/perfusione")[0]
+    ok(t == "Antibiotici, Meningiti, dell'antibiogramma e ventilazione/perfusione", f"anche in un file con legature rotte: {t!r}")
+    lst = lambda txt, typed=False: domande.parse_list(domande.Read(text=txt), typed)
+    got = lst("1. Descriva la legge di\nFrank Starling\n2. Shigella\n3. Listeria\nSalmonella\nBrucella\nVIRUS\n4. Epatite B")
+    ok([q for q, _ in got[0]] == ["Descriva la legge di Frank Starling", "Shigella", "Listeria", "Salmonella", "Brucella", "Epatite B"]
+       and [x["q"] for x in got[1]] == ["VIRUS"], f"righe senza numero: seguito, voce o titolo tra le scartate, mai perse: {got}")
+    got = lst("mi parli del cuore\nmi parli del rene\ncome funziona il polmone", typed=True)
+    ok([q for q, _ in got[0]] == ["mi parli del cuore", "mi parli del rene", "come funziona il polmone"], f"testo scritto: una voce per riga: {got}")
 
     print("testo discorsivo: l'AI estrae, il programma controlla")
     s, r = send("appunti.txt", PROSE.encode())

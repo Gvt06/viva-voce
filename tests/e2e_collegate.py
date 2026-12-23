@@ -108,7 +108,11 @@ try:
         print("== correzioni dello studente, da tastiera")
         page.click("#v-subject .rq-loose summary")
         page.focus("#v-subject .rq-loose select")
+        page.keyboard.press("ArrowDown")  # con le frecce non si collega ancora nulla
+        time.sleep(0.5)
+        ok("1 da collegare" in page.inner_text("#v-subject .real"), "arrow keys alone do not link")
         page.select_option("#v-subject .rq-loose select", "t-mic")
+        page.click("#v-subject .rq-loose [data-act=realLinkTo]")
         page.wait_for_selector("#v-subject .real:has-text('6 collegate agli argomenti')", timeout=5000)
         ok(page.locator("#v-subject .rq-loose").count() == 0, "«Malaria» linked by hand: nothing left to link")
         un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last

@@ -88,6 +88,8 @@ class App:
             except domande.Cancelled:
                 job.update(status="cancelled", error="Annullato.", code="cancelled")
             except ValueError as e:  # errore spiegabile allo studente
+                if type(e) is not ValueError:  # JSONDecodeError, UnicodeDecodeError…: nel registro, con il dettaglio
+                    traceback.print_exc()
                 job.update(status="error", error=str(e), code="private" if str(e) == domande.PRIVATE else "bad")
             except Exception as e:  # pragma: no cover
                 traceback.print_exc()
@@ -203,9 +205,7 @@ class App:
         via, warn, discarded = "elenco", list(r.warn), []
         try:
             step("Cerco le domande")
-            parsed = domande.parse_list(r)
-            if parsed is None and typed:  # scritto dallo studente, una voce per riga: niente AI
-                parsed = ([(q, []) for q in map(domande.clean_line, domande.file_lines(r)) if q], [])
+            parsed = domande.parse_list(r, typed=typed)  # scritto a mano: una voce per riga, niente AI
             if parsed is None:
                 items, discarded = self._real_ai(name, r, warn, cancel)
                 via = "immagine" if r.images else "ai"
@@ -234,7 +234,7 @@ class App:
         if not out and not discarded:
             raise ValueError(f"In «{name}» non trovo domande d'esame.")
         # mai scarti in silenzio: lette, tenute e scartate, con il motivo di ognuna
-        return {"questions": out, "marks": marks, "discarded": discarded[:400], "read": len(out) + len(discarded),
+        return {"questions": out, "marks": marks, "discarded": discarded[:400], "read": len(out) + min(len(discarded), 400),
                 "via": via, "dropped": dropped, "dups": dups, "room": max(0, 200 - len(saved)), "warn": warn}
 
     def _real_ai(self, name: str, r, warn: list, cancel=None) -> tuple[list, list]:

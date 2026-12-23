@@ -141,8 +141,8 @@ def _repair_token(tok: str, kind: str) -> str | None:
             return None
         if parts[-1] == "" and len(parts) == 2 and len(parts[0]) < 3:
             return None
-        if len(parts) == 2 and parts[-1] and all(len(x) <= 3 for x in parts):  # «e/o», «mg/dl», «km/h»: barre vere
-            return None
+        if len(parts) == 2 and parts[-1] and (all(len(x) <= 3 for x in parts) or min(len(x) for x in parts) > 3):
+            return None  # «e/o», «mg/dl» e «ventilazione/perfusione» sono barre vere; «an/biogramma» no
         return "ti".join(parts) + tok[len(core):]
     if not re.fullmatch(f"[{_WORD}]+:[{_WORD}:]*[{_WORD}]", core) or not core.split(":")[1][:1].islower():
         return None
@@ -155,6 +155,8 @@ def repair(text: str) -> tuple[str, set[str]]:
     fixed: set[str] = set()
     for kind in ("/", ":"):
         toks = [t for t in re.findall(r"\S+", text) if kind in t and _repair_token(t, kind)]
+        if kind == "/":  # prova certa: parole con due barre («An/bio/ci») o con la barra in fondo («Meningi/»)
+            toks = [t for t in toks if t.count("/") >= 2 or t.rstrip(",.;)]").endswith("/")]
         if len(toks) < 2:
             continue
 
@@ -169,16 +171,25 @@ def repair(text: str) -> tuple[str, set[str]]:
 
 
 def _marks(q: str, fixed: set[str]) -> list[str]:
-    return ["riparata"] if fixed and any(re.search(rf"(?<![{_WORD}]){re.escape(w)}(?![{_WORD}])", q) for w in fixed) else []
+    return ["riparata"] if fixed and fixed & {w.strip(",.;:)]?!«»\"") for w in q.split()} else []
 
 
-def _numbered(lines: list[str]) -> list[str] | None:
+_TAIL = re.compile(r"\b(?:di|del|della|dello|dei|delle|degli|e|a|ad|al|alla|in|nel|nella|per|con|tra|fra|su|sul|sulla|che|il|lo|la|le|gli|i|un|una|uno)$", re.I)
+
+
+def _title(x: str) -> bool:
+    """Titolo di sezione: «BATTERI», «Parte 2:»."""
+    letters = re.sub(f"[^{_WORD}]", "", x)
+    return x.rstrip().endswith(":") or (len(letters) > 1 and letters == letters.upper())
+
+
+def _numbered(lines: list[str]) -> tuple[list[str], list[str]] | None:
     """Un elenco numerato (anche di argomenti di una parola): le voci, con il numero tolto. Numero e testo possono
     stare su righe diverse; le righe senza numero sono titoli di sezione o il seguito della voce di sopra."""
     nums = [_NUM.match(x) for x in lines]
     if sum(1 for m in nums if m) < 3 or sum(1 for m in nums if m) * 2 < len(lines):
         return None
-    items, pending = [], False
+    items, titles, pending = [], [], False
     for x, m in zip(lines, nums):
         if m:
             if m.group(2).strip():
@@ -189,15 +200,16 @@ def _numbered(lines: list[str]) -> list[str] | None:
         elif pending:
             items.append(x)
             pending = False
-        elif _MARK.match(x) or is_question(clean_line(x)):
+        elif items and not re.search(r"[?.!:;]$", items[-1]) and (x[:1].islower() or _TAIL.search(items[-1])):
+            items[-1] += " " + x  # la voce di sopra è andata a capo («Descriva la legge di» / «Frank Starling»)
+        elif _title(x) and not is_question(clean_line(x)):
+            titles.append(x)  # titolo di sezione: si vede tra le scartate, recuperabile
+        else:
             items.append(x)  # una voce senza numero in mezzo all'elenco: non la perdo
-        elif items and x[:1].islower() and not re.search(r"[?.!:;]$", items[-1]):
-            items[-1] += " " + x  # la voce di sopra è andata a capo
-        # altrimenti è un titolo di sezione («MICROBIOLOGIA»): non è una voce
-    return items
+    return items, titles
 
 
-def parse_list(r: Read) -> tuple[list[tuple[str, list[str]]], list[dict]] | None:
+def parse_list(r: Read, typed: bool = False) -> tuple[list[tuple[str, list[str]]], list[dict]] | None:
     """Le voci di un elenco già pronto, lette senza AI: [(testo, segni)] e le voci scartate. None se non è un elenco.
     Segni: «riparata» (legature rotte del PDF), «incerta» (lo studente ha scritto «(?)»)."""
     if r.images:
@@ -218,15 +230,20 @@ def parse_list(r: Read) -> tuple[list[tuple[str, list[str]]], list[dict]] | None
             out.extend((q, []) for q in qs)  # le altre celle (nomi, date) restano fuori
         return (out, []) if out else None
     raw = [x.strip()[:CELL_MAX] for x in r.text.splitlines() if x.strip() and not _PAGE.fullmatch(x.strip())]
-    entries = _numbered(raw)
-    if entries is None:  # elenco di domande senza numeri, una per riga
+    if typed:  # scritto dallo studente: una voce per riga, così com'è (tolti solo numero e segno d'elenco)
+        got = ([m.group(2) if (m := _NUM.match(x)) else x for x in raw], [])
+        got = ([x for x in got[0] if x.strip()], [])
+    else:
+        got = _numbered(raw)
+    if got is None:  # elenco di domande senza numeri, una per riga
         lines = [x for x in (clean_line(x) for x in _unwrap(raw)) if x]
         if lines and not is_question(lines[0]) and re.match(r"^domande\b", lines[0], re.I):
             lines = lines[1:]  # il titolo in cima («Domande di Fisiologia 2024»)
         if not lines or not all(is_question(x) for x in lines):
             return None
         return [(x, _marks(x, r.fixed)) for x in lines], []
-    items, discarded = [], []
+    entries, titles = got
+    items, discarded = [], [{"q": t, "why": "sembra un titolo di sezione"} for t in titles]
     for e in entries:
         unsure = bool(_UNSURE.search(e))
         e = _UNSURE.sub(" ", e).strip()

@@ -176,7 +176,7 @@ try:
         txt = page.inner_text("#m-body .errbox")
         ok(box["y"] >= 0 and box["y"] + 60 <= vh and "Questo file è privato" in txt and "Chiunque abbia il link" in txt
            and "File > Scarica > Microsoft Word" in txt and "chiunque riceva il link potrà aprire" in txt,
-           f"private file: the notice is on screen, inside the window already open, with the two ways ({box})")
+           f"private file: the notice is on screen, inside the window already open, with the two ways ({box}, {txt[:200]!r})")
         ok(page.locator("#alert").is_hidden() and page.locator(".modal:not([hidden])").count() == 1, "never two windows on top of each other")
         ok(page.evaluate("document.activeElement.textContent") == "Riprova", "focus on «Riprova»")
         page.screenshot(path=str(OUT / "q3-google-privato.png"))
