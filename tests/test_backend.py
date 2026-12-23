@@ -22,7 +22,8 @@ os.environ["FAKE_CLAUDE_LOG"] = HOME + "/claude.log"
 os.environ["FAKE_CLAUDE_PY"] = sys.executable  # usato da tests/fake_claude/claude.cmd su Windows
 os.environ["ANTHROPIC_API_KEY"] = "sk-da-non-usare"  # arriva a claude solo se lo studente sceglie la chiave
 sys.path.insert(0, str(ROOT))
-from vv.server import serve  # noqa: E402
+from http.server import BaseHTTPRequestHandler  # noqa: E402
+from vv.server import _Server, serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
 httpd, app = serve(app_dir(), 8811)
@@ -35,6 +36,13 @@ def ok(c, m):
     print(("  ok: " if c else "  FAIL: ") + m, flush=True)
     if not c:
         FAILS.append(m)
+
+
+try:  # una porta occupata non si divide con un altro programma (su Windows SO_REUSEADDR lo permetteva)
+    _Server(("127.0.0.1", app.port), BaseHTTPRequestHandler).server_close()
+    ok(False, "port already in use: a second server must not open it")
+except OSError:
+    ok(True, "port already in use: a second server cannot open it")
 
 
 def call(method, path, body=None, raw=None, token=True):

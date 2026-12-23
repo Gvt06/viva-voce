@@ -67,6 +67,7 @@ class Read:
         self.text, self.rows, self.images, self.tmp = text, rows or [], images or [], tmp
         self.warn: list[str] = []
         self.fixed: set[str] = set()  # parole riparate (legature rotte del PDF)
+        self.doubt: set[str] = set()  # riparate a intuito: da ricontrollare
 
 
 def is_question(s: str) -> bool:
@@ -149,29 +150,52 @@ def _repair_token(tok: str, kind: str) -> str | None:
     return core.replace(":", "tt") + tok[len(core):]
 
 
-def repair(text: str) -> tuple[str, set[str]]:
+LIGATURES = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"})
+_TOK = r"[^\s\-–()?]+"
+_REAL_END = {"gram", "virus", "bus", "test", "input", "output", "stress", "shock", "bypass", "sport", "film", "pool"}  # una parola, senza trattini e parentesi: «eucario/-procario/», «Zigomice/(?)», «(micoba:erio)»
+
+
+def _guess(tok: str) -> str | None:
+    """«iden/ficazione», «intes/nali»: due pezzi lunghi, il primo finisce in consonante (una parola italiana no).
+    Solo in un file con legature rotte provate, e da ricontrollare."""
+    parts = tok.rstrip(",.;]").split("/")
+    if (len(parts) != 2 or not all(re.fullmatch(f"[{_WORD}]{{3,}}", x) for x in parts) or parts[0][-1].lower() in "aeiouàèéìòù"
+            or parts[0].lower() in _REAL_END):  # «Gram/negativi», «virus/batteri»: barre vere
+        return None
+    return "ti".join(parts) + tok[len(tok.rstrip(",.;]")):]
+
+
+def repair(text: str) -> tuple[str, set[str], set[str]]:
     """Legature rotte di alcuni PDF: «/» al posto di «ti», «:» al posto di «tt». Si riparano solo se il difetto
-    si ripete nel file (almeno due parole), così una barra o due punti veri isolati restano com'erano."""
+    è provato nel file (almeno due parole sicure), così una barra o due punti veri isolati restano com'erano.
+    Restituisce il testo, le parole riparate e quelle riparate a intuito (da ricontrollare)."""
     fixed: set[str] = set()
-    for kind in ("/", ":"):
-        toks = [t for t in re.findall(r"\S+", text) if kind in t and _repair_token(t, kind)]
-        if kind == "/":  # prova certa: parole con due barre («An/bio/ci») o con la barra in fondo («Meningi/»)
-            toks = [t for t in toks if t.count("/") >= 2 or t.rstrip(",.;)]").endswith("/")]
-        if len(toks) < 2:
-            continue
+    doubt: set[str] = set()
+    def slash_before(m):  # «pre/-post», «vitamine/(minerali)»: la barra in fondo può essere vera
+        return m.group(0).rstrip(",.;]").endswith("/") and m.string[m.end():m.end() + 1] in ("-", "–", "(")
 
-        def fix(m, kind=kind):
-            new = _repair_token(m.group(0), kind)
-            if new is None:
-                return m.group(0)
-            fixed.add(new.rstrip(",.;)]"))
+    # prove certe: due barre («An/bio/ci»), barra in fondo («Meningi/»), due punti dentro la parola («ba:erica»)
+    sure = [m for m in re.finditer(_TOK, text) if ("/" in (t := m.group(0)) and _repair_token(t, "/") and not slash_before(m)
+            and (t.count("/") >= 2 or t.rstrip(",.;]").endswith("/"))) or (":" in t and _repair_token(t, ":"))]
+    if len(sure) < 2:
+        return text, fixed, doubt
+
+    def fix(m):
+        t = m.group(0)
+        for kind in "/:":
+            if kind in t and (new := _repair_token(t, kind)):
+                (doubt if kind == "/" and slash_before(m) else fixed).add(new.rstrip(",.;]"))
+                return new
+        if "/" in t and (new := _guess(t)):
+            doubt.add(new.rstrip(",.;]"))
             return new
-        text = re.sub(r"\S+", lambda m: fix(m) if kind in m.group(0) else m.group(0), text)
-    return text, fixed
+        return t
+    return re.sub(_TOK, fix, text), fixed, doubt
 
 
-def _marks(q: str, fixed: set[str]) -> list[str]:
-    return ["riparata"] if fixed and fixed & {w.strip(",.;:)]?!«»\"") for w in q.split()} else []
+def _marks(q: str, r: Read) -> list[str]:
+    words = {w.strip(",.;:()]?!«»\"") for w in re.split(r"[\s\-–]+", q)}
+    return (["riparata"] if r.fixed & words else []) + (["da ricontrollare"] if r.doubt & words else [])
 
 
 _TAIL = re.compile(r"\b(?:di|del|della|dello|dei|delle|degli|e|a|ad|al|alla|in|nel|nella|per|con|tra|fra|su|sul|sulla|che|il|lo|la|le|gli|i|un|una|uno)$", re.I)
@@ -183,13 +207,19 @@ def _title(x: str) -> bool:
     return x.rstrip().endswith(":") or (len(letters) > 1 and letters == letters.upper())
 
 
-def _numbered(lines: list[str]) -> tuple[list[str], list[str]] | None:
-    """Un elenco numerato (anche di argomenti di una parola): le voci, con il numero tolto. Numero e testo possono
-    stare su righe diverse; le righe senza numero sono titoli di sezione o il seguito della voce di sopra."""
+_LEGEND = re.compile(r"^legenda\b", re.I)
+
+
+def _numbered(lines: list[str]) -> tuple[list[str], list[dict]] | None:
+    """Un elenco numerato (anche di argomenti di una parola): le voci, con il numero tolto, e le righe scartate.
+    Numero e testo possono stare su righe diverse; le righe senza numero sono titoli di sezione, la legenda
+    o il seguito della voce di sopra."""
     nums = [_NUM.match(x) for x in lines]
-    if sum(1 for m in nums if m) < 3 or sum(1 for m in nums if m) * 2 < len(lines):
+    # coperte: le righe numerate e il testo sotto un numero da solo («12» / «Shigella»)
+    covered = sum(1 for i, m in enumerate(nums) if m or (i and nums[i - 1] and not nums[i - 1].group(2).strip()))
+    if sum(1 for m in nums if m) < 3 or covered * 2 < len(lines):
         return None
-    items, titles, pending = [], [], False
+    items, gone, pending = [], [], False
     for x, m in zip(lines, nums):
         if m:
             if m.group(2).strip():
@@ -200,13 +230,17 @@ def _numbered(lines: list[str]) -> tuple[list[str], list[str]] | None:
         elif pending:
             items.append(x)
             pending = False
+        elif _LEGEND.match(x):
+            gone.append({"q": x, "why": "legenda dei segni, non una domanda"})
+        elif items and x.startswith("("):
+            items[-1] += " " + x  # «(epidermidis)» da solo: completa la voce di sopra
         elif items and not re.search(r"[?.!:;]$", items[-1]) and (x[:1].islower() or _TAIL.search(items[-1])):
             items[-1] += " " + x  # la voce di sopra è andata a capo («Descriva la legge di» / «Frank Starling»)
         elif _title(x) and not is_question(clean_line(x)):
-            titles.append(x)  # titolo di sezione: si vede tra le scartate, recuperabile
+            gone.append({"q": x, "why": "sembra un titolo di sezione"})  # si vede tra le scartate, recuperabile
         else:
             items.append(x)  # una voce senza numero in mezzo all'elenco: non la perdo
-    return items, titles
+    return items, gone
 
 
 def parse_list(r: Read, typed: bool = False) -> tuple[list[tuple[str, list[str]]], list[dict]] | None:
@@ -241,9 +275,9 @@ def parse_list(r: Read, typed: bool = False) -> tuple[list[tuple[str, list[str]]
             lines = lines[1:]  # il titolo in cima («Domande di Fisiologia 2024»)
         if not lines or not all(is_question(x) for x in lines):
             return None
-        return [(x, _marks(x, r.fixed)) for x in lines], []
-    entries, titles = got
-    items, discarded = [], [{"q": t, "why": "sembra un titolo di sezione"} for t in titles]
+        return [(x, _marks(x, r)) for x in lines], []
+    entries, discarded = got
+    items = []
     for e in entries:
         unsure = bool(_UNSURE.search(e))
         e = _UNSURE.sub(" ", e).strip()
@@ -253,7 +287,7 @@ def parse_list(r: Read, typed: bool = False) -> tuple[list[tuple[str, list[str]]
             continue
         q = clean_line(e)
         if q:
-            items.append((q, _marks(q, r.fixed) + (["incerta"] if unsure else [])))
+            items.append((q, _marks(q, r) + (["incerta"] if unsure else [])))
     return (items, discarded) if items else None
 
 
@@ -306,8 +340,8 @@ def read_file(name: str, data: bytes) -> Read:
             if len(scans) > SCAN_MAX:
                 rd.warn.append(f"Del PDF scansionato ho letto solo le prime {SCAN_MAX} pagine.")
             return rd
-        rd = Read(text=text[:MAX_TEXT], tmp=tmp)
-        rd.text, rd.fixed = repair(rd.text)
+        rd = Read(text=text[:MAX_TEXT].translate(LIGATURES), tmp=tmp)  # «ﬁ» e «ﬂ» in lettere normali
+        rd.text, rd.fixed, rd.doubt = repair(rd.text)
         if len(text) > MAX_TEXT:
             rd.warn.append("Il file è molto lungo: ho letto solo la prima parte.")
         return rd

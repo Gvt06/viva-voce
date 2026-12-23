@@ -17,6 +17,7 @@ import zipfile
 import mimetypes
 import re
 import secrets
+import socket
 import threading
 import time
 import traceback
@@ -37,7 +38,7 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 
 
 def open_url(url: str) -> None:
@@ -277,7 +278,7 @@ class App:
         for x in items:
             n = _qnorm(x)
             ok = bool(n) and (n in whole if len(n) < MIN_QUOTE else any(f" {n} " in ln for ln in padded) or f" {n} " in hay)
-            (kept.append((x, domande._marks(x, r.fixed))) if ok else gone.append({"q": x, "why": "non è nel file: l'AI potrebbe averla inventata"}))
+            (kept.append((x, domande._marks(x, r))) if ok else gone.append({"q": x, "why": "non è nel file: l'AI potrebbe averla inventata"}))
         return kept, gone
 
     def import_pack(self, data: bytes, subject_id: str = "") -> dict:
@@ -1132,14 +1133,25 @@ def make_handler(app: App):
     return H
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    if sys.platform == "win32":
+        # Su Windows SO_REUSEADDR lascia aprire la stessa porta a due programmi, che si dividono le richieste
+        # a caso (token sbagliato: «Richiesta non autorizzata»). Porta esclusiva: se è occupata si passa alla successiva.
+        allow_reuse_address = False
+
+        def server_bind(self):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
+
 def serve(root: Path, port: int = 8765) -> tuple[ThreadingHTTPServer, App]:
     app = App(root)
     handler = make_handler(app)
     last_err = None
     for p in [port] + list(range(port + 1, port + 30)) + [0]:
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", p), handler)
-            httpd.daemon_threads = True
+            httpd = _Server(("127.0.0.1", p), handler)
             app.port = httpd.server_address[1]
             return httpd, app
         except OSError as e:

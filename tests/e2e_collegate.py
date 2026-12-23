@@ -62,13 +62,15 @@ def real_given(system):
     return re.findall(r"^- A\d+: (.*)$", system.split("DOMANDE VERE")[1].split("\n\n")[0], re.M)
 
 
-def start_exam(page):
-    """Inizia e aspetta il prompt NUOVO dell'esame; la prova del microfono può comparire in ritardo sui server lenti."""
+def start_exam(page, mic):
+    """Inizia e aspetta il prompt NUOVO dell'esame; la prova del microfono c'è solo la prima volta."""
     n0 = len(exam_prompts()) if LOG.exists() else 0
     page.click("[data-act=start]")
+    if mic:
+        page.click("#mc-skip")
     for _ in range(300):
-        if page.locator("#mc-skip").is_visible():
-            page.click("#mc-skip")
+        if not mic and page.locator("#mc-skip").is_visible():
+            raise AssertionError("la prova del microfono è ricomparsa: micChecked non salvato")
         if LOG.exists() and len(exam_prompts()) > n0:
             return exam_prompts()[-1]
         time.sleep(0.1)
@@ -94,6 +96,7 @@ try:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(URL)
+        page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)  # prima dell'AI la sezione dice «0 collegate» senza barra
         page.click("#v-home .card [data-act=open]")
 
         print("== collegamento automatico, una volta sola")
@@ -147,16 +150,10 @@ try:
         page.click("[data-act=nq][data-k='4']")
         ok(page.inner_text("#su-real") == "5 sugli argomenti scelti: ne uso 4, prima quelle mai fatte", f"setup says how many ({page.inner_text('#su-real')!r})")
         page.screenshot(path=str(OUT / "c2-prima-di-iniziare.png"))
-        first = real_given(start_exam(page))
+        first = real_given(start_exam(page, True))
         ok(len(first) == 4 and "Malaria" not in first, f"exam with 4 questions: 4 linked real questions, never the unlinked one ({first})")
         ok("trasformala in una vera domanda da orale" in exam_prompts()[-1], "a one-word item becomes an oral question")
-        for _ in range(100):  # «già fatte» salvate prima di uscire (sui server lenti dei collaudi serve aspettarlo)
-            st = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
-            subj = next((x for x in st.get("subjects", []) if x.get("id") == "subj-m"), {})
-            if sum(1 for v in (subj.get("realLinks") or {}).values() if v.get("asked")) >= 4:
-                break
-            time.sleep(0.1)
-        page.goto(URL)  # esco dall'interrogazione: resta da riprendere, non conta
+        page.goto(URL)  # esco subito dall'interrogazione: resta da riprendere, non conta; la prova del microfono resta fatta
         page.click("#v-home .card [data-act=open]")
         page.click(".more summary")
         page.click(".more [data-act=custom]")
@@ -165,12 +162,17 @@ try:
         page.check("#pk-t-shig")
         page.check("#pk-t-mic")
         page.click("[data-act=nq][data-k='4']")
-        second = real_given(start_exam(page))
+        second = real_given(start_exam(page, False))
         left = [q for q in REAL[:5] if q not in first]
         ok(second[:len(left)] == left or set(left) <= set(second), f"second exam: the never-asked ones come first ({second}, left {left})")
 
-        print("== solo le domande nuove si ricollegano")
+        state = lambda: json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
+        tts0 = state()["settings"].get("tts", True)
+        page.click("#ss-voice")  # salvataggio dopo 400 ms: chiudere subito lo manda alla chiusura della pagina
         page.goto(URL)
+        ok(state()["settings"].get("tts") == (not tts0), "a setting changed just before leaving is saved anyway (pagehide)")
+
+        print("== solo le domande nuove si ricollegano")
         page.click("#v-home .card [data-act=open]")
         page.click("#v-subject .real [data-act=realOpen]")
         page.fill("#rq-text", "Shigella e antibiotici")

@@ -121,6 +121,9 @@ def google(url):
     return call("POST", "/api/real/google?subject=subj-q", {"url": url})
 
 
+CJK = fitz.Font("cjk").buffer
+
+
 def pdf(text):
     d = fitz.open()
     y = 800
@@ -128,7 +131,8 @@ def pdf(text):
         if y > 780:  # pagina nuova quando questa è piena
             d.new_page()
             y = 72
-        d[-1].insert_text((60, y), line, fontsize=11)
+        d[-1].insert_font(fontname="cjk", fontbuffer=CJK)  # ha le legature «ﬁ» e «ﬂ», come i PDF veri
+        d[-1].insert_text((60, y), line, fontsize=11, fontname="cjk")
         y += 18
     return d.tobytes()
 
@@ -137,29 +141,54 @@ def pdf(text):
 # titoli di sezione, «x» (domanda non ricordata), «(?)» (non sicuro) e legature rotte («/» per «ti», «:» per «tt»).
 REAL_PDF = """DOMANDE ESAME MICROBIOLOGIA
 BATTERI
-1. Shigella
-2. Vaccini
-3. Candida
-4. Malaria
-5. E. coli
-6. An/bio/ci beta-lattamici
-7. Infezioni ba:eriche delle vie urinarie
-8. Meningi/
+1. Bordetella
+2
+Shigella
+3
+An/bio/ci beta-lattamici
+4
+Infezioni ba:eriche delle vie urinarie
+5
+Meningi/
+6
+Staﬁlococco
+(epidermidis)
+7
+x
+8
+Ciclo vitale del Plasmodio (?)
 9
-Tossina colerica
-10. x
-11. Ciclo vitale del Plasmodio (?)
-VIRUS
-12. Virus dell'epatite B e/o C
-13. Resistenza agli an/bio/ci
-14. Coltura in terreno selettivo
-15. Lettura dell'an/biogramma
-16. Spirochete: morfologia
-17. Toxoplasma
-18. Ricerca di sangue occulto e prova di ba:eriemia"""
-REAL_OK = ["Shigella", "Vaccini", "Candida", "Malaria", "E. coli", "Antibiotici beta-lattamici", "Infezioni batteriche delle vie urinarie",
-           "Meningiti", "Tossina colerica", "Ciclo vitale del Plasmodio", "Virus dell'epatite B e/o C", "Resistenza agli antibiotici",
-           "Coltura in terreno selettivo", "Lettura dell'antibiogramma", "Spirochete: morfologia", "Toxoplasma",
+Differenze eucario/-procario/
+10
+iden/ﬁcazione dei ba:eri
+11
+Flora intes/nale
+12
+Tubercolosi (micoba:erio)
+13
+Shigella
+14
+Virus dell'epatite B e/o C
+15
+Rapporto ventilazione/perfusione
+FUNGHI E PROTOZOI
+1
+Zigomice/(?)
+2
+Candida
+3
+Lettura dell'an/biogramma
+4
+Spirochete: morfologia
+5
+Toxoplasma e ﬂagellati
+6
+Ricerca di sangue occulto e prova di ba:eriemia
+LEGENDA: (?) = non sicuro, x = non si sa"""
+REAL_OK = ["Bordetella", "Shigella", "Antibiotici beta-lattamici", "Infezioni batteriche delle vie urinarie", "Meningiti",
+           "Stafilococco (epidermidis)", "Ciclo vitale del Plasmodio", "Differenze eucarioti-procarioti", "identificazione dei batteri",
+           "Flora intestinale", "Tubercolosi (micobatterio)", "Virus dell'epatite B e/o C", "Rapporto ventilazione/perfusione",
+           "Zigomiceti", "Candida", "Lettura dell'antibiogramma", "Spirochete: morfologia", "Toxoplasma e flagellati",
            "Ricerca di sangue occulto e prova di batteriemia"]
 
 
@@ -246,12 +275,23 @@ try:
     s, r = send("appello.pdf", pdf(REAL_PDF))
     ok(s == 200 and r["via"] == "elenco" and len(logged()) == n_ai, f"elenco numerato di argomenti letto senza AI ({r.get('via')})")
     ok(r.get("questions") == REAL_OK, f"tutte le voci valide, nell'ordine, con le legature riparate: {r.get('questions')}")
-    ok(r["marks"].get("Meningiti") == ["riparata"] and r["marks"].get("Antibiotici beta-lattamici") == ["riparata"]
-       and "Shigella" not in r["marks"], f"voci riparate segnate: {r['marks']}")
-    ok(r["marks"].get("Ciclo vitale del Plasmodio") == ["incerta"], "«(?)» tolto e segnato come incerta")
+    m = r["marks"]
+    ok(m.get("Meningiti") == ["riparata"] and m.get("Antibiotici beta-lattamici") == ["riparata"] and m.get("Tubercolosi (micobatterio)") == ["riparata"]
+       and m.get("Differenze eucarioti-procarioti") == ["riparata", "da ricontrollare"] and "Shigella" not in m and "Rapporto ventilazione/perfusione" not in m,
+       f"voci riparate segnate, la barra vera no: {m}")
+    ok(m.get("Flora intestinale") == ["da ricontrollare"] and m.get("identificazione dei batteri") == ["riparata", "da ricontrollare"],
+       "riparate a intuito: da ricontrollare")
+    ok(m.get("Ciclo vitale del Plasmodio") == ["incerta"] and m.get("Zigomiceti") == ["da ricontrollare", "incerta"], f"«(?)» tolto e segnato come incerta: {m}")
     gone = {d["q"]: d["why"] for d in r["discarded"]}
-    ok(r["read"] == 21 and set(gone) == {"x", "DOMANDE ESAME MICROBIOLOGIA", "BATTERI", "VIRUS"} and "non ricordata" in gone["x"]
-       and "titolo" in gone["BATTERI"], f"lette 21, tenute 17, scartate la «x» e i titoli, ognuna con il motivo: {r['discarded']}")
+    ok(r["read"] == 25 and set(gone) == {"x", "DOMANDE ESAME MICROBIOLOGIA", "BATTERI", "FUNGHI E PROTOZOI", "Shigella",
+                                          "LEGENDA: (?) = non sicuro, x = non si sa"}
+       and "non ricordata" in gone["x"] and "titolo" in gone["BATTERI"] and "legenda" in gone["LEGENDA: (?) = non sicuro, x = non si sa"]
+       and "già" in gone["Shigella"], f"lette 25, tenute 19, scartate la «x», i titoli, la legenda e il doppione, ognuna con il motivo: {r['discarded']}")
+    ok(domande.repair("Flora intes/nale e iden/ficazione")[0] == "Flora intes/nale e iden/ficazione", "senza difetti provati, nessuna riparazione a intuito")
+    t = "Sinapsi pre/-post\nSpazio intra/-extracellulare\nvitamine/(minerali)"
+    ok(domande.repair(t)[0] == t, "barra prima di «-» o «(»: non è una prova, resta")
+    t = domande.repair("An/bio/ci, Meningi/, Gram/negativi e virus/batteri")[0]
+    ok("Gram/negativi" in t and "virus/batteri" in t, f"barre vere tra parole che finiscono in consonante restano: {t!r}")
     ok(domande.repair("Usare e/o mg/dl e ore 10:30. Nota: vedi sotto")[1] == set(), "barre e due punti veri restano")
     ok(domande.repair("Meningi/ e Candida")[1] == set(), "un difetto solo, non ripetuto: niente riparazioni")
     t = domande.repair("Mi parli del rapporto ventilazione/perfusione.\nCurva pressione/volume del polmone?\nForza/lunghezza")[0]

@@ -63,12 +63,12 @@ const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
 const OFFLINE = 'Viva voce non risponde: si è chiuso. Riaprilo dalla sua icona.';
-async function api(method, path, body, raw) {
+async function api(method, path, body, raw, keepalive) {
   const headers = {'X-VV-Token': TOKEN};
   if (raw) headers['Content-Type'] = 'application/octet-stream';
   else if (body !== undefined) headers['Content-Type'] = 'application/json';
   let r;
-  try { r = await fetch(path, {method, headers, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
+  try { r = await fetch(path, {method, headers, keepalive: !!keepalive, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
   catch { throw {code: 'offline', message: OFFLINE}; }
   let j = {};
   try { j = await r.json(); } catch {}
@@ -209,9 +209,13 @@ let setT = 0, setPend = {};  // le modifiche ravvicinate si sommano: nessuna va 
 function saveSettings(patch, now) {
   Object.assign(S.settings, patch); schedule(); updSession();
   clearTimeout(setT); Object.assign(setPend, patch);
-  const go = () => { const p = setPend; setPend = {}; return api('PUT', '/api/settings', p).catch(e => note('Impostazioni non salvate: ' + e.message, true)); };
-  if (now) return go();
-  setT = setTimeout(go, 400);
+  if (now) return flushSettings();
+  setT = setTimeout(flushSettings, 400);
+}
+function flushSettings() {  // keepalive: arriva anche se la pagina si chiude subito dopo
+  clearTimeout(setT); const p = setPend; setPend = {};
+  if (!Object.keys(p).length) return Promise.resolve();
+  return api('PUT', '/api/settings', p, false, true).catch(e => note('Impostazioni non salvate: ' + e.message, true));
 }
 function saveCurrent() {
   const s = S.sess; if (!s) return;
@@ -1114,7 +1118,7 @@ function micCheck(then) {
   const release = () => { clearTimeout(t); cancelAnimationFrame(raf); stream?.getTracks().forEach(x => x.stop()); ctx?.close().catch(() => {}); stream = ctx = null; const lv = $('#mc-level'); if (lv) lv.style.width = '0'; if (tryB.isConnected) tryB.disabled = false; };
   const stop = () => { gen++; const old = r; r = null; try { old?.abort(); } catch {} release(); };
   modalEnd = stop;
-  const done = () => { saveSettings({micChecked: true}); closeModal(); then(); };
+  const done = () => { saveSettings({micChecked: true}, true); closeModal(); then(); };
   $('#mc-skip').onclick = done; $('#mc-go').onclick = done;
   const dictHelp = IS_EDGE ? `Apri Viva voce con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`;
   tryB.onclick = async () => {
@@ -1763,7 +1767,7 @@ function realFiles(files) {
   realRead(files.map(f => [f.name, set => f.size > REAL_FILE_MAX ? Promise.reject(new Error(`«${f.name}» è troppo grande (più di 20 MB).`))
     : realJob(`/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true, set)]), 'rq-p1');
 }
-const RP_MARK = {riparata: 'riparata', incerta: 'incerta'};
+const RP_MARK = {riparata: 'riparata', incerta: 'incerta', 'da ricontrollare': 'da ricontrollare'};
 function rpRow(it, i) {
   const pills = [it.check ? 'da ricontrollare' : '', ...(it.marks || []).map(m => RP_MARK[m] || '')].filter(Boolean);
   return `<li><input type="checkbox" id="rp-c${i}" data-rp="${i}" checked aria-label="Tieni la domanda ${i + 1}"><label class="sr" for="rp-t${i}">Domanda ${i + 1}</label><input class="rp-t" id="rp-t${i}" data-rp="${i}" value="${esc(it.q)}" maxlength="${REAL_LEN}">${pills.map(p => `<span class="pill warn">${p}</span>`).join('')}</li>`;
@@ -1777,7 +1781,7 @@ function realPreview(items, info) {
     <p class="small"><b>Lette ${info.read || items.length + gone.length}, tenute ${items.length}, scartate ${gone.length}.</b> Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
     ${info.errs.map(x => `<p class="small mute">${esc(x)}</p>`).join('')}
     ${items.some(it => it.check) ? '<p class="small warn-t">Le domande lette da foto o scansioni vanno ricontrollate: confrontale con l\'immagine.</p>' : ''}
-    ${marks.has('riparata') ? '<p class="small warn-t">«riparata»: il PDF aveva lettere rotte («An/bio/ci»), ricostruite da Viva voce. Controlla che il testo sia giusto.</p>' : ''}
+    ${marks.has('riparata') || marks.has('da ricontrollare') ? '<p class="small warn-t">«riparata»: il PDF aveva lettere rotte («An/bio/ci»), ricostruite da Viva voce. Controlla che il testo sia giusto.</p>' : ''}
     ${marks.has('incerta') ? '<p class="small mute">«incerta»: nel file c\'era «(?)», chi l\'ha scritta non ne era sicuro.</p>' : ''}
     <ul class="rq-prev">${items.map(rpRow).join('')}</ul>
     ${gone.length ? `<details class="rp-gone"${items.length ? '' : ' open'}><summary>Scartate (${gone.length}): vedi perché</summary><ul>${gone.map((g, k) => `<li id="rg${k}"><span>${esc(g.q)}</span> <span class="small mute">${esc(g.why)}</span> <button class="btn sm" type="button" data-act="realRecover" data-k="${k}">Recupera</button></li>`).join('')}</ul></details>` : ''}
@@ -2516,7 +2520,7 @@ new MutationObserver(() => { for (const c of document.querySelectorAll('.stack t
 /* ================================================================ vita del programma */
 // Battito: il programma resta acceso finché la finestra è aperta, e si chiude da solo poco dopo.
 const beat = setInterval(() => { fetch('/api/alive', {headers: {'X-VV-Token': TOKEN}}).catch(() => {}); }, 15000);
-addEventListener('pagehide', () => { stopVoice(); });
+addEventListener('pagehide', () => { stopVoice(); flushSettings(); });  // chi esce subito non perde le impostazioni in sospeso
 addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)); } catch {} });
 
 /* ================================================================ avvio */

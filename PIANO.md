@@ -1,7 +1,18 @@
-# Piano: Viva voce 1.5.2
+# Piano: Viva voce 1.5.3
 
 Sul ramo `lavoro-in-corso`, un commit per fase. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
+
+## Versione 1.5.3 (solo correzioni)
+
+| Fase | Cosa | Stato |
+|---|---|---|
+| A | Impostazioni perse uscendo subito (micChecked) | fatta: `saveSettings(..., true)` in micCheck, `flushSettings(true)` su pagehide, collaudo in `e2e_collegate` |
+| B | PDF vero non riconosciuto | fatta: `_numbered`, `repair`/`_guess`, `LIGATURES`, legenda, «(…)» unita alla voce sopra; `REAL_PDF` rifatto |
+| C | Errore diverso sul file Google privato | fatta: due server sulla stessa porta (SO_REUSEADDR su Windows); `_Server` con porta esclusiva |
+| D | Suite completa, revisione ECC, push su main, build | suite verde; revisione: corrette due MEDIUM (barre vere prima di «-»/«(», «Gram/negativi») e keepalive sempre |
+
+## Versione 1.5.2
 
 | Fase | Cosa | Stato |
 |---|---|---|

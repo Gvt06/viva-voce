@@ -2,6 +2,15 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
+## Versione 1.5.3 (23 dicembre 2026)
+
+- Impostazioni: la prova del microfono si salva subito; alla chiusura della pagina le impostazioni in sospeso partono con `keepalive` (`flushSettings`). Era la causa dei fallimenti di `e2e_collegate`: la prova ricompariva e il collaudo rileggeva il prompt del primo esame. Tolte le attese di 8bce064 e 587ddcc.
+- PDF vero dell'appello letto senza AI:
+  - `_numbered` conta come coperte anche le righe di testo sotto un numero da solo;
+  - legature: «ﬁ» e «ﬂ» in lettere normali; riparate anche «eucario/-procario/», «Zigomice/(?)», «(micoba:erio)»; «iden/ficazione» e «intes/nali» solo se il difetto è provato nel file, segnate «da ricontrollare»;
+  - la legenda va tra le scartate, «(epidermidis)» da sola si unisce alla voce sopra; i doppioni li toglie già il server («c'è già»).
+- Server: porta esclusiva su Windows (`_Server`). Con SO_REUSEADDR due programmi aprivano la stessa porta e si dividevano le richieste. Era l'«errore diverso» di `e2e_domande` (1 su 6): due suite in parallelo sulla porta 8824, risposta «Richiesta non autorizzata».
+
 ## Versione 1.5.2 (23 dicembre 2026)
 
 - Lettura delle domande:
@@ -15,7 +24,7 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
   - file Google privato con due strade.
 - Domande collegate agli argomenti dall'AI (`realLinks`), correggibili; in Esame e Allenamento tutte le pertinenti, prima le mai fatte.
 - Collaudi: `REAL_PDF` in `test_domande.py`, `e2e_collegate.py`, Google finto lento e annullato.
-- Una volta su sei `e2e_domande` ha mostrato un errore diverso al posto di quello del file privato: non riprodotto.
+- Una volta su sei `e2e_domande` ha mostrato un errore diverso al posto di quello del file privato: spiegato e corretto nella 1.5.3.
 
 ## Stato delle versioni (da CLAUDE.md, 23 dicembre 2026)
 
