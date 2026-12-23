@@ -145,6 +145,12 @@ try:
         first = real_given(exam_prompts()[-1])
         ok(len(first) == 4 and "Malaria" not in first, f"exam with 4 questions: 4 linked real questions, never the unlinked one ({first})")
         ok("trasformala in una vera domanda da orale" in exam_prompts()[-1], "a one-word item becomes an oral question")
+        for _ in range(100):  # «già fatte» salvate prima di uscire (sui server lenti dei collaudi serve aspettarlo)
+            st = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
+            subj = next((x for x in st.get("subjects", []) if x.get("id") == "subj-m"), {})
+            if sum(1 for v in (subj.get("realLinks") or {}).values() if v.get("asked")) >= 4:
+                break
+            time.sleep(0.1)
         page.goto(URL)  # esco dall'interrogazione: resta da riprendere, non conta
         page.click("#v-home .card [data-act=open]")
         page.click(".more summary")
