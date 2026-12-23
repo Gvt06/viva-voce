@@ -177,7 +177,18 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .me{padding:clamp(20px,4vw,44px);display:flex;flex-direction:column;gap:12px}
 .m-top{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mute);font-weight:700}
 #ss-timer{color:var(--ink);font-variant-numeric:tabular-nums}
-#ans{min-height:160px;font-size:17px}
+/* a voce: microfono grande al centro, trascrizione piccola sotto; «Scrivi invece» apre la tastiera */
+.m-mic{display:grid;justify-items:center;gap:10px;padding:12px 0 4px}
+.mic.big{width:132px;height:132px;box-shadow:5px 5px 0 var(--edge)}
+.mic.big svg{width:54px;height:54px}
+.mic-l{font-weight:800;min-height:1.4em;text-align:center}
+.m-mic .lvl{width:132px}
+#ans{min-height:56px;font-size:15px;color:var(--mute);background:transparent;border-style:dashed}
+.typing #ans{min-height:160px;font-size:17px;color:var(--ink);background:var(--card);border-style:solid}
+.typing .m-mic{grid-template-columns:auto 1fr;justify-items:start;align-items:center;padding:0}
+.typing .mic.big{width:64px;height:64px;box-shadow:3px 3px 0 var(--edge)}
+.typing .mic.big svg{width:28px;height:28px}
+.typing .m-mic .lvl{display:none}
 .partial{min-height:1.5em;color:var(--mute);font-style:italic}
 .m-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .mic{width:72px;height:72px;border-radius:50%;border:2px solid var(--edge);background:var(--hot);color:var(--on-hot);box-shadow:3px 3px 0 var(--edge);display:grid;place-items:center;flex:none;position:relative}
@@ -208,7 +219,8 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .rh{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
 .stamp{width:clamp(150px,22vw,210px);aspect-ratio:1;border-radius:50%;background:var(--hot);color:var(--on-hot);display:grid;place-content:center;text-align:center;transform:rotate(-8deg);box-shadow:0 0 0 4px #1d1030,8px 8px 0 4px #1d1030;animation:timbro .5s cubic-bezier(.3,1.6,.5,1)}
 @keyframes timbro{from{transform:rotate(-30deg) scale(1.6);opacity:0}}
-.stamp b{font-size:clamp(56px,8vw,82px);line-height:.9}
+.stamp b{font-size:clamp(56px,8vw,82px);line-height:.9;white-space:nowrap}
+.stamp b.band{font-size:clamp(30px,4.4vw,46px)}
 .stamp span{font-weight:800}
 .stamp.fail{background:#fff;color:#1d1030}
 .rh h1{font-size:clamp(32px,4.5vw,48px);margin:8px 0 12px}
@@ -223,7 +235,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .cols ul:not(.list),.cols ol{padding-left:22px;display:grid;gap:6px}
 .trend{display:flex;align-items:flex-end;gap:8px;height:150px;margin:28px 0 30px;padding-top:22px}
 .trend div{flex:1;max-width:46px;border-radius:8px 8px 0 0;position:relative;min-height:6px}
-.trend span{position:absolute;top:-21px;left:-6px;right:-6px;text-align:center;font-size:13px;font-weight:800;color:var(--ink)}
+.trend span{position:absolute;top:-21px;left:-10px;right:-10px;text-align:center;font-size:12px;font-weight:800;color:var(--ink);white-space:nowrap}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:14px;color:var(--mute)}

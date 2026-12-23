@@ -176,6 +176,13 @@ try:
         ok(page.is_visible("#ss-fig"), "professor shows the figure with the question")
         ok(page.evaluate("window.__spoken.length") >= 1 and "Isabella" in (page.evaluate("window.__spoken[0].voice") or ""), f"spoken with natural Italian voice: {page.evaluate('window.__spoken[0]')}")
         page.screenshot(path=str(OUT / "06-session-figure.png"))
+        box = page.locator("#mic").bounding_box()
+        ok(box["width"] >= 120 and page.locator("#ss-words").count() == 0 and page.inner_text("#mic-l") == "Tocca per rispondere",
+           "voice first: big microphone, no word count")
+        page.click("#ss-type")
+        ok(page.evaluate("document.activeElement.id") == "ans" and page.locator("#ss-me.typing").count() == 1
+           and page.inner_text("#ss-type") == "Usa il microfono", "«Scrivi invece» opens the keyboard box")
+        page.click("#ss-type")
         page.click("#mic")
         page.wait_for_function("document.querySelector('#ans').value.includes('Wiggers')", timeout=5000)
         page.click("#mic")
@@ -194,8 +201,9 @@ try:
         page.keyboard.press("Control+Enter")
         turn_ready(page, 3)
         page.click("#idk")
-        page.wait_for_selector("#v-report .stamp", timeout=30000)
-        ok(page.inner_text("#v-report .stamp b") == "26", "report grade 26")
+        page.wait_for_selector("#v-report h1", timeout=30000)
+        ok(page.inner_text("#v-report h1") == "Allenamento: fatto" and page.locator("#v-report .stamp").count() == 0
+           and "superato" not in page.inner_text("#v-report"), "training: no grade and never «Esame superato»")
         ok(page.locator("#v-report .arg").count() == 2, "unknown topic code dropped")
         ok(page.locator("[data-act=repGaps]").count() == 1, "review-gaps button")
         ok("Prossimo ripasso" in page.inner_text("#v-report"), "report says when the next review is")
@@ -230,6 +238,7 @@ try:
         ok(page.evaluate("document.querySelector('.top nav [aria-current=page]').textContent") == "Materie", "setup highlights «Materie»")
         page.click("[data-act=mode][data-k=esame]")
         page.click("[data-act=free][data-k='1']")
+        page.click("[data-act=nq][data-k='4']")
         page.click("[data-act=start]")
         turn_ready(page, 1)
         ok("a piacere" in page.inner_text("#ss-line") and not page.is_visible("#ss-fig"), "exam opens with a topic of the student's choice")
@@ -247,10 +256,22 @@ try:
         ok(page.is_visible("#sess-chip"), "«back to session» chip shown on other pages")
         page.click("#sess-chip")
         page.wait_for_selector("#v-session:not([hidden])")
-        page.click("#ss-end"); page.click("#a-yes")
-        page.wait_for_selector("#v-report .stamp", timeout=30000)
+        for k in range(3):  # Esame: la fascia di voto arriva con almeno 4 risposte
+            n = page.locator("#ss-log > li").count()
+            page.fill("#ans", f"risposta numero {k + 2} sul ciclo cardiaco")
+            page.click("#send")
+            page.wait_for_function(f"!document.querySelector('#v-report').hidden || (document.querySelectorAll('#ss-log > li').length > {n + 1} && document.querySelector('#ss-state').textContent === 'Tocca a te')", timeout=30000)
+            if not page.is_visible("#v-session"):
+                break
+        if page.is_visible("#v-session"):
+            page.click("#ss-end"); page.click("#a-yes")
+        page.wait_for_selector("#v-report h1", timeout=30000)
+        ok(page.locator("#v-report .stamp").count() and page.inner_text("#v-report .stamp b") == "24-27" and page.inner_text("#v-report h1") == "Esame superato",
+           f"exam with 4 answers: grade as a band ({page.inner_text('#v-report .stamp b')})")
+        page.screenshot(path=str(OUT / "08b-report-esame.png"), full_page=True)
         page.click(".top nav >> text=Storico")
         ok(page.locator("#v-history tbody tr").count() == 2, "two reports in history")
+        ok("senza voto" in page.inner_text("#v-history tbody") and "24-27" in page.inner_text("#v-history tbody"), "history: band for the exam, «senza voto» for training")
         last_day = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
         dues = page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}}).then(r => r.json()).then(s => s.topics.map(t => t.due).filter(Boolean))")
         ok(dues and all(d <= last_day for d in dues), f"spaced review never after the day before the exam: {dues}")

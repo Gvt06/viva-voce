@@ -39,16 +39,21 @@
           <button class="btn sm line" id="ss-voice" type="button">Voce: sì</button>
         </div>
       </div>
-      <div class="me">
-        <div class="m-top"><span id="ss-timer">0:00</span><span id="ss-words">0 parole</span><span id="ss-state" class="sr" aria-hidden="true"></span><span class="lvl" aria-hidden="true"><i id="mic-level"></i></span></div>
-        <label for="ans" class="sr">La tua risposta</label>
-        <textarea id="ans" rows="6" placeholder="Rispondi a voce con il microfono oppure scrivi qui…"></textarea>
+      <div class="me" id="ss-me">
+        <div class="m-top"><span id="ss-timer">0:00</span><span id="ss-state" class="sr" aria-hidden="true"></span></div>
+        <div class="m-mic">
+          <button class="mic big" id="mic" type="button" aria-pressed="false" aria-label="Rispondi a voce"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <span class="lvl" aria-hidden="true"><i id="mic-level"></i></span>
+          <p class="mic-l" id="mic-l" aria-hidden="true"></p>
+        </div>
         <p class="partial" id="partial" aria-live="polite"></p>
+        <label for="ans" class="sr">La tua risposta</label>
+        <textarea id="ans" rows="2" placeholder="Qui compare quello che dici. Puoi correggerlo prima di inviare."></textarea>
         <div class="m-actions">
-          <button class="mic" id="mic" type="button" aria-pressed="false" aria-label="Rispondi a voce"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
           <button class="btn pri" id="send" type="button">Invia risposta</button>
           <button class="btn" id="idk" type="button">Non lo so</button>
           <button class="btn" id="rephrase" type="button">Può riformulare?</button>
+          <button class="btn" id="ss-type" type="button">Scrivi invece</button>
         </div>
         <p class="small mute" id="ss-hint"></p>
         <div class="err" id="ss-err" hidden><span></span><button class="btn sm" id="ss-retry" type="button">Riprova</button><button class="btn sm" id="ss-quit" type="button">Esci senza voto</button></div>

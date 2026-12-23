@@ -1,6 +1,6 @@
 # Viva voce: note per Claude Code
 
-Simulatore d'esame orale per studenti di Medicina. Legge PDF, immagini, Word e testo, ed estrae testo e grafici. Poi un'AI ricava gli argomenti d'esame e descrive i grafici. Infine un docente AI interroga a voce, mostra i grafici e dà il voto in trentesimi.
+Simulatore d'esame orale per studenti di Medicina. Legge PDF, immagini, Word e testo, ed estrae testo e grafici. Poi un'AI ricava gli argomenti d'esame e descrive i grafici. Infine un docente AI interroga a voce, mostra i grafici e, in Esame con almeno 4 risposte, dà una fascia di voto in trentesimi.
 
 È un programma locale: un server Python con stdlib + PyMuPDF + python-docx, e un'interfaccia web senza build, aperta in una finestra di Chrome (Edge se Chrome manca: la sua dettatura in Italia dal 2026 spesso non trascrive). I testi dell'interfaccia e i prompt sono in italiano.
 

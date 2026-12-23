@@ -60,7 +60,8 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         answers = text.count("[Risposta dello studente") + text.count("[Lo studente dice")
         rephrase = text.rstrip().endswith("riformulare la domanda.]\n=== FINE CONVERSAZIONE ===\nScrivi ora la tua prossima risposta come assistente.")
         has_fig = "[G1]" in system
-        fine = answers >= 3
+        planned = re.search(r"Domande principali previste: (\d+)", system)
+        fine = answers >= max(3, int(planned.group(1)) if planned else 3)
         free = "ARGOMENTO A PIACERE" in system and answers == 0
         say = "Va bene, abbiamo finito. Può andare." if fine else "Domanda 1: mi porti un argomento a piacere." if free \
             else f"Domanda {answers + 1}: guardi questo grafico e mi dica cosa succede." if answers == 0 and has_fig else f"Domanda {answers + 1}: mi parli del ciclo cardiaco."

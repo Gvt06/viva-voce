@@ -202,7 +202,7 @@ Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il 
 |---|---|---|
 | 1 | Regole: Claude, ChatGPT, licenza, dati, esportazione | fatta |
 | 2 | ChatGPT ufficiale con «Sign in with ChatGPT» | fatta |
-| 3 | Interrogazione a voce: microfono al centro, voto come fascia | da fare |
+| 3 | Interrogazione a voce: microfono al centro, voto come fascia | fatta |
 | 4 | Fiducia: fonte esatta di ogni punto, «Non sono d'accordo» | da fare |
 | 5 | Domande vere della materia; icone nei colori dell'app | da fare |
 
@@ -284,6 +284,27 @@ Conseguenza: la fase 2 sostituisce Codex con «Sign in with ChatGPT» a registra
   - `tests/test_chatgpt.py` prova il rifiuto, il permesso mancante, una firma falsa, un ritorno estraneo, l'accesso, i token mai nella pagina, le risposte, il rinnovo con rotazione, il limite, il rinnovo rifiutato, il riaccesso con lo stesso client, un client diverso e l'uscita con revoca.
   - `tests/e2e_chatgpt.py` prova primo avvio, accesso, avviso e uscita nel browser.
 - **Da provare a mano.** L'accesso vero con un account ChatGPT Plus su Windows e su Mac, e un'interrogazione vera.
+
+## Fase 3: come è andata
+
+- **Risposta a voce prima di tutto.**
+  - Al centro della colonna dello studente c'è il microfono grande. Sotto c'è scritto «Tocca per rispondere» oppure «Ti ascolto. Tocca per finire».
+  - La trascrizione sta sotto, piccola e tratteggiata, e si può correggere prima di inviare.
+  - «Scrivi invece» ingrandisce il riquadro e porta il cursore lì; «Usa il microfono» torna indietro.
+  - Se il browser non ha la dettatura si scrive e basta.
+  - Il conteggio delle parole non è più sullo schermo; resta nel testo che riceve l'AI.
+- **Voto come fascia.**
+  - Le fasce sono 18-20, 21-23, 24-27 e 28-30, più «30 e lode» e «Non superato».
+  - Si vedono solo in Esame e con almeno 4 risposte; «Può riformulare?» non conta come risposta.
+  - Con meno risposte il verbale dice «Esame senza voto» e quante risposte servono.
+  - Nelle altre modalità il titolo è «Allenamento: fatto» (o il nome della modalità), senza timbro e mai «Esame superato».
+  - La stessa regola vale per storico, home, scheda della materia, andamento e «Copia il verbale».
+  - Il numero preciso resta salvato, per la padronanza e per l'altezza delle barre dell'andamento.
+- **Giudizio coerente.** In Esame il docente non scrive il voto in numeri nel giudizio; nelle altre modalità non parla di voto né di esame superato.
+- **Chi aggiorna.** I verbali vecchi seguono la nuova regola: le vecchie interrogazioni d'allenamento diventano «senza voto».
+- **Collaudi.**
+  - `tests/e2e.py` controlla il microfono grande, «Scrivi invece», l'allenamento senza voto e la fascia «24-27» con 4 risposte.
+  - Il docente finto ora segue il numero di domande previsto.
 
 # Versione 1.4.2
 

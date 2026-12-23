@@ -1,6 +1,6 @@
 # Viva voce
 
-Simulatore d'esame orale. Carichi slide e sbobine, Viva voce ritaglia i grafici e ricava gli argomenti d'esame. Poi un docente AI ti interroga a voce: ti mostra i grafici e ti chiede di interpretarli, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi, con il verbale di cosa ripassare.
+Simulatore d'esame orale. Carichi slide e sbobine, Viva voce ritaglia i grafici e ricava gli argomenti d'esame. Poi un docente AI ti interroga a voce: ti mostra i grafici e ti chiede di interpretarli, incalza sui punti mancanti e alla fine ti lascia il verbale di cosa ripassare; in modalità Esame, con almeno 4 risposte, anche una fascia di voto in trentesimi (per esempio 24-27).
 
 Gira sul tuo computer, che conserva materie, progressi e voti. Per leggere il materiale e valutare le risposte, però, i testi e le immagini vanno all'AI che scegli: vedi «Cosa esce dal computer».
 

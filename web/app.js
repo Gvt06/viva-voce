@@ -438,6 +438,7 @@ const OS_DICTATION = IS_MAC
   : 'oppure clicca nella casella della risposta e premi il tasto Windows + H: detti con la digitazione vocale di Windows.';
 let dictT = 0, gotText = false, silenceHint = false;
 function dictFail(code) {
+  if (S.sess) setTyping(true);
   clearInterval(dictT);
   wantListen = false;
   try { rec?.abort(); } catch {}
@@ -474,8 +475,8 @@ function micStart() {
     $('#partial').textContent = interim;
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed') { wantListen = false; note('Microfono non consentito: permettilo dal lucchetto o dall\'icona del microfono del browser, oppure scrivi la risposta.', true); }
-    else if (e.error === 'audio-capture') { wantListen = false; note('Non trovo un microfono collegato: collegane uno o scrivi la risposta.', true); }
+    if (e.error === 'not-allowed') { wantListen = false; if (S.sess) setTyping(true); note('Microfono non consentito: permettilo dal lucchetto o dall\'icona del microfono del browser, oppure scrivi la risposta.', true); }
+    else if (e.error === 'audio-capture') { wantListen = false; if (S.sess) setTyping(true); note('Non trovo un microfono collegato: collegane uno o scrivi la risposta.', true); }
     else if (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') dictFail(e.error === 'network' ? 'servizio non raggiungibile' : e.error);
   };
   rec.onend = () => {
@@ -498,7 +499,7 @@ function stopAndWait() {
 }
 function appendAnswer(t) {
   const ta = $('#ans'); t = String(t || '').trim(); if (!t) return;
-  ta.value += (ta.value && !/\s$/.test(ta.value) ? ' ' : '') + t; updWords();
+  ta.value += (ta.value && !/\s$/.test(ta.value) ? ' ' : '') + t;
 }
 function micClick() {
   const s = S.sess;
@@ -589,6 +590,7 @@ function promptReport(subj, s) {
 `TRASCRIZIONE\n${tr}`,
 ev ? `VALUTAZIONI PARZIALI DATE DURANTE L'INTERROGAZIONE\n${ev}` : '',
 s.cfg.free ? "L'interrogazione si è aperta con un argomento a piacere scelto dallo studente: fa parte dell'esame e pesa nel voto. Se non è tra gli argomenti elencati è indicato come A0: valutalo su ciò che si studia nel corso, ma non metterlo nella lista \"argomenti\" del JSON." : '',
+s.cfg.mode === 'esame' ? 'Nel giudizio non scrivere il voto in numeri: lo studente lo vede a parte.' : 'Era un esercizio, non un esame: nel giudizio non parlare di voto né di esame superato o non superato.',
 "Dai il voto come in un vero esame universitario italiano, in trentesimi: 18 è la sufficienza, sotto 18 l'esame non è superato, 30 e lode solo per un'interrogazione eccellente su tutto. Pesa correttezza e completezza rispetto ai punti attesi, precisione del linguaggio tecnico, lettura dei grafici quando sono stati mostrati, chiarezza e ordine dell'esposizione, capacità di collegamento e sicurezza. Sii realistico, non generoso. Valuta solo gli argomenti su cui lo studente è stato effettivamente interrogato.",
 `Rispondi solo con un oggetto JSON di questa forma:
 {"voto": 25, "lode": false, "giudizio": "da tre a cinque frasi rivolte allo studente, come il commento del docente",
@@ -651,7 +653,7 @@ function subjStats(id) {
   const fresh = ts.filter(t => !t.attempts).length;
   const gaps = ts.filter(t => t.gaps?.length).length;
   const figs = [...S.figures.values()].filter(f => f.subjectId === id && f.useful !== false && f.desc).length;
-  const last = [...S.sessions.values()].filter(s => s.subjectId === id).sort((a, b) => b.at - a.at)[0];
+  const last = [...S.sessions.values()].filter(s => s.subjectId === id && graded(s)).sort((a, b) => b.at - a.at)[0];
   // data dell'esame: quanti giorni mancano e quanti argomenti non ancora padroneggiati vanno fatti ogni giorno
   const ex = validDay(S.subjects.get(id)?.exam), days = ex ? dayDiff(t0, ex) : -1;
   const todo = ts.filter(t => !t.attempts || (t.mastery || 0) < 75).length;
@@ -705,7 +707,14 @@ function normReport(r, s) {
   return {voto, lode: voto === 30 && (r.lode === true || r.lode === 'true'), giudizio: String(r.giudizio || '').trim(), args,
     forza: arr(r.punti_forza).slice(0, 8), ripasso: arr(r.da_ripassare).slice(0, 10), espo: arr(r.esposizione).slice(0, 6), domande: arr(r.domande_ripasso).slice(0, 6)};
 }
-const gradeTxt = r => !r ? '—' : r.voto >= 18 ? (r.lode ? '30 e lode' : r.voto + '/30') : 'Non superato';
+/* Il voto si mostra come fascia, perché un numero preciso darebbe una sicurezza che una correzione automatica non ha.
+   Solo in Esame e con almeno MIN_GRADED risposte: con meno, o in allenamento, una fascia non direbbe nulla. */
+const MIN_GRADED = 4, BANDS = [[18, 20], [21, 23], [24, 27], [28, 30]];
+const answersOf = d => (d?.items || []).filter(i => i.who === 'stu' && i.kind !== 'rephrase').length;
+const graded = d => !!d?.report && d.mode === 'esame' && answersOf(d) >= MIN_GRADED;
+const bandOf = r => r.lode ? '30 e lode' : r.voto < 18 ? 'Non superato' : BANDS.find(([, z]) => r.voto <= z).join('-');
+const gradeTxt = d => !d?.report ? '—' : graded(d) ? bandOf(d.report) : 'senza voto';
+const gradeCls = d => graded(d) ? (d.report.voto >= 18 ? 'pass' : 'fail') : 'mute';
 
 /* ================================================================ interrogazione */
 function fitTurns(turns) {
@@ -728,7 +737,7 @@ function startSession(cfg) {
   stopVoice(); kvWarm();
   S.sess = {id: rid('s'), cfg: c, subjectId: subj.id, subjectName: subj.name, map, figs, system: promptExam(subj, c, tl, others, figsByTopic),
     turns: [{role: 'user', content: START}], items: [], evals: [], principale: 1, startedAt: Date.now(), status: 'thinking', qAt: 0, line: '', fig: null, err: ''};
-  $('#ans').value = ''; updWords();
+  $('#ans').value = '';
   go('session'); renderLog(); showFig(null);
   profTurn();
 }
@@ -766,7 +775,7 @@ async function profTurn() {
     setLine(say, false); showFig(s.fig); renderLog(); updSession(); saveCurrent();
     if (s.spoke !== say && S.view === 'session') speak(say, false, 'session');  // uscito? al ritorno «Ripeti la domanda»
     if (data?.fine === true || tooLong(s)) { finish(); return; }
-    if (SR) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
+    if (SR && !$('#ss-me').classList.contains('typing')) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
     s.status = 'error'; s.err = aiFail(e); updSession();
@@ -782,7 +791,7 @@ async function sendAnswer(kind) {
   if (s.status !== 'answer') return;
   const ta = $('#ans'), txt = ta.value.trim();
   // «Può ripetere?» detto a voce: rileggo la domanda senza chiamare l'AI; «Può riformulare?» come il pulsante
-  if (!kind && s.line && REPEAT_RE.test(txt)) { ta.value = ''; $('#partial').textContent = ''; updWords(); speak(s.line, true, 'session'); note(synth ? 'Ripeto la domanda.' : 'La domanda è scritta qui sopra.'); return; }
+  if (!kind && s.line && REPEAT_RE.test(txt)) { ta.value = ''; $('#partial').textContent = ''; speak(s.line, true, 'session'); note(synth ? 'Ripeto la domanda.' : 'La domanda è scritta qui sopra.'); return; }
   if (!kind && REPHRASE_RE.test(txt)) { ta.value = ''; kind = 'rephrase'; }
   const secs = Math.max(1, Math.round((Date.now() - s.qAt) / 1000));
   let content, shown;
@@ -792,7 +801,7 @@ async function sendAnswer(kind) {
   stopVoice();
   s.items.push({who: 'stu', text: shown, secs, words: kind ? 0 : nwords(txt), kind: kind || ''});
   s.turns.push({role: 'user', content});
-  ta.value = ''; $('#partial').textContent = ''; updWords();
+  ta.value = ''; $('#partial').textContent = '';
   renderLog();
   profTurn();
 }
@@ -1428,7 +1437,7 @@ function renderHome() {
   if (!subs.length) {
     el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
-      <p class="lead">Dai a Viva voce le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi.</p>
+      <p class="lead">Dai a Viva voce le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
       <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}"><b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span></label>
       <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia pronta</button></div>
     </div><div class="art">${ART}</div></div></section>
@@ -1445,7 +1454,7 @@ function renderHome() {
   const fresh = allT.filter(t => !t.attempts).length;
   const avg = allT.length ? Math.round(allT.reduce((a, t) => a + (t.attempts ? t.mastery || 0 : 0), 0) / allT.length) : 0;
   const sid = S.homeQ.sid && S.subjects.has(S.homeQ.sid) ? S.homeQ.sid : subs[0].id;
-  const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5);
+  const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
   const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
   const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
   el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
@@ -1458,13 +1467,13 @@ function renderHome() {
     </div>
     <div class="quick"><button class="btn light" type="button" data-act="hstart"${aiReady() ? '' : ' disabled'}>Inizia l'interrogazione</button><button class="btn line" type="button" data-act="hcustom">Personalizza</button></div>
     ${daysHTML()}
-    <div class="stats"><div><b>${avg}%</b><span>padronanza media</span></div><div><b>${allT.length}</b><span>argomenti</span></div><div><b>${dueT.length + fresh}</b><span>da fare</span></div><div><b>${recent[0] ? esc(gradeTxt(recent[0].report)) : '—'}</b><span>ultimo voto</span></div></div>
+    <div class="stats"><div><b>${avg}%</b><span>padronanza media</span></div><div><b>${allT.length}</b><span>argomenti</span></div><div><b>${dueT.length + fresh}</b><span>da fare</span></div><div><b>${lastGraded ? esc(gradeTxt(lastGraded)) : '—'}</b><span>ultimo voto</span></div></div>
   </div><div class="art">${ART}</div></div></section>
   ${setupAIBand()}
   <section class="band"><div class="wrap">
     <div class="head"><h2>Materie</h2><div class="row"><button class="btn" type="button" data-act="importPack">Importa materia</button><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div></div>
     <div class="grid">${subs.map(s => { const st = subjStats(s.id); return `<article class="card">
-      <div class="card-top">${ring(st.mastery)}<div><h3>${esc(s.name)}</h3><p class="small mute">${plural(st.n, 'argomento', 'argomenti')} · ${st.due + st.fresh} da fare${st.figs ? ` · ${plural(st.figs, 'grafico', 'grafici')}` : ''}${st.gaps ? ` · ${st.gaps} con lacune` : ''}${st.last ? ` · ultimo voto ${esc(gradeTxt(st.last.report))}` : ''}</p></div></div>
+      <div class="card-top">${ring(st.mastery)}<div><h3>${esc(s.name)}</h3><p class="small mute">${plural(st.n, 'argomento', 'argomenti')} · ${st.due + st.fresh} da fare${st.figs ? ` · ${plural(st.figs, 'grafico', 'grafici')}` : ''}${st.gaps ? ` · ${st.gaps} con lacune` : ''}${st.last ? ` · ultimo voto ${esc(gradeTxt(st.last))}` : ''}</p></div></div>
       ${st.n ? '' : '<p class="small mute">Aggiungi materiale o argomenti per iniziare.</p>'}
       ${st.exam ? `<p class="small exam">${st.exam.days === 0 ? "L'esame è oggi: in bocca al lupo!" : `Esame tra ${plural(st.exam.days, 'giorno', 'giorni')}${st.exam.todo ? `: ${plural(st.exam.perDay, 'argomento', 'argomenti')} al giorno per arrivare pronto` : st.n ? ': sei pronto su tutto' : ''}`}</p>` : ''}
       ${st.gaps && st.n ? `<button class="linkb" type="button" data-act="gapsQuick" data-id="${esc(s.id)}" aria-label="Ripassa le lacune di ${esc(s.name)}"${aiReady() ? '' : ' disabled title="Collega prima un\'AI"'}>${plural(st.gaps, 'argomento con lacune aperte', 'argomenti con lacune aperte')}: ripassali</button>` : ''}
@@ -1473,7 +1482,7 @@ function renderHome() {
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap cols">
     <div><h2>Da ripassare</h2>${worst.length ? `<ul class="list">${worst.slice(0, 8).map(t => `<li class="li"><div><b>${esc(t.title)}</b><span class="small mute">${esc(S.subjects.get(t.subjectId)?.name || '')} · ${esc(status(t))}</span></div><button class="btn sm" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami</button>${t.attempts ? barHTML(t.mastery) : ''}</li>`).join('')}</ul>` : "<p class=\"mute\">Niente in scadenza: ottimo momento per una simulazione d'esame.</p>"}</div>
-    <div><h2>Ultime interrogazioni</h2>${recent.length ? `<ul class="list">${recent.map(s => `<li class="li"><div><b>${esc(s.subjectName)}</b><span class="small mute">${esc(MODES[s.mode]?.name || '')} · ${fdate(s.at)}</span></div><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}"><span class="${s.report?.voto >= 18 ? 'pass' : 'fail'}">${esc(gradeTxt(s.report))}</span></button></li>`).join('')}</ul>` : '<p class="mute">I verbali delle interrogazioni compariranno qui.</p>'}</div>
+    <div><h2>Ultime interrogazioni</h2>${recent.length ? `<ul class="list">${recent.map(s => `<li class="li"><div><b>${esc(s.subjectName)}</b><span class="small mute">${esc(MODES[s.mode]?.name || '')} · ${fdate(s.at)}</span></div><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}"><span class="${gradeCls(s)}">${esc(gradeTxt(s))}</span></button></li>`).join('')}</ul>` : '<p class="mute">I verbali delle interrogazioni compariranno qui.</p>'}</div>
   </div></section>`;
 }
 /* giorni di studio: gentile, senza serie che si azzera; si nasconde con un clic */
@@ -1566,7 +1575,8 @@ function renderSetup(force) {
   const key = [c.subjectId, c.mode, c.how, c.n, pool.length].join('|');
   if (c.how !== 'mine' && (c.key !== key || c.preview.some(id => !S.topics.has(id)))) { c.preview = pickTopics(c); c.key = key; }
   const chosen = c.how === 'mine' ? c.picked.filter(id => S.topics.get(id)?.subjectId === c.subjectId) : c.preview;
-  const m = MODES[c.mode], nums = c.mode === 'flash' ? [8, 12, 16, 20] : [2, 3, 4, 5, 6, 8];
+  const m = MODES[c.mode], nums = c.mode === 'flash' ? [8, 12, 16, 20] : c.mode === 'esame' ? [4, 5, 6, 8] : [2, 3, 4, 5, 6, 8];
+  if (c.mode === 'esame' && c.n < MIN_GRADED) c.n = MIN_GRADED;  // con meno domande non ci sarebbe la fascia di voto
   const noGaps = c.mode === 'lacune' && !pool.some(t => t.gaps?.length);
   const nfig = chosen.reduce((a, id) => a + topicFigs(S.topics.get(id) || {}).length, 0);
   el.innerHTML = `<section class="band"><div class="wrap setup"><div>
@@ -1606,7 +1616,11 @@ function showFig(fid) {
   box.hidden = !f;
   if (f) { $('#ss-fig-img').src = figUrl(f); $('#ss-fig-img').alt = f.title || 'Figura'; $('#ss-fig-cap').textContent = 'Guardi questa figura'; box.dataset.id = f.id; }
 }
-function updWords() { $('#ss-words').textContent = plural(nwords($('#ans').value), 'parola', 'parole'); }
+function setTyping(on) {
+  $('#ss-me').classList.toggle('typing', on);
+  const b = $('#ss-type'); b.textContent = on ? 'Usa il microfono' : 'Scrivi invece';
+  if (on && S.view === 'session') $('#ans').focus();
+}
 function updSession() {
   const s = S.sess; if (!s) return;
   const m = MODES[s.cfg.mode], st = s.status, can = st === 'answer';
@@ -1614,6 +1628,9 @@ function updSession() {
   $('#ss-prog').textContent = `Domanda ${Math.min(s.principale, s.cfg.n)} di ${s.cfg.n}`;
   ['#send', '#idk', '#rephrase'].forEach(q => { $(q).disabled = !can; });
   $('#mic').hidden = !SR; $('#mic').disabled = !can;
+  if (!SR && !$('#ss-me').classList.contains('typing')) setTyping(true);  // senza dettatura si scrive: niente microfono grande
+  $('#ss-type').hidden = !SR;
+  $('#mic-l').textContent = !SR ? '' : can ? (listening ? 'Ti ascolto. Tocca per finire' : 'Tocca per rispondere') : st === 'thinking' ? 'Ascolta il docente' : '';
   $('#ss-state').textContent = st === 'thinking' ? (s.streaming ? 'Il docente sta parlando…' : 'Il docente sta pensando…') : st === 'answer' ? (listening ? 'Ti ascolto…' : 'Tocca a te') : st === 'report' ? 'Verbale in preparazione…' : '';
   $('#ss-err').hidden = !(st === 'error' || st === 'repfail');
   $('#ss-err span').textContent = s.err || '';
@@ -1622,7 +1639,7 @@ function updSession() {
   $('#ss-end').disabled = st === 'report';
   $('#ss-voice').hidden = $('#ss-vc').hidden = !synth && !voiceChain().length;
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
-  $('#ss-hint').textContent = SR ? 'Tocca il microfono per rispondere e di nuovo per finire' + (S.settings.autoSend ? ' e inviare' : '') + '. Tastiera: Spazio accende e spegne il microfono, Ctrl+Invio invia.' : 'La dettatura funziona in Chrome o Edge. Ctrl+Invio invia.';
+  $('#ss-hint').textContent = SR ? 'Spazio accende e spegne il microfono' + (S.settings.autoSend ? ': quando lo spegni, la risposta parte da sola' : '') + '. Ctrl+Invio invia.' : 'La dettatura funziona in Chrome. Ctrl+Invio invia.';
   $('.prof').classList.toggle('busy', st === 'thinking' || st === 'report');
   stageUpd();
 }
@@ -1642,8 +1659,11 @@ function renderLog() { const s = S.sess; if (s) $('#ss-log').innerHTML = logHTML
 function renderReport() {
   const el = $('#v-report'), d = S.rep;
   if (!d?.report) { el.innerHTML = '<div class="band"><div class="wrap"><p>Nessun verbale da mostrare.</p><button class="btn" type="button" data-go="history">Vai allo storico</button></div></div>'; return; }
-  const r = d.report, pass = r.voto >= 18, m = MODES[d.mode] || MODES.esame;
-  const answers = (d.items || []).filter(i => i.who === 'stu' && i.kind !== 'rephrase').length;
+  const r = d.report, pass = r.voto >= 18, m = MODES[d.mode] || MODES.esame, hasGrade = graded(d);
+  const answers = answersOf(d);
+  const title = hasGrade ? (r.lode ? 'Trenta e lode' : pass ? 'Esame superato' : 'Esame non superato')
+    : d.mode === 'esame' ? 'Esame senza voto' : `${m.name}: fatto`;
+  const why = !hasGrade && d.mode === 'esame' ? `<p class="small">Per una fascia di voto servono almeno ${MIN_GRADED} risposte: ne hai date ${answers}.</p>` : '';
   const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length} · ` : '';
   const lac = r.args.filter(a => a.gaps.length && S.topics.has(a.topicId));
   const L = xs => xs.map(x => `<li>${esc(x)}</li>`).join('');
@@ -1653,10 +1673,10 @@ function renderReport() {
   const nd = dues.length ? dues.filter(x => x === dues[0]).length : 0, dd = dues.length ? dayDiff(today(), dues[0]) : 0;
   const nextLine = dues.length ? `<p class="small next">Prossimo ripasso: ${plural(nd, 'argomento', 'argomenti')} ${dd <= 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} giorni`}. Te lo ricorda la home.</p>` : '';
   el.innerHTML = `<section class="band wine"><div class="wrap rh">
-    <div class="stamp${pass ? '' : ' fail'}"><b>${r.voto}</b><span>${r.lode ? 'e lode' : 'su 30'}</span></div>
+    ${hasGrade ? `<div class="stamp${pass ? '' : ' fail'}"><b class="${r.lode ? '' : 'band'}">${r.lode ? '30' : pass ? esc(bandOf(r)) : '&lt;18'}</b><span>${r.lode ? 'e lode' : pass ? 'fascia di voto' : 'non superato'}</span></div>` : ''}
     <div><p class="small">${esc(d.subjectName)} · ${esc(m.name)} · ${fdate(d.at)} · ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')} · ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
-    <h1>${pass ? (r.lode ? 'Trenta e lode' : 'Esame superato') : 'Esame non superato'}</h1>
-    ${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
+    <h1>${title}</h1>
+    ${why}${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
     ${nextLine}
     <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button></div></div>
   </div></section>
@@ -1669,11 +1689,11 @@ function renderReport() {
 function renderHistory() {
   const el = $('#v-history');
   const ss = [...S.sessions.values()].sort((a, b) => b.at - a.at);
-  const tr = ss.slice(0, 14).reverse();
+  const tr = ss.filter(graded).slice(0, 14).reverse();
   el.innerHTML = `<section class="band"><div class="wrap">
     <h1 style="font-size:clamp(30px,4vw,44px)">Storico</h1>
-    ${tr.length > 1 ? `<div class="trend" role="img" aria-label="Andamento degli ultimi voti">${tr.map(s => { const v = s.report?.voto || 0; return `<div style="height:${Math.max(4, v / 30 * 100)}%;background:${v >= 18 ? 'var(--wine)' : 'var(--hot)'}" title="${esc(s.subjectName)}, ${fdate(s.at)}"><span>${v}</span></div>`; }).join('')}</div>` : ''}
-    ${ss.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Materia</th><th>Modalità</th><th>Voto</th><th>Durata</th><th></th></tr></thead><tbody>${ss.map(s => `<tr><td>${fdate(s.at)}</td><td>${esc(s.subjectName)}</td><td>${esc(MODES[s.mode]?.name || '')}</td><td><b class="${s.report?.voto >= 18 ? 'pass' : 'fail'}">${esc(gradeTxt(s.report))}</b>${s.report && s.report.voto < 18 ? ` <span class="mute small">(${s.report.voto})</span>` : ''}</td><td>${Math.max(1, Math.round(((s.end || s.at) - s.at) / 60000))} min</td><td><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}">Apri il verbale</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="mute" style="margin-top:14px">Nessuna interrogazione ancora. Qui compariranno i verbali con voto, lacune e trascrizione.</p>'}
+    ${tr.length > 1 ? `<div class="trend" role="img" aria-label="Andamento degli ultimi voti">${tr.map(s => { const v = s.report?.voto || 0; return `<div style="height:${Math.max(4, v / 30 * 100)}%;background:${v >= 18 ? 'var(--wine)' : 'var(--hot)'}" title="${esc(s.subjectName)}, ${fdate(s.at)}"><span>${esc(s.report.lode ? '30L' : s.report.voto < 18 ? '<18' : bandOf(s.report))}</span></div>`; }).join('')}</div>` : ''}
+    ${ss.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Materia</th><th>Modalità</th><th>Voto</th><th>Durata</th><th></th></tr></thead><tbody>${ss.map(s => `<tr><td>${fdate(s.at)}</td><td>${esc(s.subjectName)}</td><td>${esc(MODES[s.mode]?.name || '')}</td><td><b class="${gradeCls(s)}">${esc(gradeTxt(s))}</b></td><td>${Math.max(1, Math.round(((s.end || s.at) - s.at) / 60000))} min</td><td><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}">Apri il verbale</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="mute" style="margin-top:14px">Nessuna interrogazione ancora. Qui compariranno i verbali con voto, lacune e trascrizione.</p>'}
   </div></section>`;
 }
 /* spiegazione con i grafici */
@@ -1736,7 +1756,7 @@ async function openExplain(tid, regenerate) {
 async function copyReport(d) {
   const r = d.report, L = [];
   L.push(`Verbale · ${d.subjectName} · ${MODES[d.mode]?.name || ''} · ${fdate(d.at)}`);
-  L.push(`Voto: ${r.voto}/30${r.lode ? ' e lode' : ''}${r.voto < 18 ? ' (non superato)' : ''}`, '');
+  L.push(graded(d) ? `Voto: ${bandOf(r)}` : `Senza voto (${(MODES[d.mode] || MODES.esame).name}, ${plural(answersOf(d), 'risposta', 'risposte')})`, '');
   if (r.giudizio) L.push(r.giudizio, '');
   if (r.args.length) { L.push('Argomenti:'); r.args.forEach(a => { L.push(`- ${a.title}: ${a.score}/100${a.comment ? '. ' + a.comment : ''}`); a.gaps.forEach(g => L.push(`  · da ripassare: ${g}`)); }); L.push(''); }
   const sec = (t, xs) => { if (xs.length) { L.push(t + ':'); xs.forEach(x => L.push('- ' + x)); L.push(''); } };
@@ -2055,9 +2075,9 @@ $('#mic').addEventListener('click', micClick);
 $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
-$('#ans').addEventListener('input', updWords);
+$('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
-$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask("Terminare l'interrogazione e ricevere il verbale con il voto?", 'Termina')) { stopVoice(); finish(); } });
+$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? La fascia di voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });
 $('#ss-retry').addEventListener('click', () => { const s = S.sess; if (!s) return; if (s.status === 'repfail') finish(); else if (s.turns[s.turns.length - 1]?.role === 'user') profTurn(); else { s.status = 'answer'; updSession(); } });
 $('#ss-quit').addEventListener('click', async () => { if (await ask('Uscire senza verbale? Le risposte di questa interrogazione andranno perse.', 'Esci')) quitSession(); });
 setInterval(() => { const s = S.sess; if (s && S.view === 'session' && s.status === 'answer') $('#ss-timer').textContent = mmss((Date.now() - s.qAt) / 1000); }, 500);
