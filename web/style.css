@@ -47,8 +47,11 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .ai-chip.off{background:var(--hot);color:var(--on-hot)}
 .sess-chip{font-size:13px;font-weight:800;min-height:32px;padding:5px 12px;border-radius:999px;border:0;background:var(--hot);color:var(--on-hot)}
 @media(max-width:620px){.top nav{margin-left:0;width:100%;justify-content:space-between}.top nav button{padding:8px 7px}}
-.note{padding:10px max(5vw,16px);background:var(--pink);font-size:15px}
+.note{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;width:max-content;max-width:min(92vw,640px);padding:10px 16px;border:2px solid var(--ink);border-radius:12px;background:var(--pink);box-shadow:var(--sh);font-size:15px;pointer-events:none}
 .note.warn{background:var(--hot);color:var(--on-hot)}
+#alert{z-index:70}
+.errbox{border:2px solid var(--hot);border-radius:14px;padding:12px 14px;margin-bottom:14px;background:var(--card)}#a-body .errbox{border:0;padding:0;margin:0;background:none}
+.err-h{font-size:22px;margin:0 0 8px}.errsteps{padding-left:22px;display:grid;gap:8px}
 
 /* home */
 .hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}

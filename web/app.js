@@ -154,10 +154,42 @@ function aiFail(e) {
 
 /* ================================================================ avvisi */
 let noteT = 0;
+/* Avvisi sempre visibili, ovunque si trovi lo studente:
+   - conferme e informazioni: messaggio breve fisso in basso, che sparisce da solo;
+   - errori: finestra al centro (o dentro la finestra già aperta, mai due sovrapposte), letti dai lettori di schermo;
+   - durante l'interrogazione l'errore resta in basso: non sposta il cursore, non ferma la voce, non tocca la risposta. */
 function note(msg, warn) {
+  if (warn && msg) { fail({text: msg}); return; }
+  toast(msg, false);
+}
+function toast(msg, isErr) {
   const n = $('#note'); clearTimeout(noteT);
-  n.textContent = msg || ''; n.className = 'note' + (warn ? ' warn' : ''); n.hidden = !msg;
-  if (msg && !warn) noteT = setTimeout(() => { n.hidden = true; }, 8000);
+  n.textContent = msg || ''; n.className = 'note' + (isErr ? ' warn' : ''); n.hidden = !msg;
+  n.setAttribute('role', isErr ? 'alert' : 'status');
+  if (msg) noteT = setTimeout(() => { n.hidden = true; }, Math.min(15000, 4000 + msg.length * 60));
+}
+let errBack = null;  // dove era il cursore prima dell'errore
+function fail({title = 'Non è andata', text = '', html = '', actions = []}) {
+  if (S.view === 'session' && S.sess) { toast(text, true); return; }
+  toast('');
+  const inModal = !$('#modal').hidden;
+  if (!errBack || !document.querySelector('.errbox')) errBack = document.activeElement;
+  const body = `<h2 class="err-h" id="a-title">${esc(title)}</h2>${text ? `<p id="a-text">${esc(text)}</p>` : ''}${html}
+    <div class="row end">${actions.map(a => `<button class="btn${a.pri ? ' pri' : ''}" type="button" data-act="errGo" data-then="${a.act}">${esc(a.label)}</button>`).join('')}<button class="btn${actions.length ? '' : ' pri'}" type="button" data-act="errClose">${actions.length ? 'Chiudi' : 'Ho capito'}</button></div>`;
+  if (inModal) {
+    $('#m-body .errbox')?.remove();
+    $('#m-body').insertAdjacentHTML('afterbegin', `<div class="errbox" role="alert" aria-labelledby="a-title">${body}</div>`);
+    $('#m-body').scrollTop = 0;
+  } else {
+    $('#a-body').innerHTML = `<div class="errbox">${body}</div>`; $('#alert').hidden = false;
+  }
+  document.querySelector('.errbox [data-act]')?.focus();
+}
+function closeErr() {
+  $('#m-body .errbox')?.remove();
+  $('#alert').hidden = true; $('#a-body').innerHTML = '';
+  const back = errBack; errBack = null;
+  if (back?.isConnected) back.focus();
 }
 
 /* ================================================================ archivio */
@@ -1577,7 +1609,7 @@ async function realRead(jobs, slot) {
   const sid = S.subj, items = [], errs = [], warn = [], seen = new Set(), gone = [];
   let read = 0, stopped = false, priv = false;
   S.realBusy = true; S.realStop = false;
-  const btns = $$('#m-body .rq-modes button');
+  const btns = $$('#m-body .rq-modes button'), back = document.activeElement;
   btns.forEach(b => { b.disabled = true; });
   $('#rq-drop')?.setAttribute('aria-busy', 'true');
   for (const [label, go] of jobs) {
@@ -1598,6 +1630,7 @@ async function realRead(jobs, slot) {
   }
   S.realBusy = false;
   btns.forEach(b => { b.disabled = false; });
+  if (document.activeElement === document.body && back?.isConnected) back.focus();  // il pulsante disattivato aveva perso il cursore
   $('#rq-drop')?.removeAttribute('aria-busy');
   if (S.subj !== sid || S.view !== 'subject' || !$('#m-body .rq-modes')) {
     if (items.length) note('Domande lette, ma nel frattempo hai chiuso la finestra: riprova da «Domande d\'esame».'); return;
@@ -1606,7 +1639,14 @@ async function realRead(jobs, slot) {
   if (!items.length && !gone.length) { realFail(errs.join(' ') || 'Non ho trovato domande.', priv); return; }
   realPreview(items, {gone, read, errs: [...errs, ...warn, stopped ? 'Lettura annullata: ti mostro solo i file già letti.' : ''].filter(Boolean)});
 }
-function realFail(text, priv) { note(text, true); }
+function realFail(text, priv) {
+  if (!priv) { fail({title: 'Non riesco a leggere le domande', text}); return; }
+  fail({title: 'Questo file è privato',
+    html: `<p id="a-text">Google non lo fa aprire a Viva voce senza il tuo accesso. Hai due strade:</p>
+    <ol class="errsteps"><li><b>Condividilo.</b> Nel documento premi <b>Condividi</b>, poi in «Accesso generale» scegli <b>Chiunque abbia il link</b>. Poi premi «Riprova»: rileggo lo stesso link. Attenzione: chiunque riceva il link potrà aprire il file.</li>
+    <li><b>Scaricalo.</b> Nel documento scegli <b>File &gt; Scarica &gt; Microsoft Word</b> (per i Fogli: <b>Microsoft Excel</b>). Poi premi «Carica il file» e scegli il file scaricato.</li></ol>`,
+    actions: [{label: 'Riprova', act: 'realLink', pri: true}, {label: 'Carica il file', act: 'realPick'}]});
+}
 function realFiles(files) {
   const sid = encodeURIComponent(S.subj);
   realRead(files.map(f => [f.name, set => f.size > REAL_FILE_MAX ? Promise.reject(new Error(`«${f.name}» è troppo grande (più di 20 MB).`))
@@ -2224,6 +2264,8 @@ const ACT = {
     const sid = encodeURIComponent(S.subj);
     realRead([['Testo scritto', set => realJob(`/api/real/file?subject=${sid}&name=testo.txt`, new Blob([t], {type: 'text/plain'}), true, set)]], 'rq-p3');
   },
+  errClose: () => closeErr(),
+  errGo: b => { const then = b.dataset.then; closeErr(); ACT[then]?.(b); },
   realStop: b => {
     S.realStop = true; b.disabled = true; b.textContent = 'Annullo…';
     for (const id of S.realJobs) api('POST', `/api/jobs/${id}/cancel`).catch(() => {});
@@ -2254,7 +2296,7 @@ const ACT = {
   realCopy: async () => {
     const s = S.subjects.get(S.subj), real = realOf(s);
     try { await navigator.clipboard.writeText(`Domande vere dell'esame di ${s.name}\n\n` + real.map(q => '- ' + q).join('\n')); note('Domande copiate: incollale dove vuoi.'); }
-    catch { note('Non riesco a copiare: seleziona il testo nel riquadro e copialo a mano.', true); }
+    catch { fail({title: 'Non riesco a copiare le domande', text: 'Il browser non mi lascia usare gli appunti. Apri «Vedi e modifica», seleziona il testo e copialo a mano.', actions: [{label: 'Vedi e modifica', act: 'realEdit', pri: true}]}); }
   },
   // «Non sono d'accordo»: una correzione nuova e separata, una volta sola. Chi corregge riceve la stessa richiesta della
   // prima volta, senza sapere del ricorso né del primo voto, e senza le valutazioni parziali date durante l'interrogazione.
@@ -2329,6 +2371,7 @@ document.addEventListener('keydown', e => {
   const more = $('details.more[open]');
   if (e.key === 'Escape' && more) { more.open = false; more.querySelector('summary').focus(); return; }
   if (e.key === 'Escape' && !$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
+  if (e.key === 'Escape' && (!$('#alert').hidden || $('#m-body .errbox'))) { closeErr(); return; }
   if (e.key === 'Escape' && !$('#modal').hidden) { closeModal(); return; }
   if (S.view !== 'session' || !S.sess || !$('#modal').hidden) return;
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendAnswer(); return; }

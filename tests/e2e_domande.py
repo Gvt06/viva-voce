@@ -164,14 +164,52 @@ try:
         ok(not page.is_disabled("#rp-add"), "within the limit again")
         page.click("#m-body [data-act=close]")
 
-        print("== link Google")
-        open_q(page)
-        page.fill("#rq-url", "https://docs.google.com/document/d/PRIVATO" + "x" * 25 + "/edit")
+        print("== link Google privato, con la pagina in fondo")
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.click("#v-subject .real [data-act=realOpen]")
+        page.wait_for_selector("#m-body .rq-modes")
+        priv = "https://docs.google.com/document/d/PRIVATO" + "x" * 25 + "/edit"
+        page.fill("#rq-url", priv)
         page.click("[data-act=realLink]")
-        page.wait_for_selector("#note:has-text('File > Scarica')", timeout=20000)
-        ok(True, "private Google file: explains how to download it")
+        page.wait_for_selector("#m-body .errbox[role=alert]", timeout=20000)
+        box, vh = page.locator("#m-body .errbox").bounding_box(), page.viewport_size["height"]
+        txt = page.inner_text("#m-body .errbox")
+        ok(box["y"] >= 0 and box["y"] + 60 <= vh and "Questo file è privato" in txt and "Chiunque abbia il link" in txt
+           and "File > Scarica > Microsoft Word" in txt and "chiunque riceva il link potrà aprire" in txt,
+           f"private file: the notice is on screen, inside the window already open, with the two ways ({box})")
+        ok(page.locator("#alert").is_hidden() and page.locator(".modal:not([hidden])").count() == 1, "never two windows on top of each other")
+        ok(page.evaluate("document.activeElement.textContent") == "Riprova", "focus on «Riprova»")
         page.screenshot(path=str(OUT / "q3-google-privato.png"))
-        open_q(page) if not page.locator("#rq-url").is_visible() else None
+        page.click("#m-body .errbox [data-then=realLink]")  # rilegge lo stesso link
+        page.wait_for_selector("#m-body .errbox[role=alert]", timeout=20000)
+        ok(page.input_value("#rq-url") == priv, "«Riprova» rereads the same link, which stays in the field")
+        page.keyboard.press("Escape")
+        ok(page.locator("#m-body .errbox").count() == 0 and page.is_visible("#m-body .rq-modes"), "Esc closes the notice only")
+
+        print("== errore fuori da una finestra, con la pagina in fondo")
+        page.keyboard.press("Escape")
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('negato')); }")  # copia non riuscita
+        page.wait_for_selector("#modal", state="hidden")
+        page.wait_for_timeout(300)  # la pagina si ridisegna dopo la chiusura della finestra
+        page.evaluate("document.querySelector('#v-subject .real [data-act=realCopy]').focus({preventScroll: true})")
+        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.keyboard.press("Enter")  # da tastiera
+        page.wait_for_selector("#alert:not([hidden])", timeout=3000)
+        ab = page.locator("#a-body").bounding_box()
+        ok(ab["y"] >= 0 and ab["y"] + ab["height"] <= vh and page.evaluate("document.activeElement.dataset.act") == "errClose"
+           and "copiare" in page.inner_text("#a-body"), "error outside windows, page at the bottom: centred window on screen, focus on its button")
+        page.screenshot(path=str(OUT / "q8-errore-in-fondo.png"))
+        page.keyboard.press("Escape")
+        ok(page.is_hidden("#alert") and page.evaluate("document.activeElement.dataset.act") == "realCopy", "Esc closes it and focus goes back where it was")
+        page.evaluate("() => { navigator.clipboard.writeText = () => Promise.resolve(); }")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#note:not([hidden])", timeout=3000)
+        nb = page.locator("#note").bounding_box()
+        ok(page.get_attribute("#note", "role") == "status" and "copiate" in page.inner_text("#note") and nb["y"] + nb["height"] <= vh,
+           "confirmation: short message fixed at the bottom, on screen")
+        page.screenshot(path=str(OUT / "q9-conferma.png"))
+        open_q(page)
         print("== Google lento, poi annullato")
         page.fill("#rq-url", "https://docs.google.com/document/d/LENTO" + "x" * 25 + "/edit")
         page.click("[data-act=realLink]")

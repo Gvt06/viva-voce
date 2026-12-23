@@ -9,7 +9,7 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 | 1 | Lettura delle domande: voci brevi, elenchi di argomenti, legature rotte, niente scarti in silenzio | fatta |
 | 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | fatta |
 | 3 | Barra di caricamento condivisa, passi, «Annulla» vero | fatta |
-| 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | da fare |
+| 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | fatta |
 | 5 | Domande vere collegate agli argomenti | da fare |
 | C | Collaudi, suite completa, revisione ECC, pubblicazione | da fare |
 
@@ -64,6 +64,12 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
   - «Scaricalo» e «Carica il file».
 - Conferme e informazioni: un messaggio fisso in basso che sparisce da solo, senza coprire i pulsanti.
 - Durante l'interrogazione gli avvisi non fermano la voce.
+
+**Fase 4 fatta.**
+- `note(msg, true)` passa a `fail()`: finestra `#alert` al centro, oppure `.errbox` dentro la finestra già aperta. Durante l'interrogazione invece va in `toast` con `role=alert`.
+- `note(msg)` diventa un messaggio fisso in basso. Esc e `closeErr` riportano il cursore dov'era.
+- File Google privato: `realFail` con «Riprova» e «Carica il file».
+- Attenzione: `data-go` serve già alla navigazione. Le azioni degli errori usano `data-then`.
 
 ## Fase 5. Domande vere collegate agli argomenti
 1. L'AI collega ogni domanda a uno o più argomenti, una volta sola, e il risultato si salva nella materia. Poi ricollega solo le domande nuove o gli argomenti cambiati. Lo studente può correggere.
