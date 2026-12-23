@@ -5,6 +5,12 @@ import re
 
 
 def respond(system: str, text: str, n_images: int = 0) -> str:
+    if "Trovi le domande d'esame" in system:  # domande vere da un file: copia le righe con «?» e ne inventa una
+        if n_images:
+            return json.dumps({"domande": ["Cosa mostra la curva di dissociazione dell'emoglobina?"]}, ensure_ascii=False)
+        body = text.split("<<<INIZIO FILE>>>")[-1].split("<<<FINE FILE>>>")[0]
+        found = [m.strip() for line in body.splitlines() for m in re.findall(r"[^.!?|]*\?", line) if len(m.strip()) > 10]
+        return json.dumps({"domande": found + ["Mi parli della pompa sodio-potassio nel tessuto osseo inventata?"]}, ensure_ascii=False)
     if "Costruisci le schede degli argomenti" in text and "raccolta di immagini" in text:
         figs = re.findall(r"^\[(F\d+)\]", text, re.M)
         existing = re.findall(r"^\[(T\d+)\]", text, re.M)

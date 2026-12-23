@@ -1,0 +1,155 @@
+"""Collaudo nel browser delle domande vere da file e da link Google (finto Claude Code, Google finto).
+Più file scelti insieme, file trascinato, anteprima con caselle e testo modificabile, «Aggiungi N domande»,
+limite di 200 detto prima, link Google privato spiegato.
+Uso: python tests/e2e_domande.py <cartella-screenshot>"""
+import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import base64
+import http.server
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-domande-"))
+
+
+class FakeGoogle(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if "/PRIVATO" in self.path:
+            self.send_response(302)
+            self.send_header("Location", "https://accounts.google.com/ServiceLogin")
+            self.end_headers()
+            return
+        body = "Cos'è la pressione oncotica?\nDescriva la pompa sodio-potassio\n".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+g = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeGoogle)
+threading.Thread(target=g.serve_forever, daemon=True).start()
+PORT = 8824
+env = dict(os.environ, VIVAVOCE_HOME=str(TMP / "dati"), VIVAVOCE_GOOGLE_BASE=f"http://127.0.0.1:{g.server_address[1]}",
+           PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"], FAKE_CLAUDE_PY=sys.executable,
+           FAKE_CLAUDE_LOG=str(TMP / "claude.log"))
+srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+URL = f"http://127.0.0.1:{PORT}/"
+for _ in range(50):
+    try:
+        urllib.request.urlopen(URL + "api/ping", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.2)
+fails = []
+
+
+def ok(c, m):
+    print(("  ok: " if c else "  FAIL: ") + m, flush=True)
+    if not c:
+        fails.append(m)
+
+
+def put_subject(tok, real):
+    req = urllib.request.Request(URL + "api/doc/subjects/subj-e", method="PUT", headers={"X-VV-Token": tok, "Content-Type": "application/json"},
+                                 data=json.dumps({"id": "subj-e", "name": "Fisiologia", "real": real}).encode())
+    urllib.request.urlopen(req).read()
+
+
+LIST = "1) Cos'è la gittata cardiaca?\n2) Mi parli della legge di Frank-Starling\n".encode()
+PROSE = ("Appunti dell'appello. Mario Rossi: Cos'è il riflesso barocettivo? Poi siamo passati al rene. "
+         "Come si regola la filtrazione glomerulare? (prof. Verdi)").encode()
+
+try:
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    put_subject(tok, ["Mi parli della legge di Frank-Starling"])
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        page = b.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(URL)
+        page.click("#v-home .card [data-act=open]")
+        page.wait_for_selector("#rq-drop")
+
+        print("== più file insieme")
+        page.set_input_files("#rq-files", [{"name": "elenco.txt", "mimeType": "text/plain", "buffer": LIST},
+                                           {"name": "appunti.txt", "mimeType": "text/plain", "buffer": PROSE}])
+        page.wait_for_selector("#m-title:has-text('trovate')", timeout=30000)
+        vals = [page.locator(".rq-prev .rp-t >> nth=%d" % i).input_value() for i in range(page.locator(".rq-prev .rp-t").count())]
+        ok(vals == ["Cos'è la gittata cardiaca?", "Cos'è il riflesso barocettivo?", "Come si regola la filtrazione glomerulare?"],
+           f"preview: list read, AI questions kept, names and invented question gone, saved one not repeated: {vals}")
+        body = page.inner_text("#m-body")
+        ok("già salvata" in body and "non è nel file" in body, "preview says what was removed and why")
+        ok(page.inner_text("#rp-add") == "Aggiungi 3 domande", "button counts the questions")
+        page.screenshot(path=str(OUT / "q1-anteprima.png"))
+        page.uncheck("#rp-c0")
+        page.fill("#rp-t1", "Cos'è il riflesso barocettivo e a cosa serve?")
+        ok(page.inner_text("#rp-add") == "Aggiungi 2 domande", "unchecking updates the count")
+        page.click("#rp-add")
+        page.wait_for_selector("#modal", state="hidden")
+        saved = page.input_value("#rq").split("\n")
+        ok(saved == ["Mi parli della legge di Frank-Starling", "Cos'è il riflesso barocettivo e a cosa serve?", "Come si regola la filtrazione glomerulare?"],
+           f"added to the existing ones, with the edit, without the unchecked one: {saved}")
+        st = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
+        ok(not st.get("materials") and not st.get("topics"), "no study material and no topics created")
+
+        print("== file trascinato e immagine")
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
+        dt = page.evaluate_handle("""(b64) => { const dt = new DataTransfer(); const bin = atob(b64);
+            const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+            dt.items.add(new File([u], 'lavagna.png', {type: 'image/png'})); return dt; }""", base64.b64encode(png).decode())
+        page.dispatch_event("#rq-drop", "dragover", {"dataTransfer": dt})
+        page.dispatch_event("#rq-drop", "drop", {"dataTransfer": dt})
+        page.wait_for_selector("#m-title:has-text('trovata')", timeout=30000)
+        ok(page.locator(".rq-prev .pill.warn").count() == 1 and "vanno ricontrollate" in page.inner_text("#m-body"),
+           "dropped image: question marked «da ricontrollare»")
+        page.screenshot(path=str(OUT / "q2-immagine.png"))
+        page.click("#m-body [data-act=close]")
+
+        print("== limite di 200")
+        put_subject(tok, [f"Domanda salvata numero {k}?" for k in range(199)])
+        page.reload()
+        page.click("#v-home .card [data-act=open]")
+        page.wait_for_selector("#rq-drop")
+        page.set_input_files("#rq-files", [{"name": "elenco.txt", "mimeType": "text/plain", "buffer": LIST}])
+        page.wait_for_selector("#rp-add", timeout=30000)
+        ok(page.is_disabled("#rp-add") and "ne entrano ancora 1" in page.inner_text("#rp-room"), "over the limit: said before adding")
+        page.uncheck("#rp-c1")
+        ok(not page.is_disabled("#rp-add"), "within the limit again")
+        page.click("#m-body [data-act=close]")
+
+        print("== link Google")
+        page.fill("#rq-url", "https://docs.google.com/document/d/PRIVATO" + "x" * 25 + "/edit")
+        page.click("[data-act=realLink]")
+        page.wait_for_selector("#note:has-text('File > Scarica')", timeout=20000)
+        ok(True, "private Google file: explains how to download it")
+        page.screenshot(path=str(OUT / "q3-google-privato.png"))
+        page.fill("#rq-url", "https://docs.google.com/document/d/PUBBLICO" + "x" * 25 + "/edit?usp=sharing")
+        page.click("[data-act=realLink]")
+        page.wait_for_selector("#m-title:has-text('trovate')", timeout=20000)
+        ok(page.locator(".rq-prev .rp-t").count() == 2, "shared Google Doc read")
+        page.click("#m-body [data-act=close]")
+        page.screenshot(path=str(OUT / "q4-riquadro.png"), full_page=True)
+        ok(not errors, f"no page errors: {errors}")
+        b.close()
+finally:
+    srv.terminate()
+    g.shutdown()
+print("RESULT:", "ALL OK" if not fails else f"{len(fails)} FAILED")
+sys.exit(1 if fails else 0)

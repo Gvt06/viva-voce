@@ -1528,13 +1528,78 @@ function daysHTML() {
 function figGrid(figs) {
   return `<div class="figs">${figs.map(f => `<figure class="fig"><button type="button" data-act="zoom" data-id="${esc(f.id)}" aria-label="Ingrandisci ${esc(f.title || 'figura')}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}</figcaption></figure>`).join('')}</div>`;
 }
+const REAL_ACCEPT = '.pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.png,.jpg,.jpeg';
+const REAL_FILE_MAX = 20 * 1024 * 1024;
+const realKey = q => q.toLowerCase().replace(/[^\p{L}\p{N}<>=+−%]+/gu, ' ').trim();  // come _qnorm: «< 60» e «> 60» sono diverse
+/* Domande da file o da link: il server le legge e le controlla, qui si sceglie cosa tenere. Niente si salva prima di «Aggiungi». */
+async function realRead(jobs) {
+  if (S.realBusy) { note('Sto ancora leggendo le domande: aspetta un momento.'); return; }
+  const sid = S.subj, items = [], errs = [], warn = [], seen = new Set();
+  let dropped = 0, dups = 0;
+  S.realBusy = true;
+  $('#rq-drop')?.setAttribute('aria-busy', 'true');
+  note(jobs.length > 1 ? `Leggo ${jobs.length} file…` : 'Leggo le domande…');
+  for (const [label, go] of jobs) {
+    try {
+      const r = await go();
+      dropped += r.dropped || 0; dups += r.dups || 0; warn.push(...(r.warn || []));
+      for (const q of r.questions || []) {
+        if (seen.has(realKey(q))) { dups++; continue; }
+        seen.add(realKey(q)); items.push({q, check: r.via === 'immagine', from: label});
+      }
+    } catch (e) { errs.push(e.message); }
+  }
+  S.realBusy = false;
+  $('#rq-drop')?.removeAttribute('aria-busy');
+  if (S.subj !== sid || S.view !== 'subject' || !$('#modal').hidden) {
+    note(items.length ? 'Domande lette, ma nel frattempo hai cambiato schermata: riprova dalla materia.' : '', !!items.length); return;
+  }
+  if (!items.length) { note(errs.join(' ') || (dups ? 'Queste domande ci sono già tutte.' : 'Non ho trovato domande.'), !!errs.length); return; }
+  note('');
+  realPreview(items, {dropped, dups, errs: [...errs, ...warn]});
+}
+function realFiles(files) {
+  const sid = encodeURIComponent(S.subj);
+  realRead(files.map(f => [f.name, () => f.size > REAL_FILE_MAX ? Promise.reject({message: `«${f.name}» è troppo grande (più di 20 MB).`})
+    : api('POST', `/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true)]));
+}
+function realPreview(items, info) {
+  const s = S.subjects.get(S.subj);
+  // il posto libero conta anche le righe non ancora salvate del riquadro, che «Aggiungi» salva insieme
+  S.realPrev = {items, room: Math.max(0, REAL_MAX - realLines(S.realDrafts?.[s.id] ?? realOf(s).join('\n')).real.length)};
+  const said = [info.dups ? `${plural(info.dups, 'domanda era già salvata o doppia', 'domande erano già salvate o doppie')}: tolte.` : '',
+    info.dropped ? `${plural(info.dropped, "domanda proposta dall'AI non è nel file", "domande proposte dall'AI non sono nel file")}: scartate.` : '',
+    ...info.errs].filter(Boolean);
+  openModal(`<h2 id="m-title">${plural(items.length, 'domanda trovata', 'domande trovate')}</h2>
+    <p class="small">Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
+    ${said.map(x => `<p class="small mute">${esc(x)}</p>`).join('')}
+    ${items.some(it => it.check) ? '<p class="small warn-t">Le domande lette da foto o scansioni vanno ricontrollate: confrontale con l\'immagine.</p>' : ''}
+    <ul class="rq-prev">${items.map((it, i) => `<li><input type="checkbox" id="rp-c${i}" data-rp="${i}" checked aria-label="Tieni la domanda ${i + 1}"><label class="sr" for="rp-t${i}">Domanda ${i + 1}</label><input class="rp-t" id="rp-t${i}" data-rp="${i}" value="${esc(it.q)}" maxlength="${REAL_LEN}">${it.check ? '<span class="pill warn">da ricontrollare</span>' : ''}</li>`).join('')}</ul>
+    <p class="small" id="rp-room" role="status"></p>
+    <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="realAdd" id="rp-add">Aggiungi</button></div>`);
+  realCount();
+}
+function realPicked() {
+  return S.realPrev.items.map((_, i) => $(`#rp-c${i}`)?.checked ? $(`#rp-t${i}`).value.replace(/\s+/g, ' ').trim() : '').filter(Boolean);
+}
+function realCount() {
+  const n = realPicked().length, room = S.realPrev.room, over = n - room, b = $('#rp-add');
+  if (!b) return;
+  b.textContent = n === 1 ? 'Aggiungi 1 domanda' : `Aggiungi ${n} domande`;
+  b.disabled = !n || over > 0;
+  $('#rp-room').textContent = over > 0 ? `Il limite è ${REAL_MAX} domande per materia: ne entrano ancora ${room}. Togli la spunta ad almeno ${over}.` : '';
+  $('#rp-room').className = 'small' + (over > 0 ? ' err-t' : '');
+}
 function realBox(s) {
   const saved = realOf(s), v = S.realDrafts?.[s.id] ?? saved.join('\n');
   return `<section class="real" aria-labelledby="rq-h"><h2 id="rq-h">Domande vere degli esami</h2>
     <p class="small mute" id="rq-d">Le domande che il docente ha fatto davvero, una per riga (fino a ${REAL_MAX}). In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali; le altre vengono dagli argomenti. Puoi condividerle senza le slide.</p>
     <label class="sr" for="rq">Domande vere, una per riga</label>
     <textarea id="rq" rows="5" aria-describedby="rq-d" placeholder="Per esempio: Mi disegni il diagramma di Wiggers e mi spieghi quando si apre la valvola aortica.">${esc(v)}</textarea>
-    <div class="row"><button class="btn sm pri" type="button" data-act="realSave">Salva le domande</button>${saved.length ? `<button class="btn sm" type="button" data-act="realCopy">Copia le domande (${saved.length})</button>` : ''}</div></section>`;
+    <div class="row"><button class="btn sm pri" type="button" data-act="realSave">Salva le domande</button>${saved.length ? `<button class="btn sm" type="button" data-act="realCopy">Copia le domande (${saved.length})</button>` : ''}</div>
+    <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}"><b>Aggiungi da file</b><span>Trascinali qui o sceglili, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot. Si aggiungono a quelle che hai; il file non viene conservato.</span></label>
+    <div class="rq-link"><label for="rq-url">Incolla un link Google</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn sm" type="button" data-act="realLink">Leggi il link</button></div>
+    <p class="small mute" id="rq-url-d">Documenti o Fogli Google condivisi con «Chiunque abbia il link». Viva voce non accede al tuo account Google.</p></div></section>`;
 }
 function renderSubject() {
   if (busyField('subject')) return;  // «Altro» aperto: non lo chiudo con un nuovo disegno
@@ -2070,6 +2135,21 @@ const ACT = {
     const extra = [cut ? `${plural(cut, 'domanda accorciata', 'domande accorciate')} a ${REAL_LEN} caratteri` : '', dropped ? `${dropped} oltre le ${REAL_MAX} non salvate` : ''].filter(Boolean).join(', ');
     note((real.length ? `${plural(real.length, 'domanda vera salvata', 'domande vere salvate')}.` : 'Domande vere tolte.') + (extra ? ` Attenzione: ${extra}.` : ''));
   },
+  realLink: () => {
+    if (!$('#rq-url')) return;
+    const url = $('#rq-url').value.trim();
+    if (!url) { note('Incolla prima il link del documento o del foglio Google.', true); $('#rq-url').focus(); return; }
+    realRead([['il link Google', () => api('POST', `/api/real/google?subject=${encodeURIComponent(S.subj)}`, {url})]]);
+  },
+  realAdd: async () => {
+    const s = S.subjects.get(S.subj), picked = realPicked(); if (!s || !picked.length) return;
+    const base = S.realDrafts?.[s.id] ?? realOf(s).join('\n');  // con le modifiche non ancora salvate del riquadro
+    const {real} = realLines([base, ...picked].join('\n'));
+    if (!await put('subjects', {...s, real})) return;
+    delete S.realDrafts?.[s.id]; S.realPrev = null; closeModal(); renderSubject();
+    const added = real.length - realLines(base).real.length;
+    note(added ? `${plural(added, 'domanda aggiunta', 'domande aggiunte')}.` : 'Erano già tutte tra le tue domande.');
+  },
   realCopy: async () => {
     const s = S.subjects.get(S.subj), real = realOf(s);
     try { await navigator.clipboard.writeText(`Domande vere dell'esame di ${s.name}\n\n` + real.map(q => '- ' + q).join('\n')); note('Domande copiate: incollale dove vuoi.'); }
@@ -2121,13 +2201,15 @@ document.addEventListener('change', e => {
   if (t.id === 'su-subj') { const sid = t.value; S.cfg = {...S.cfg, subjectId: sid, picked: [], preview: [], key: '', style: S.subjects.get(sid)?.style || 'equilibrato'}; renderSetup(true); }
   else if (t.id === 'h-subj') S.homeQ.sid = t.value;
   else if (t.id === 'h-files') { const fs = [...t.files]; t.value = ''; if (fs.length) startFiles(fs); }
+  else if (t.id === 'rq-files') { const fs = [...t.files]; t.value = ''; if (fs.length) realFiles(fs); }
+  else if (t.dataset.rp !== undefined && t.type === 'checkbox') realCount();
   else if (t.dataset.pick) { const c = S.cfg, id = t.dataset.pick; c.picked = t.checked ? [...new Set([...c.picked, id])] : c.picked.filter(x => x !== id); renderSetup(true); }
 });
 // file trascinati: la zona della home li accoglie (la pagina si ridisegna, quindi gli eventi passano dal documento);
 // fuori da ogni zona li fermo, altrimenti il browser apre il PDF al posto di Viva voce
 for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev, e => {
   if (!e.dataTransfer?.types?.includes('Files')) return;
-  const z = e.target.closest?.('#h-drop');
+  const z = e.target.closest?.('#h-drop, #rq-drop');
   if (!z) {
     if (ev !== 'dragleave' && !e.target.closest?.('.drop')) { e.preventDefault(); if (ev === 'dragover') e.dataTransfer.dropEffect = 'none'; }
     return;
@@ -2135,7 +2217,7 @@ for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev
   e.preventDefault();
   if (ev === 'dragleave' && z.contains(e.relatedTarget)) return;
   z.classList.toggle('over', ev === 'dragover');
-  if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) startFiles(fs); }
+  if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) (z.id === 'rq-drop' ? realFiles : startFiles)(fs); }
 });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
@@ -2157,6 +2239,8 @@ $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
 $('#v-subject').addEventListener('input', e => { if (e.target.id === 'rq') S.realDrafts = {...S.realDrafts, [S.subj]: e.target.value}; });
+$('#m-body').addEventListener('input', e => { if (e.target.classList.contains('rp-t')) realCount(); });
+$('#v-subject').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'rq-url') { e.preventDefault(); ACT.realLink(); } });
 $('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
 $('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? La fascia di voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });

@@ -15,7 +15,7 @@ a = Analysis(
     [str(ROOT / "vivavoce.py")],
     pathex=[str(ROOT)],
     datas=[(str(ROOT / "web"), "web"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "LICENZE-TERZE.md"), ".")],
-    hiddenimports=["vv", "vv.server", "vv.store", "vv.ai", "vv.chatgpt", "vv.azure", "vv.ingest", "vv.voce", "docx"],
+    hiddenimports=["vv", "vv.server", "vv.store", "vv.ai", "vv.chatgpt", "vv.azure", "vv.domande", "vv.ingest", "vv.voce", "docx"],
     excludes=["tkinter", "matplotlib", "numpy", "PIL", "IPython", "pytest", "playwright"],
     noarchive=False,
 )
