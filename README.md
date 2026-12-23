@@ -51,10 +51,14 @@ Se sul computer c'è una chiave API di Anthropic (`ANTHROPIC_API_KEY`), Claude C
 
 Viva voce non vede la tua password. Il collegamento resta salvato solo sul tuo computer, e con «Esci» lo cancelli. Con Plus il limite delle 5 ore vale anche per le altre app che usano il tuo piano; l'uso si controlla in «Gestisci l'uso».
 
+Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo dice e ti propone un'AI gratuita.
+
 **Gemini** (gratis)
 
 1. Apri [aistudio.google.com/apikey](https://aistudio.google.com/apikey), accedi con Google e crea una chiave.
 2. Copia la chiave. In Viva voce vai su Impostazioni, incollala e premi «Salva chiave».
+
+Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.
 
 I limiti giornalieri sono bassi. Inoltre Google può usare i testi inviati per migliorare i propri servizi.
 
@@ -66,7 +70,7 @@ I limiti giornalieri sono bassi. Inoltre Google può usare i testi inviati per m
 4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
 5. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
 
-**Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali. Con «Copia le domande» le mandi agli amici, anche senza le slide.
+**Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali. Con «Copia le domande» le mandi agli amici, anche senza le slide. Con «Aggiungi da file» le prendi da un PDF, un Word, un Excel, un file di testo o una foto, oppure da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato.
 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».
 

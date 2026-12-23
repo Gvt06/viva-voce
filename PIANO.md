@@ -202,11 +202,11 @@ Sul ramo `lavoro-in-corso`. Su `main` solo quando i due `.dmg` della 1.5.0 sono 
 
 | Parte | Cosa | Stato |
 |---|---|---|
-| A | ChatGPT: account gratuito rifiutato, client conservato, messaggio chiaro, codice tolto dalla barra | da fare |
-| B | Domande vere da file e da link Google, con anteprima | da fare |
-| C | Collaudi: OpenAI finto, un file per formato, Google finto, interfaccia | da fare |
+| A | ChatGPT: account gratuito rifiutato, client conservato, messaggio chiaro, codice tolto dalla barra | fatta |
+| B | Domande vere da file e da link Google, con anteprima | fatta |
+| C | Collaudi: OpenAI finto, un file per formato, Google finto, interfaccia | fatta |
 | D | Suite completa e pubblicazione | da fare |
-| E | Gemini: la chiave gratuita di AI Studio, non l'abbonamento | da fare |
+| E | Gemini: la chiave gratuita di AI Studio, non l'abbonamento | fatta |
 
 ## Piano
 
@@ -246,6 +246,27 @@ Sul ramo `lavoro-in-corso`. Su `main` solo quando i due `.dmg` della 1.5.0 sono 
   - `.xlsx` con zip bomb ed entità;
   - link Google valido, privato, con reindirizzamento fuori da Google, e non Google (con `tests/fake_google.py`).
 - `tests/e2e_domande.py`: file scelti e trascinati, anteprima, modifica, «Aggiungi N domande», link Google, screenshot.
+
+**Come è andata**
+
+- **A.** Fatto come da piano.
+  - Il finto OpenAI ha la modalità `free` (`invalid_grant`), e `/test/mode` serve ai collaudi nel browser.
+  - L'avviso «Usa un'AI gratuita» compare solo se il rifiuto arriva all'accesso, non se arriva più tardi a metà uso (`loginCode`).
+- **B.** Fatto con `vv/domande.py` e le rotte `/api/real/file` e `/api/real/google`. Le revisioni ECC (codice e sicurezza) hanno trovato problemi, tutti corretti.
+  - Uno zip con dimensioni dichiarate false si leggeva tutto in memoria. Ora ogni parte si legge a pezzi, anche nei `.docx`, prima di passarli a python-docx.
+  - Un XML in UTF-16 sfuggiva al controllo sul DOCTYPE: ora si rifiuta.
+  - Le stringhe condivise di Excel potevano moltiplicare il testo: ora ci sono limiti per cella e per file.
+  - La pulizia dei nomi toglieva termini come «Nodo Senoatriale:» e sigle come «E. coli».
+    - Ora un nome si toglie solo con un titolo (Prof., Dott.ssa) o con un nome proprio italiano davanti.
+    - Dopo il «?» si toglie solo un'aggiunta tra parentesi, con un trattino e un nome, o una data.
+  - Con Groq o OpenRouter le foto finivano a un'AI che non vede le immagini, e le domande erano inventate. Ora si usa solo un'AI che vede le immagini, altrimenti c'è un messaggio chiaro.
+  - Abbreviazioni («vs.», «ecc.») e domande andate a capo nei PDF non rompono più l'elenco.
+  - Il limite di 200 tiene conto anche delle righe non ancora salvate del riquadro.
+- **Limiti noti.**
+  - All'AI vanno al massimo 60.000 caratteri del file e 8 pagine scansionate; l'anteprima lo dice.
+  - Il testo del file, nomi compresi, arriva all'AI collegata prima della pulizia.
+- **C.** Collaudi nuovi: `tests/test_domande.py` e `tests/e2e_domande.py`, più i casi nuovi in `test_chatgpt.py` ed `e2e_chatgpt.py`. Suite completa: TUTTO OK.
+- **D.** Il `.dmg` Apple Silicon della 1.5.0 è stato annullato ai 3 tentativi automatici per mancanza di server Mac. Poi è stato rilanciato a mano una volta.
 
 **E. Gemini**
 - Nella scheda c'è scritto: «Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.»

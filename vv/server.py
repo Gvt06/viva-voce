@@ -37,7 +37,7 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 
 
 def open_url(url: str) -> None:
