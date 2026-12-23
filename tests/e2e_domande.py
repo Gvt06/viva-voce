@@ -94,8 +94,13 @@ try:
         vals = [page.locator(".rq-prev .rp-t >> nth=%d" % i).input_value() for i in range(page.locator(".rq-prev .rp-t").count())]
         ok(vals == ["Cos'è la gittata cardiaca?", "Cos'è il riflesso barocettivo?", "Come si regola la filtrazione glomerulare?"],
            f"preview: list read, AI questions kept, names and invented question gone, saved one not repeated: {vals}")
+        page.click(".rp-gone summary")
         body = page.inner_text("#m-body")
-        ok("già salvata" in body and "non è nel file" in body, "preview says what was removed and why")
+        ok("Lette 5, tenute 3, scartate 2" in body and "c'è già" in body and "non è nel file" in body,
+           f"preview: read, kept, discarded, and why ({body[:120]!r})")
+        page.click("[data-act=realRecover] >> nth=1")  # la domanda inventata dall'AI: la recupero e poi la tolgo
+        ok(page.locator(".rq-prev .rp-t").count() == 4 and page.inner_text("#rp-add") == "Aggiungi 4 domande", "«Recupera» puts it back in the list")
+        page.uncheck("#rp-c3")
         ok(page.inner_text("#rp-add") == "Aggiungi 3 domande", "button counts the questions")
         page.screenshot(path=str(OUT / "q1-anteprima.png"))
         page.uncheck("#rp-c0")

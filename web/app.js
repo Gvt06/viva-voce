@@ -1535,17 +1535,19 @@ const realKey = q => q.toLowerCase().replace(/[^\p{L}\p{N}<>=+−%]+/gu, ' ').tr
 async function realRead(jobs) {
   if (S.realBusy) { note('Sto ancora leggendo le domande: aspetta un momento.'); return; }
   const sid = S.subj, items = [], errs = [], warn = [], seen = new Set();
-  let dropped = 0, dups = 0;
+  const gone = [];
+  let read = 0;
   S.realBusy = true;
   $('#rq-drop')?.setAttribute('aria-busy', 'true');
   note(jobs.length > 1 ? `Leggo ${jobs.length} file…` : 'Leggo le domande…');
   for (const [label, go] of jobs) {
     try {
       const r = await go();
-      dropped += r.dropped || 0; dups += r.dups || 0; warn.push(...(r.warn || []));
+      read += r.read || 0; warn.push(...(r.warn || []));
+      gone.push(...(r.discarded || []));
       for (const q of r.questions || []) {
-        if (seen.has(realKey(q))) { dups++; continue; }
-        seen.add(realKey(q)); items.push({q, check: r.via === 'immagine', from: label});
+        if (seen.has(realKey(q))) { gone.push({q, why: 'doppia: è anche in un altro file'}); continue; }
+        seen.add(realKey(q)); items.push({q, check: r.via === 'immagine', marks: r.marks?.[q] || []});
       }
     } catch (e) { errs.push(e.message); }
   }
@@ -1554,27 +1556,33 @@ async function realRead(jobs) {
   if (S.subj !== sid || S.view !== 'subject' || !$('#modal').hidden) {
     note(items.length ? 'Domande lette, ma nel frattempo hai cambiato schermata: riprova dalla materia.' : '', !!items.length); return;
   }
-  if (!items.length) { note(errs.join(' ') || (dups ? 'Queste domande ci sono già tutte.' : 'Non ho trovato domande.'), !!errs.length); return; }
+  if (!items.length && !gone.length) { note(errs.join(' ') || 'Non ho trovato domande.', !!errs.length); return; }
   note('');
-  realPreview(items, {dropped, dups, errs: [...errs, ...warn]});
+  realPreview(items, {gone, read, errs: [...errs, ...warn]});
 }
 function realFiles(files) {
   const sid = encodeURIComponent(S.subj);
   realRead(files.map(f => [f.name, () => f.size > REAL_FILE_MAX ? Promise.reject({message: `«${f.name}» è troppo grande (più di 20 MB).`})
     : api('POST', `/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true)]));
 }
+const RP_MARK = {riparata: 'riparata', incerta: 'incerta'};
+function rpRow(it, i) {
+  const pills = [it.check ? 'da ricontrollare' : '', ...(it.marks || []).map(m => RP_MARK[m] || '')].filter(Boolean);
+  return `<li><input type="checkbox" id="rp-c${i}" data-rp="${i}" checked aria-label="Tieni la domanda ${i + 1}"><label class="sr" for="rp-t${i}">Domanda ${i + 1}</label><input class="rp-t" id="rp-t${i}" data-rp="${i}" value="${esc(it.q)}" maxlength="${REAL_LEN}">${pills.map(p => `<span class="pill warn">${p}</span>`).join('')}</li>`;
+}
 function realPreview(items, info) {
-  const s = S.subjects.get(S.subj);
+  const s = S.subjects.get(S.subj), gone = info.gone || [];
   // il posto libero conta anche le righe non ancora salvate del riquadro, che «Aggiungi» salva insieme
-  S.realPrev = {items, room: Math.max(0, REAL_MAX - realLines(S.realDrafts?.[s.id] ?? realOf(s).join('\n')).real.length)};
-  const said = [info.dups ? `${plural(info.dups, 'domanda era già salvata o doppia', 'domande erano già salvate o doppie')}: tolte.` : '',
-    info.dropped ? `${plural(info.dropped, "domanda proposta dall'AI non è nel file", "domande proposte dall'AI non sono nel file")}: scartate.` : '',
-    ...info.errs].filter(Boolean);
+  S.realPrev = {items, gone, room: Math.max(0, REAL_MAX - realLines(S.realDrafts?.[s.id] ?? realOf(s).join('\n')).real.length)};
+  const marks = new Set(items.flatMap(it => it.marks || []));
   openModal(`<h2 id="m-title">${plural(items.length, 'domanda trovata', 'domande trovate')}</h2>
-    <p class="small">Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
-    ${said.map(x => `<p class="small mute">${esc(x)}</p>`).join('')}
+    <p class="small"><b>Lette ${info.read || items.length + gone.length}, tenute ${items.length}, scartate ${gone.length}.</b> Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
+    ${info.errs.map(x => `<p class="small mute">${esc(x)}</p>`).join('')}
     ${items.some(it => it.check) ? '<p class="small warn-t">Le domande lette da foto o scansioni vanno ricontrollate: confrontale con l\'immagine.</p>' : ''}
-    <ul class="rq-prev">${items.map((it, i) => `<li><input type="checkbox" id="rp-c${i}" data-rp="${i}" checked aria-label="Tieni la domanda ${i + 1}"><label class="sr" for="rp-t${i}">Domanda ${i + 1}</label><input class="rp-t" id="rp-t${i}" data-rp="${i}" value="${esc(it.q)}" maxlength="${REAL_LEN}">${it.check ? '<span class="pill warn">da ricontrollare</span>' : ''}</li>`).join('')}</ul>
+    ${marks.has('riparata') ? '<p class="small warn-t">«riparata»: il PDF aveva lettere rotte («An/bio/ci»), ricostruite da Viva voce. Controlla che il testo sia giusto.</p>' : ''}
+    ${marks.has('incerta') ? '<p class="small mute">«incerta»: nel file c\'era «(?)», chi l\'ha scritta non ne era sicuro.</p>' : ''}
+    <ul class="rq-prev">${items.map(rpRow).join('')}</ul>
+    ${gone.length ? `<details class="rp-gone"${items.length ? '' : ' open'}><summary>Scartate (${gone.length}): vedi perché</summary><ul>${gone.map((g, k) => `<li id="rg${k}"><span>${esc(g.q)}</span> <span class="small mute">${esc(g.why)}</span> <button class="btn sm" type="button" data-act="realRecover" data-k="${k}">Recupera</button></li>`).join('')}</ul></details>` : ''}
     <p class="small" id="rp-room" role="status"></p>
     <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="realAdd" id="rp-add">Aggiungi</button></div>`);
   realCount();
@@ -2134,6 +2142,14 @@ const ACT = {
     delete S.realDrafts?.[s.id]; renderSubject();
     const extra = [cut ? `${plural(cut, 'domanda accorciata', 'domande accorciate')} a ${REAL_LEN} caratteri` : '', dropped ? `${dropped} oltre le ${REAL_MAX} non salvate` : ''].filter(Boolean).join(', ');
     note((real.length ? `${plural(real.length, 'domanda vera salvata', 'domande vere salvate')}.` : 'Domande vere tolte.') + (extra ? ` Attenzione: ${extra}.` : ''));
+  },
+  realRecover: b => {
+    const P = S.realPrev, g = P?.gone[+b.dataset.k]; if (!g) return;
+    const i = P.items.length;
+    P.items.push({q: g.q, marks: []});
+    $('#m-body .rq-prev').insertAdjacentHTML('beforeend', rpRow(P.items[i], i));
+    $(`#rg${b.dataset.k}`)?.remove();
+    realCount(); $(`#rp-t${i}`).focus();
   },
   realLink: () => {
     if (!$('#rq-url')) return;

@@ -66,6 +66,7 @@ class Read:
     def __init__(self, text: str = "", rows: list[list[str]] | None = None, images: list[Path] | None = None, tmp: Path | None = None):
         self.text, self.rows, self.images, self.tmp = text, rows or [], images or [], tmp
         self.warn: list[str] = []
+        self.fixed: set[str] = set()  # parole riparate (legature rotte del PDF)
 
 
 def is_question(s: str) -> bool:
@@ -119,8 +120,84 @@ def _unwrap(lines: list[str]) -> list[str]:
     return out
 
 
-def as_list(r: Read) -> list[str] | None:
-    """Le domande, se il file è già un elenco con una domanda per riga (o per riga di tabella); altrimenti None."""
+_PAGE = re.compile(r"\[Pagina \d+\]")
+# «12. Shigella», «12) Shigella», «12 Shigella», o «12» da solo con il testo nella riga sotto. Non «2,3-DPG».
+_NUM = re.compile(r"^\s*(\d{1,3})(?:[.)]\s*|\s+|$)(.*)$")
+_UNSURE = re.compile(r"\s*\(\s*\?\s*\)\s*")
+_UNKNOWN = re.compile(r"^[xX]+$|^[?]+$|^[-–—]+$")
+_WORD = r"A-Za-zÀ-ÖØ-öø-ÿ"
+
+
+def _repair_token(tok: str, kind: str) -> str | None:
+    """«An/bio/ci» → «Antibiotici», «Meningi/» → «Meningiti», «ba:erica» → «batterica». None se non è un difetto."""
+    lead = re.match(r"^(?:.*['’])?", tok).group(0)  # «dell'an/biogramma»: l'apostrofo e ciò che precede restano
+    if lead:
+        rest = _repair_token(tok[len(lead):], kind) if tok[len(lead):] else None
+        return lead + rest if rest else None
+    core = tok.rstrip(",.;)]")
+    if kind == "/":
+        parts = core.split("/")
+        if len(parts) < 2 or not all(re.fullmatch(f"[{_WORD}]+", x) for x in parts[:-1]) or not re.fullmatch(f"[{_WORD}]*", parts[-1]):
+            return None
+        if parts[-1] == "" and len(parts) == 2 and len(parts[0]) < 3:
+            return None
+        if len(parts) == 2 and parts[-1] and all(len(x) <= 3 for x in parts):  # «e/o», «mg/dl», «km/h»: barre vere
+            return None
+        return "ti".join(parts) + tok[len(core):]
+    if not re.fullmatch(f"[{_WORD}]+:[{_WORD}:]*[{_WORD}]", core) or not core.split(":")[1][:1].islower():
+        return None
+    return core.replace(":", "tt") + tok[len(core):]
+
+
+def repair(text: str) -> tuple[str, set[str]]:
+    """Legature rotte di alcuni PDF: «/» al posto di «ti», «:» al posto di «tt». Si riparano solo se il difetto
+    si ripete nel file (almeno due parole), così una barra o due punti veri isolati restano com'erano."""
+    fixed: set[str] = set()
+    for kind in ("/", ":"):
+        toks = [t for t in re.findall(r"\S+", text) if kind in t and _repair_token(t, kind)]
+        if len(toks) < 2:
+            continue
+
+        def fix(m, kind=kind):
+            new = _repair_token(m.group(0), kind)
+            if new is None:
+                return m.group(0)
+            fixed.add(new.rstrip(",.;)]"))
+            return new
+        text = re.sub(r"\S+", lambda m: fix(m) if kind in m.group(0) else m.group(0), text)
+    return text, fixed
+
+
+def _marks(q: str, fixed: set[str]) -> list[str]:
+    return ["riparata"] if fixed and any(re.search(rf"(?<![{_WORD}]){re.escape(w)}(?![{_WORD}])", q) for w in fixed) else []
+
+
+def _numbered(lines: list[str]) -> list[str] | None:
+    """Un elenco numerato (anche di argomenti di una parola): le voci, con il numero tolto. Numero e testo possono
+    stare su righe diverse; le righe senza numero sono titoli di sezione o il seguito della voce di sopra."""
+    nums = [_NUM.match(x) for x in lines]
+    if sum(1 for m in nums if m) < 3 or sum(1 for m in nums if m) * 2 < len(lines):
+        return None
+    items, pending = [], False
+    for x, m in zip(lines, nums):
+        if m:
+            if m.group(2).strip():
+                items.append(m.group(2).strip())
+                pending = False
+            else:
+                pending = True  # «12» da solo: il testo è nella riga sotto
+        elif pending:
+            items.append(x)
+            pending = False
+        elif items and x[:1].islower() and not re.search(r"[?.!:;]$", items[-1]):
+            items[-1] += " " + x  # la voce di sopra è andata a capo
+        # altrimenti è un titolo di sezione («MICROBIOLOGIA»): non è una voce
+    return items
+
+
+def parse_list(r: Read) -> tuple[list[tuple[str, list[str]]], list[dict]] | None:
+    """Le voci di un elenco già pronto, lette senza AI: [(testo, segni)] e le voci scartate. None se non è un elenco.
+    Segni: «riparata» (legature rotte del PDF), «incerta» (lo studente ha scritto «(?)»)."""
     if r.images:
         return None
     if r.rows:
@@ -136,14 +213,41 @@ def as_list(r: Read) -> list[str] | None:
                     continue
                 return None
             first = False
-            out.extend(qs)  # le altre celle (nomi, date) restano fuori
-        return out or None
-    # «[Pagina 2]» lo aggiunge la lettura dei PDF
-    lines = _unwrap([x.strip()[:CELL_MAX] for x in r.text.splitlines() if x.strip() and not re.fullmatch(r"\[Pagina \d+\]", x.strip())])
-    lines = [x for x in (clean_line(x) for x in lines) if x]
-    if lines and not is_question(lines[0]) and re.match(r"^domande\b", lines[0], re.I):
-        lines = lines[1:]  # il titolo in cima («Domande di Fisiologia 2024»)
-    return lines if lines and all(is_question(x) for x in lines) else None
+            out.extend((q, []) for q in qs)  # le altre celle (nomi, date) restano fuori
+        return (out, []) if out else None
+    raw = [x.strip()[:CELL_MAX] for x in r.text.splitlines() if x.strip() and not _PAGE.fullmatch(x.strip())]
+    entries = _numbered(raw)
+    if entries is None:  # elenco di domande senza numeri, una per riga
+        lines = [x for x in (clean_line(x) for x in _unwrap(raw)) if x]
+        if lines and not is_question(lines[0]) and re.match(r"^domande\b", lines[0], re.I):
+            lines = lines[1:]  # il titolo in cima («Domande di Fisiologia 2024»)
+        if not lines or not all(is_question(x) for x in lines):
+            return None
+        return [(x, _marks(x, r.fixed)) for x in lines], []
+    items, discarded = [], []
+    for e in entries:
+        unsure = bool(_UNSURE.search(e))
+        e = _UNSURE.sub(" ", e).strip()
+        e = re.sub(r"\s+[xX]$", "", e)  # «Shigella x»: la x è un segno, non una parola
+        if not e or _UNKNOWN.fullmatch(e):
+            discarded.append({"q": e or "(vuota)", "why": "segnata con «x»: domanda non ricordata"})
+            continue
+        q = clean_line(e)
+        if q:
+            items.append((q, _marks(q, r.fixed) + (["incerta"] if unsure else [])))
+    return (items, discarded) if items else None
+
+
+def as_list(r: Read) -> list[str] | None:
+    """Le domande, se il file è già un elenco (una per riga, o numerato); altrimenti None."""
+    p = parse_list(r)
+    return [q for q, _ in p[0]] if p else None
+
+
+def file_lines(r: Read) -> list[str]:
+    """Le righe del file, normalizzate dal chiamante: con esse si controllano le voci proposte dall'AI."""
+    raw = [x.strip() for x in (r.text or "\n".join(" | ".join(row) for row in r.rows)).splitlines()]
+    return [x for x in raw if x and not _PAGE.fullmatch(x)]
 
 
 # ------------------------------------------------------------------ lettura dei file
@@ -184,6 +288,7 @@ def read_file(name: str, data: bytes) -> Read:
                 rd.warn.append(f"Del PDF scansionato ho letto solo le prime {SCAN_MAX} pagine.")
             return rd
         rd = Read(text=text[:MAX_TEXT], tmp=tmp)
+        rd.text, rd.fixed = repair(rd.text)
         if len(text) > MAX_TEXT:
             rd.warn.append("Il file è molto lungo: ho letto solo la prima parte.")
         return rd

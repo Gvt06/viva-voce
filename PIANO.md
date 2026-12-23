@@ -6,7 +6,7 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 | Fase | Cosa | Stato |
 |---|---|---|
 | 0 | Sviluppo più leggero: CLAUDE.md corto, storico a parte, `run_all.py --solo/--breve` | fatta |
-| 1 | Lettura delle domande: voci brevi, elenchi di argomenti, legature rotte, niente scarti in silenzio | da fare |
+| 1 | Lettura delle domande: voci brevi, elenchi di argomenti, legature rotte, niente scarti in silenzio | fatta |
 | 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | da fare |
 | 3 | Barra di caricamento condivisa, passi, «Annulla» vero | da fare |
 | 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | da fare |
@@ -27,6 +27,11 @@ Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
    - Si riparano solo se il difetto si ripete nel file e solo dentro le parole; «Meningi/» diventa «Meningiti».
    - Le voci riparate sono segnate nell'anteprima.
 4. Mai scarti in silenzio: lette, tenute e scartate, con l'elenco delle scartate e «Recupera».
+
+**Fase 1 fatta.**
+- `vv/domande.py`: `parse_list` (elenchi numerati, «x», «(?)») e `repair` (legature, almeno due parole difettose).
+- `real_from` restituisce `marks`, `discarded` e `read`. Le voci dell'AI si confrontano con le righe intere, in `_real_ai`.
+- Collaudo: `REAL_PDF` in `tests/test_domande.py`.
 
 ## Fase 2. Interfaccia delle domande
 1. Nell'intestazione della materia, accanto ad «Aggiungi materiale», c'è «Domande d'esame (N)».

@@ -177,31 +177,39 @@ class App:
         if not subj:
             raise ValueError("Materia non trovata.")
         r = domande.read_file(name, data)
-        via, dropped, warn = "elenco", 0, list(r.warn)
+        via, warn, discarded = "elenco", list(r.warn), []
         try:
-            qs = domande.as_list(r)
-            if qs is None:
-                qs, dropped = self._real_ai(name, r, warn)
+            parsed = domande.parse_list(r)
+            if parsed is None:
+                items, discarded = self._real_ai(name, r, warn)
                 via = "immagine" if r.images else "ai"
+            else:
+                items, discarded = parsed
         finally:
             domande.done(r)
+        dropped = len(discarded)
         saved = [q for q in subj.get("real") or [] if isinstance(q, str)]
-        seen, out, dups = {_qnorm(q) for q in saved}, [], 0
-        for q in qs:
+        seen, out, marks, dups = {_qnorm(q) for q in saved}, [], {}, 0
+        for q, mk in items:
             q = " ".join(str(q).split())[:300]
             k = _qnorm(q)
             if not k:
                 continue
             if k in seen:
                 dups += 1
+                discarded.append({"q": q, "why": "c'è già"})
                 continue
             seen.add(k)
             out.append(q)
-        if not out and not dups:
+            if mk:
+                marks[q] = mk
+        if not out and not discarded:
             raise ValueError(f"In «{name}» non trovo domande d'esame.")
-        return {"questions": out, "via": via, "dropped": dropped, "dups": dups, "room": max(0, 200 - len(saved)), "warn": warn}
+        # mai scarti in silenzio: lette, tenute e scartate, con il motivo di ognuna
+        return {"questions": out, "marks": marks, "discarded": discarded[:400], "read": len(out) + len(discarded),
+                "via": via, "dropped": dropped, "dups": dups, "room": max(0, 200 - len(saved)), "warn": warn}
 
-    def _real_ai(self, name: str, r, warn: list) -> tuple[list[str], int]:
+    def _real_ai(self, name: str, r, warn: list) -> tuple[list, list]:
         """L'AI collegata trova le domande; tengo solo quelle che ritrovo parola per parola nel testo del file."""
         if not self.router.pick():
             raise ValueError("Questo file non è un elenco con una domanda per riga: per leggerlo serve un'AI collegata. "
@@ -230,10 +238,19 @@ class App:
             warn.append(f"L'AI ha trovato più di {REAL_AI_MAX} domande: ti mostro le prime {REAL_AI_MAX}.")
             items = items[:REAL_AI_MAX]
         if r.images:  # niente testo con cui confrontarle: le vede lo studente nell'anteprima
-            return [x for x in items if x], 0
+            return [(x, []) for x in items if x], []
+        # ogni voce si confronta con le righe intere del file, a parole intere: niente minimo di lunghezza
+        # («Shigella», «E. coli»); una voce breve deve essere tutta la riga, numero e segni d'elenco a parte
+        lines = domande.file_lines(r)
+        whole = {_qnorm(domande.clean_line(re.sub(r"^\s*\d{1,3}(?:[.)]\s*|\s+)", "", x))) for x in lines}
+        padded = [f" {_qnorm(x)} " for x in lines]
         hay = _page_norm(text)
-        kept = [x for x in items if len(_qnorm(x)) >= MIN_QUOTE and f" {_qnorm(x)} " in hay]
-        return kept, len(items) - len(kept)
+        kept, gone = [], []
+        for x in items:
+            n = _qnorm(x)
+            ok = bool(n) and (n in whole if len(n) < MIN_QUOTE else any(f" {n} " in ln for ln in padded) or f" {n} " in hay)
+            (kept.append((x, domande._marks(x, r.fixed))) if ok else gone.append({"q": x, "why": "non è nel file: l'AI potrebbe averla inventata"}))
+        return kept, gone
 
     def import_pack(self, data: bytes, subject_id: str = "") -> dict:
         """Importa un file .vivavoce: in una materia esistente oppure in una nuova con il nome del pacchetto."""

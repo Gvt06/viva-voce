@@ -123,12 +123,44 @@ def google(url):
 
 def pdf(text):
     d = fitz.open()
-    y = 72
+    y = 800
     for line in text.splitlines():
-        d.new_page() if y == 72 and not len(d) else None
+        if y > 780:  # pagina nuova quando questa è piena
+            d.new_page()
+            y = 72
         d[-1].insert_text((60, y), line, fontsize=11)
         y += 18
     return d.tobytes()
+
+
+# Come il PDF vero di un appello: elenco numerato di argomenti, voci di una parola, numero e testo su righe diverse,
+# titoli di sezione, «x» (domanda non ricordata), «(?)» (non sicuro) e legature rotte («/» per «ti», «:» per «tt»).
+REAL_PDF = """DOMANDE ESAME MICROBIOLOGIA
+BATTERI
+1. Shigella
+2. Vaccini
+3. Candida
+4. Malaria
+5. E. coli
+6. An/bio/ci beta-lattamici
+7. Infezioni ba:eriche delle vie urinarie
+8. Meningi/
+9
+Tossina colerica
+10. x
+11. Ciclo vitale del Plasmodio (?)
+VIRUS
+12. Virus dell'epatite B e/o C
+13. Resistenza agli an/bio/ci
+14. Coltura in terreno selettivo
+15. Lettura dell'an/biogramma
+16. Spirochete: morfologia
+17. Toxoplasma
+18. Ricerca di sangue occulto e prova di ba:eriemia"""
+REAL_OK = ["Shigella", "Vaccini", "Candida", "Malaria", "E. coli", "Antibiotici beta-lattamici", "Infezioni batteriche delle vie urinarie",
+           "Meningiti", "Tossina colerica", "Ciclo vitale del Plasmodio", "Virus dell'epatite B e/o C", "Resistenza agli antibiotici",
+           "Coltura in terreno selettivo", "Lettura dell'antibiogramma", "Spirochete: morfologia", "Toxoplasma",
+           "Ricerca di sangue occulto e prova di batteriemia"]
 
 
 def docx(lines):
@@ -209,6 +241,19 @@ try:
     s, r = send("domande.pdf", pdf("Cos'è la clearance renale?\nDescriva il filtrato glomerulare"))
     ok(s == 200 and r["via"] == "elenco" and r["questions"] == ["Cos'è la clearance renale?", "Descriva il filtrato glomerulare"], f".pdf: {r}")
 
+    print("PDF vero di un appello: elenco di argomenti con difetti")
+    n_ai = len(logged())
+    s, r = send("appello.pdf", pdf(REAL_PDF))
+    ok(s == 200 and r["via"] == "elenco" and len(logged()) == n_ai, f"elenco numerato di argomenti letto senza AI ({r.get('via')})")
+    ok(r.get("questions") == REAL_OK, f"tutte le voci valide, nell'ordine, con le legature riparate: {r.get('questions')}")
+    ok(r["marks"].get("Meningiti") == ["riparata"] and r["marks"].get("Antibiotici beta-lattamici") == ["riparata"]
+       and "Shigella" not in r["marks"], f"voci riparate segnate: {r['marks']}")
+    ok(r["marks"].get("Ciclo vitale del Plasmodio") == ["incerta"], "«(?)» tolto e segnato come incerta")
+    ok(r["read"] == 18 and [d["q"] for d in r["discarded"]] == ["x"] and "non ricordata" in r["discarded"][0]["why"],
+       f"lette 18, tenute 17, scartata la «x» con il motivo: {r['discarded']}")
+    ok(domande.repair("Usare e/o mg/dl e ore 10:30. Nota: vedi sotto")[1] == set(), "barre e due punti veri restano")
+    ok(domande.repair("Meningi/ e Candida")[1] == set(), "un difetto solo, non ripetuto: niente riparazioni")
+
     print("testo discorsivo: l'AI estrae, il programma controlla")
     s, r = send("appunti.txt", PROSE.encode())
     qs = r.get("questions", [])
@@ -257,7 +302,8 @@ try:
     s, r = send("entita.xlsx", xlsx([["Cos'è la sistole?"]], {"xl/sharedStrings.xml": lol}))
     ok(s == 400 and "XML" in r.get("error", ""), f"entità XML rifiutate: {r.get('error')}")
     s, r = send("niente.txt", "La lezione di oggi era sul cuore. Il professore era simpatico.".encode())
-    ok(s == 400 and "non trovo domande" in r.get("error", ""), f"nessuna domanda: {r.get('error')}")
+    ok(s == 200 and r["questions"] == [] and len(r["discarded"]) == 1 and "inventata" in r["discarded"][0]["why"],
+       f"nessuna domanda vera: niente da aggiungere, ma la voce scartata si vede: {r}")
 
     print("link Google")
     ok(domande.google_export("https://docs.google.com/document/d/" + "A" * 30 + "/edit?usp=sharing")[0].endswith("/document/d/" + "A" * 30 + "/export?format=txt"),
