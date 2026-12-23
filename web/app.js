@@ -145,9 +145,10 @@ function parseJSON(t) {
   }
   throw {code: 'invalid_json', message: "La risposta dell'AI non era leggibile: riprova."};
 }
-const NEEDS_SETUP = ['not_configured', 'not_logged_in', 'bad_key', 'bad_model'];
+const NEEDS_SETUP = ['not_configured', 'not_logged_in', 'bad_key', 'bad_model', 'claude_billing'];
 function aiFail(e) {
   if (NEEDS_SETUP.includes(e?.code)) refreshProviders(true);
+  if (e?.code === 'claude_billing') modalBilling();
   return e?.message || 'Errore temporaneo: riprova.';
 }
 
@@ -897,6 +898,7 @@ async function analyze(mid, resume) {
   if (st.status === 'cancelled') { note('Analisi fermata.' + kept); return false; }
   note((st.error || 'Analisi non riuscita.') + kept, true);
   if (NEEDS_SETUP.includes(st.code)) { refreshProviders(true); }
+  if (st.code === 'claude_billing') modalBilling();
   return false;
 }
 async function genTopics(subj, lines, prog) {
@@ -1236,6 +1238,18 @@ const FREE = {
 };
 const state = st => st.ready ? '✓ Pronto' : st.installed === false ? 'Da installare' : 'Da collegare';
 const pill = st => `<span class="pill${st.ready ? ' ok' : ''}">${state(st)}</span>`;
+/* Una chiave API di Anthropic nel computer vincerebbe sul piano e si paga a consumo: lo studente sceglie, una volta. */
+const BILL_Q = '<b>Su questo computer c\'è una chiave API di Anthropic.</b> Con la chiave ogni domanda si paga a consumo; con il piano usi l\'abbonamento Claude che hai già.';
+const billBtns = () => `<div class="row"><button class="btn sm pri" type="button" data-act="claudeBill" data-k="piano">Usa il mio piano</button><button class="btn sm" type="button" data-act="claudeBill" data-k="chiave">Usa la chiave (a consumo)</button></div>`;
+function billingBox(b) {
+  if (b === 'chiedi') return `<div class="bill" role="group" aria-label="Come paghi Claude"><p class="small">${BILL_Q}</p>${billBtns()}</div>`;
+  return `<p class="small">Paghi con ${b === 'chiave' ? '<b>la chiave API</b>, a consumo' : '<b>il tuo piano</b>'}.</p><div class="row"><button class="btn sm" type="button" data-act="claudeBill" data-k="${b === 'chiave' ? 'piano' : 'chiave'}">Usa ${b === 'chiave' ? 'il piano' : 'la chiave (a consumo)'}</button></div>`;
+}
+function modalBilling() {
+  if ($('#modal').hidden) { openModal(`<div data-bill="modal"><h2 id="m-title">Piano o chiave?</h2><p>${BILL_Q}</p>${billBtns()}</div>`); return; }
+  // un'altra finestra è aperta (un modulo già compilato, le Impostazioni): la domanda entra lì, senza chiuderla
+  if (!$('#m-body [data-bill]')) $('#m-body').insertAdjacentHTML('afterbegin', `<div class="bill" data-bill="inline" role="group" aria-label="Come paghi Claude"><p class="small">${BILL_Q}</p>${billBtns()}</div>`);
+}
 function provCard(p, active) {
   const st = p || {}, inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '';
   const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
@@ -1263,6 +1277,7 @@ function provCard(p, active) {
     return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${c.title}</b>${st.experimental ? '<span class="tag">sperimentale</span>' : ''}${pill(st)}${inUse}</div>
       <p class="small mute">${c.plan}</p>
       ${st.installed ? `<p class="small">${esc(st.detail || '')}${st.version ? ' <span class="mute">(' + esc(st.version) + ')</span>' : ''}</p>` : ''}
+      ${st.name === 'claude' && st.apiKeyEnv ? billingBox(st.billing) : ''}
       ${action}${models}
     </div>`;
   }
@@ -1302,7 +1317,7 @@ async function modalSettings(refresh) {
   <h3>Ritmo predefinito del docente</h3>
   <label class="sr" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
   <h3>Dati</h3>
-  <p class="small">Tutto resta su questo computer, nella cartella <code>${esc(S.home)}</code>. Per spostarti su un altro PC copia quella cartella.</p>
+  <p class="small">Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>. Per spostarti su un altro PC copia quella cartella. I testi del materiale e le tue risposte vanno all'AI che usi, che li legge per interrogarti.</p>
   <h3>Programma</h3>
   <p class="small mute">Viva voce si chiude da solo poco dopo che chiudi questa finestra.</p>
   <div class="row end"><button class="btn" type="button" data-act="quitApp">Chiudi Viva voce</button><button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
@@ -1778,6 +1793,13 @@ const ACT = {
     if (S.provTest) delete S.provTest[k];
     await refreshProviders(true); S.rerenderSettings?.(); schedule();
   },
+  claudeBill: async b => {
+    const k = b.dataset.k, box = b.closest('[data-bill]'), retry = !!box;
+    await saveSettings({claudeAuth: k}, true);
+    if (box?.dataset.bill === 'modal') closeModal(); else box?.remove();
+    await refreshProviders(true); S.rerenderSettings?.();
+    note(k === 'chiave' ? 'Claude usa la chiave API: ogni domanda si paga a consumo.' : 'Claude usa il tuo piano.' + (retry ? ' Riprova.' : ''));
+  },
   provTest: async b => {
     const k = b.dataset.k;
     S.provTest = {...S.provTest, [k]: {ready: false, detail: 'Provo il collegamento…'}}; S.rerenderSettings?.();
@@ -1799,18 +1821,28 @@ const ACT = {
     };
     inp.click();
   },
-  exportPack: async () => {
+  exportPack: () => {
     const s = S.subjects.get(S.subj); if (!s) return;
-    note('Preparo il file della materia…');
+    const nf = [...S.figures.values()].filter(f => f.subjectId === s.id).length;
+    openModal(`<h2 id="m-title">Esporta per gli amici</h2>
+      <p>Il file contiene gli argomenti, i punti attesi e le domande tipo. I tuoi progressi e i tuoi voti no.</p>
+      ${nf ? `<label class="check"><input type="checkbox" id="ex-figs"> Includi anche i grafici (${nf})</label>
+      <p class="small mute">I grafici sono ritagliati dalle slide del tuo corso: includili solo se hai il permesso di condividerle.</p>` : ''}
+      <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="exportGo">Esporta</button></div>`);
+  },
+  exportGo: async () => {
+    const s = S.subjects.get(S.subj); if (!s) return;
+    const figs = !!$('#ex-figs')?.checked;
+    closeModal(); note('Preparo il file della materia…');
     try {
-      const r = await fetch(`/api/export/${encodeURIComponent(s.id)}`, {headers: {'X-VV-Token': TOKEN}});
+      const r = await fetch(`/api/export/${encodeURIComponent(s.id)}${figs ? '?figure=1' : ''}`, {headers: {'X-VV-Token': TOKEN}});
       if (!r.ok) throw new Error();
       const m = (r.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/);
       const name = m ? decodeURIComponent(m[1]) : 'materia.vivavoce';
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      note(`Salvato «${name}» nella cartella Download: mandalo a chi vuoi, lo apre con «Importa materia». Gli argomenti e i grafici ci sono, i tuoi progressi no.`);
+      note(`Salvato «${name}» nella cartella Download: mandalo a chi vuoi, lo apre con «Importa materia». Gli argomenti ci sono${figs ? ', e anche i grafici' : ', i grafici no'}; i tuoi progressi no.`);
     } catch { note('Esportazione non riuscita.', true); }
   },
   quitApp: async () => {

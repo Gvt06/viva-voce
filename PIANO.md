@@ -196,6 +196,70 @@ Collaudi: `tests/test_voce.py`, con archivi e motore finti (`tests/fake_voce.py`
 Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il download vero dentro l'app installata. Sono da provare a mano.
 
 
+# Versione 1.5.0
+
+| Fase | Cosa | Stato |
+|---|---|---|
+| 1 | Regole: Claude, ChatGPT, licenza, dati, esportazione | fatta |
+| 2 | ChatGPT ufficiale con «Sign in with ChatGPT» | da fare |
+| 3 | Interrogazione a voce: microfono al centro, voto come fascia | da fare |
+| 4 | Fiducia: fonte esatta di ogni punto, «Non sono d'accordo» | da fare |
+| 5 | Domande vere della materia; icone nei colori dell'app | da fare |
+
+## Fase 1: cosa è permesso (letto il 23 dicembre 2026)
+
+### Claude Code (Anthropic)
+
+Fonti: https://code.claude.com/docs/en/legal-and-compliance e https://code.claude.com/docs/en/authentication
+
+- L'accesso con l'account Claude (OAuth) serve a chi ha un piano Free, Pro, Max, Ultra, Team o Enterprise, «for ordinary use of Claude Code and other native Anthropic applications».
+- È vietato offrire il login di Claude.ai dentro un'altra app, e anche «collect, store, or intermediate Claude.ai credentials or session tokens». Inoltre l'accesso deve passare dal flusso di Anthropic.
+- È permesso che l'utente finale acceda con il proprio abbonamento al programma `claude` originale, non modificato. È il caso di Viva voce: lo studente installa il `claude` ufficiale e accede con `claude auth login` nel suo terminale. Viva voce non vede credenziali.
+- Il programma va usato come pubblicato, e non si può «remove, disable, or restrict any authentication method built into it (including … the user's own API key)».
+- Precedenza: `ANTHROPIC_API_KEY` vince sull'accesso con l'abbonamento, e in modalità `-p` «the key is always used when present».
+- Il nome: si può dire che il programma «usa Claude Code», ma non si possono usare il nome o il logo come nome del prodotto.
+- Ogni utente paga con il proprio account. Viva voce non paga né rivende l'uso di Claude.
+
+Conseguenza: Viva voce non toglie più la chiave di nascosto. Se trova `ANTHROPIC_API_KEY` o `ANTHROPIC_AUTH_TOKEN`, chiede allo studente «Usa il mio piano» o «Usa la chiave (a consumo)», e lo chiede prima della prima richiesta. Finché non sceglie, Claude non parte (codice `claude_billing`). La scelta sta in `claudeAuth` e si cambia nelle Impostazioni.
+
+### ChatGPT (OpenAI)
+
+Fonti:
+- https://developers.openai.com/siwc/token-sharing-open-source (panoramica);
+- https://developers.openai.com/siwc/token-sharing-open-source/sign-in (registrazione e accesso);
+- https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations (limiti);
+- https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference (modelli e richieste);
+- https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery (errori);
+- https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions (account e sessioni);
+- https://developers.openai.com/siwc/ui-ux-guidelines (testi e pulsanti);
+- https://developers.openai.com/siwc/request-client-id (client registrati);
+- https://learn.chatgpt.com/codex/non-interactive-mode e https://learn.chatgpt.com/docs/auth (Codex).
+
+Cosa dicono le pagine:
+- **Uso del piano ChatGPT per app open source e locali.** Le pagine sono dedicate a questo caso: «These docs explain ChatGPT plan usage for open-source and locally hosted apps». Le app a pagamento o ospitate su un server devono invece compilare un modulo d'interesse.
+- **Registrazione dinamica.** Al primo accesso si usa `client_id=dynamic_agent_client`, con `ext_agent_host_id` (un identificativo anonimo e stabile del computer) e `agent_name_hint` (il nome dell'app). OpenAI restituisce un `client_id` proprio (`oaiapp_…`), che va salvato. Serve PKCE S256. Il ritorno arriva su `http://127.0.0.1:<porta>/auth/callback`. Non servono né un segreto del client né una chiave API del partner: «needs neither a client secret nor a partner API key».
+- **Permesso dell'utente.** Lo studente concede `chatgpt.tokens.use.direct`. Senza quel permesso non si usa il piano, e un token d'identità da solo non basta.
+- **Richieste.** Si fanno a `POST https://api.openai.com/v1/responses` con `Authorization: Bearer`, `store: false` e `stream: true`. Niente messaggi `system`: si usa `instructions`. I modelli disponibili si leggono da `GET /v1/models` (quelli con `visibility == "list"`).
+- **Token.** Il token di accesso dura un'ora; il token di rinnovo dura 30 giorni e si rinnova a ogni uso. I token vanno salvati sul computer con permessi del solo proprietario, mai nei registri, mai negli URL e mai nel browser.
+- **Testi richiesti.** Il pulsante deve dire «Continue with ChatGPT»; al primo accesso c'è l'avviso «You're using your ChatGPT plan»; serve il collegamento «Manage usage» a https://chatgpt.com/settings/usage.
+- **Limiti.** Con Plus, il limite delle 5 ore è condiviso con le altre app; con Pro non c'è.
+- **Codex CLI.** La documentazione indica le chiavi API come strada giusta per l'automazione, e per `codex exec` con l'account dice: «Use this path only if you specifically need to run as your Codex account». La nuova via ufficiale è quindi più adatta del Codex sperimentale.
+
+Cosa le pagine non dicono, e resta da confermare con OpenAI:
+- se la registrazione dinamica richiede un'approvazione;
+- se un'app gratuita distribuita come installatore rientra esplicitamente nel caso «locally hosted».
+
+Le pagine non chiedono approvazioni né dati dello sviluppatore. Viva voce è open source e gira sul computer dello studente.
+
+Conseguenza: la fase 2 sostituisce Codex con «Sign in with ChatGPT» a registrazione dinamica, senza dati dell'autore.
+
+### Licenza, dati, esportazione
+
+- Viva voce contiene PyMuPDF, che è AGPL 3.0: Viva voce adotta la stessa licenza. Il testo è in `LICENSE`, l'elenco del software di terzi in `LICENZE-TERZE.md`, la licenza del font in `web/font/OFL.txt`. Tutti e tre entrano nell'installatore.
+- Il README diceva «i dati restano lì», ma i testi e le immagini vanno all'AI scelta. Ora una parte «Cosa esce dal computer» li elenca.
+- «Esporta per gli amici» lascia fuori i grafici delle slide, salvo la casella «Includi anche i grafici» (`/api/export/<id>?figure=1`). Accanto c'è l'avviso sul permesso di condividere le slide. Un pacchetto senza grafici si importa normalmente.
+- Chi aggiorna non perde nulla: i dati restano dove sono, e `claudeAuth` vale solo se c'è una chiave nel computer.
+
 # Versione 1.4.2
 
 Correzione della voce in tutta l'app.

@@ -20,7 +20,7 @@ os.environ["VIVAVOCE_HOME"] = HOME
 os.environ["PATH"] = str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"]
 os.environ["FAKE_CLAUDE_LOG"] = HOME + "/claude.log"
 os.environ["FAKE_CLAUDE_PY"] = sys.executable  # usato da tests/fake_claude/claude.cmd su Windows
-os.environ["ANTHROPIC_API_KEY"] = "sk-da-non-usare"  # deve sparire dall'ambiente del comando claude
+os.environ["ANTHROPIC_API_KEY"] = "sk-da-non-usare"  # arriva a claude solo se lo studente sceglie la chiave
 sys.path.insert(0, str(ROOT))
 from vv.server import serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
@@ -82,6 +82,16 @@ try:
     if [p for p in pv["providers"] if p["name"] == "claude"][0].get("version") != "0.0.0-finto":
         print("  Il comando claude trovato non è quello finto dei test: mi fermo per non consumare il tuo piano.")
         sys.exit(2)
+
+    print("chiave API di Anthropic nel computer: decide lo studente")
+    cl = lambda: [p for p in json.loads(call("GET", "/api/providers")[1])["providers"] if p["name"] == "claude"][0]
+    ok(cl()["billing"] == "chiedi" and cl()["apiKeyEnv"], "chiave trovata: si chiede piano o chiave")
+    ev = stream({"system": "x", "messages": [{"role": "user", "content": "ciao"}]})
+    ok(any(e.get("code") == "claude_billing" for e in ev), f"prima della scelta Claude non parte: {ev[-1]}")
+    ok(not os.path.exists(HOME + "/claude.log"), "nessuna richiesta a Claude prima della scelta")
+    ok(call("PUT", "/api/settings", {"claudeAuth": "boh"})[0] == 400, "scelta sconosciuta rifiutata")
+    call("PUT", "/api/settings", {"claudeAuth": "piano"})
+    ok(cl()["billing"] == "piano", "scelto il piano")
     call("PUT", "/api/doc/subjects/subj-1", {"id": "subj-1", "name": "Fisiologia", "notes": "Chiede i grafici", "style": "equilibrato", "at": 1})
 
     print("PDF: sbobina e slide")
@@ -102,7 +112,11 @@ try:
     ok(all(a["args"][a["args"].index("--tools") + 1] == "" for a in log), "Claude Code sempre senza strumenti")
     ok(all({"--system-prompt-file", "--no-session-persistence", "--strict-mcp-config"} <= set(a["args"]) for a in log), "prompt di sistema da file, niente sessioni salvate, niente MCP")
     ok(any(a["images"] == 6 for a in log), f"immagini dei grafici inviate all'analisi: {[a['images'] for a in log]}")
-    ok(not any(a["has_api_key"] for a in log), "ANTHROPIC_API_KEY tolta: nessun addebito a consumo")
+    ok(not any(a["has_api_key"] for a in log), "piano scelto: ANTHROPIC_API_KEY non arriva a Claude Code")
+    call("PUT", "/api/settings", {"claudeAuth": "chiave"})
+    stream({"system": "x", "messages": [{"role": "user", "content": "ciao"}]})
+    ok(claude_log()[-1]["has_api_key"], "chiave scelta: Claude Code la riceve")
+    call("PUT", "/api/settings", {"claudeAuth": "piano"})
     with urllib.request.urlopen(B + "/figure/" + useful[0]["file"]) as r:
         ok(r.headers["Content-Type"] == "image/png" and len(r.read()) > 5000, "PNG del grafico servito")
 
@@ -238,11 +252,20 @@ try:
     n_t = len([t for t in before["topics"] if t["subjectId"] == "subj-1"])
     n_f = len([f for f in before["figures"] if f["subjectId"] == "subj-1"])
     with urllib.request.urlopen(urllib.request.Request(B + "/api/export/subj-1", headers={"X-VV-Token": app.token})) as resp:
+        plain = resp.read()
+    import zipfile  # noqa: E402
+    with zipfile.ZipFile(__import__("io").BytesIO(plain)) as z:
+        pk = json.loads(z.read("pacchetto.json"))
+        ok(not pk["figure"] and not any(n.startswith("figure/") for n in z.namelist()) and not any(a["figures"] for a in pk["argomenti"]),
+           "senza scelta esplicita i grafici delle slide restano fuori")
+    s, b = call("POST", "/api/import", raw=plain)
+    ok(s == 200 and json.loads(b)["topics"] == n_t and json.loads(b)["figures"] == 0, f"pacchetto senza grafici importato: {b[:120]}")
+    with urllib.request.urlopen(urllib.request.Request(B + "/api/export/subj-1?figure=1", headers={"X-VV-Token": app.token})) as resp:
         cd, pack = resp.headers["Content-Disposition"], resp.read()
     ok("Fisiologia.vivavoce" in urllib.parse.unquote(cd), f"esportata: {urllib.parse.unquote(cd)}")
     s, b = call("POST", "/api/import", raw=pack)
     r = json.loads(b)
-    ok(s == 200 and r["topics"] == n_t and r["figures"] == n_f and r["name"] == "Fisiologia (2)", f"importata come nuova materia: {r}")
+    ok(s == 200 and r["topics"] == n_t and r["figures"] == n_f and r["name"] == "Fisiologia (3)", f"con i grafici, scelti: importata come nuova materia: {r}")
     after = state()
     new_t = [t for t in after["topics"] if t["subjectId"] == r["subject"]]
     new_f = [f for f in after["figures"] if f["subjectId"] == r["subject"]]

@@ -133,7 +133,7 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
 - **Claude Code**:
   - Si usa solo il `claude` ufficiale, installato con l'installer di Anthropic e collegato dall'utente con il proprio account, tramite `claude auth login` nel suo terminale.
   - Non implementare login Claude.ai, OAuth, né lettura o copia di token e credenziali.
-  - Il processo figlio toglie `ANTHROPIC_API_KEY` e `ANTHROPIC_AUTH_TOKEN`, per non far scattare la fatturazione a consumo.
+  - Se nel computer c'è `ANTHROPIC_API_KEY` o `ANTHROPIC_AUTH_TOKEN`, non si toglie di nascosto: lo studente sceglie «Usa il mio piano» o «Usa la chiave (a consumo)» (`claudeAuth`, legata all'impronta della chiave). Le regole di Anthropic vietano di disattivare un metodo di accesso di Claude Code.
   - Non usare `--bare`.
   - Riferimento: https://code.claude.com/docs/en/legal-and-compliance
 - **Dipendenze**: il programma usa solo stdlib + `pymupdf<2` + `python-docx`. PyMuPDF 2.x aggiunge circa 50 MB di dipendenze inutili. Il frontend non ha build.

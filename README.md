@@ -2,7 +2,7 @@
 
 Simulatore d'esame orale. Carichi slide e sbobine, Viva voce ritaglia i grafici e ricava gli argomenti d'esame. Poi un docente AI ti interroga a voce: ti mostra i grafici e ti chiede di interpretarli, incalza sui punti mancanti e alla fine ti dà il voto in trentesimi, con il verbale di cosa ripassare.
 
-Funziona sul tuo computer: i dati restano lì.
+Gira sul tuo computer, che conserva materie, progressi e voti. Per leggere il materiale e valutare le risposte, però, i testi e le immagini vanno all'AI che scegli: vedi «Cosa esce dal computer».
 
 ## Installazione
 
@@ -41,6 +41,8 @@ Viva voce si apre in una finestra di Google Chrome; se Chrome manca usa Edge, e 
 
 Viva voce non vede né salva le tue credenziali. Le interrogazioni consumano i limiti d'uso del tuo piano.
 
+Se sul computer c'è una chiave API di Anthropic (`ANTHROPIC_API_KEY`), Claude Code la userebbe al posto del piano, e la chiave si paga a consumo. Viva voce te lo chiede una volta: «Usa il mio piano» oppure «Usa la chiave». Puoi cambiare idea nelle Impostazioni.
+
 **Gemini** (gratis)
 
 1. Apri [aistudio.google.com/apikey](https://aistudio.google.com/apikey), accedi con Google e crea una chiave.
@@ -62,19 +64,23 @@ Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 ## Materie pronte da condividere
 
-Una materia già preparata, con argomenti e grafici, si può passare agli amici.
+Una materia già preparata, con i suoi argomenti, si può passare agli amici.
 
-- **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. I tuoi progressi e i tuoi voti non ci sono.
+- **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti e le domande; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
 - **Per riceverla:** nella schermata delle materie premi «Importa materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
 
 ## Dove sono i dati
 
 I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup o per cambiare computer, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.
 
-Solo due cose escono dal computer:
+## Cosa esce dal computer
 
-- i testi e le immagini inviati all'AI che hai scelto (Anthropic oppure Google);
-- l'audio della dettatura, che il browser trascrive con i servizi di Microsoft (Edge), Google (Chrome) o Apple (Safari).
+- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con i piani gratuiti, Google e altri possono usarli per migliorare i propri servizi.
+- **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
+- **Il testo che il docente legge ad alta voce**: a Microsoft se attivi la voce naturale Azure; con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
+- **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
+
+Il programma scarica anche la voce offline (da GitHub e Hugging Face) solo quando la attivi, e i programmi ufficiali delle AI quando li colleghi.
 
 ## Problemi frequenti
 
@@ -93,3 +99,7 @@ Solo due cose escono dal computer:
 - **Installatori:** si costruiscono con `.github/workflows/costruisci.yml` oppure con `packaging/costruisci-windows.ps1` e `packaging/costruisci-mac.sh`.
 
 Tutti i dettagli sono in `CLAUDE.md`.
+
+## Licenza
+
+Viva voce è software libero, con la licenza GNU AGPL 3.0 (file `LICENSE`). Il software di altri che contiene o scarica, con le sue licenze, è elencato in `LICENZE-TERZE.md`.

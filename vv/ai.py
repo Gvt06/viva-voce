@@ -10,6 +10,7 @@ Interfaccia comune: complete(system, messages, tier, images, want_json, on_text,
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -145,8 +146,38 @@ class ClaudeCode:
 
     def _run(self, args: list[str], timeout: int = 30, stdin: str | None = None):
         extra = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
-        return subprocess.run([self.binary(), *args], capture_output=True, text=True, encoding="utf-8",
+        return subprocess.run([self.binary(), *args], capture_output=True, text=True, encoding="utf-8", env=self._env(),
                               errors="replace", timeout=timeout, cwd=self.workdir, creationflags=NO_WINDOW, **extra)
+
+    # Una chiave API di Anthropic nell'ambiente vince sul piano e si paga a consumo: decide lo studente, mai di nascosto.
+    KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+    @classmethod
+    def env_key(cls) -> bool:
+        return any(os.environ.get(k) for k in cls.KEY_VARS)
+
+    @classmethod
+    def key_mark(cls) -> str:
+        """Impronta breve della chiave presente: la scelta «chiave» vale solo per quella chiave, mai per una nuova."""
+        raw = "|".join(os.environ.get(k, "") for k in cls.KEY_VARS)
+        return hashlib.sha256(raw.encode()).hexdigest()[:16] if raw.strip("|") else ""
+
+    def billing(self) -> str:
+        """'piano', 'chiave', oppure 'chiedi' se c'è una chiave e lo studente non ha ancora scelto."""
+        if not self.env_key():
+            return "piano"
+        c = self.settings.get("claudeAuth")
+        if c == "chiave" and self.settings.get("claudeAuthMark") != self.key_mark():
+            return "chiedi"  # chiave cambiata dopo la scelta: si richiede
+        return c if c in ("piano", "chiave") else "chiedi"
+
+    def _env(self) -> dict:
+        env = dict(os.environ)
+        env.setdefault("DISABLE_AUTOUPDATER", "1")
+        if self.billing() != "chiave":  # piano scelto (o scelta non ancora fatta): la chiave non arriva a Claude Code
+            for k in self.KEY_VARS:
+                env.pop(k, None)
+        return env
 
     def flags(self) -> set[str]:
         if self._flags is None:
@@ -161,7 +192,7 @@ class ClaudeCode:
         if not refresh and self._status and time.time() - self._status_at < 60:
             return self._status
         b = self.binary()
-        st = {"name": self.name, "label": self.label, "installed": bool(b), "ready": False, "detail": ""}
+        st = {"name": self.name, "label": self.label, "installed": bool(b), "ready": False, "detail": "", "billing": self.billing(), "apiKeyEnv": self.env_key()}
         if not b:
             st["detail"] = "Claude Code non è installato su questo computer."
         else:
@@ -216,6 +247,9 @@ class ClaudeCode:
         b = self.binary()
         if not b:
             raise AIError("not_configured", "Claude Code non è installato.")
+        if self.billing() == "chiedi":
+            raise AIError("claude_billing", "Su questo computer c'è una chiave API di Anthropic: scegli se usare il tuo piano Claude "
+                                            "o la chiave, che si paga a consumo.")
         fl = self.flags()
         text = _render_conversation(messages)
         if _system_inline:
@@ -239,11 +273,7 @@ class ClaudeCode:
         for opt in ("--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"):
             if opt in fl:
                 args.append(opt)
-        env = dict(os.environ)
-        env.setdefault("DISABLE_AUTOUPDATER", "1")
-        # Con una chiave API nell'ambiente Claude Code fatturerebbe a consumo: la tolgo, si usa il piano.
-        env.pop("ANTHROPIC_API_KEY", None)
-        env.pop("ANTHROPIC_AUTH_TOKEN", None)
+        env = self._env()
         try:
             proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     cwd=self.workdir, env=env, creationflags=NO_WINDOW)

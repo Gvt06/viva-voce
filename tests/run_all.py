@@ -29,6 +29,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("dettatura che non trascrive", ["e2e_dettatura.py", shots]))
     steps.append(("voce offline, giorni di studio, testo letto", ["e2e_voce.py", shots]))
     steps.append(("voce: stop uscendo e pausa (Azure, Kokoro, browser)", ["e2e_stop.py", shots]))
+    steps.append(("Claude: piano o chiave API (chiave finta)", ["e2e_chiave.py", shots]))
 failed = []
 for title, (script, *args) in steps:
     print(f"\n=== {title} ===", flush=True)

@@ -127,13 +127,15 @@ class App:
         return {"material": mat, "figures": figs, "warnings": ex.warnings}
 
     # ------------------------------------------------------------ pacchetti: materie pronte da condividere
-    def export_pack(self, sid: str) -> tuple[str, bytes]:
-        """Una materia con argomenti e grafici in un file .vivavoce (zip), senza progressi e senza i file originali."""
+    def export_pack(self, sid: str, with_figures: bool = False) -> tuple[str, bytes]:
+        """Una materia con i suoi argomenti in un file .vivavoce (zip), senza progressi e senza i file originali.
+        I grafici sono ritagliati dalle slide del corso: entrano solo se lo studente lo sceglie (with_figures)."""
         subj = self.store.get("subjects", sid)
         if not subj:
             raise ValueError("Materia non trovata.")
         mats = [m for m in self.store.all("materials") if m.get("subjectId") == sid]
-        figs = [f for f in self.store.all("figures") if f.get("subjectId") == sid and (self.root / "figure" / str(f.get("file"))).exists()]
+        figs = [f for f in self.store.all("figures") if with_figures and f.get("subjectId") == sid
+                and FIG_RE.match(str(f.get("file") or "")) and (self.root / "figure" / str(f.get("file"))).exists()]
         tops = [t for t in self.store.all("topics") if t.get("subjectId") == sid]
         mkey = {m["id"]: f"m{k + 1}" for k, m in enumerate(mats)}
         fkey = {f["id"]: f"f{k + 1}" for k, f in enumerate(figs)}
@@ -662,7 +664,8 @@ def make_handler(app: App):
                 return self._json({k: v for k, v in j.items() if k != "cancel"})
             m = re.match(r"^/api/export/([\w.~:@+-]+)$", path)
             if m:
-                name, data = app.export_pack(m.group(1))
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                name, data = app.export_pack(m.group(1), with_figures=q.get("figure") == ["1"])
                 quoted = urllib.parse.quote(name)
                 return self._send(200, data, "application/zip", {"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"})
             m = re.match(r"^/api/text/([\w-]+)$", path)
@@ -689,11 +692,13 @@ def make_handler(app: App):
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                                "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "codexModel", "codexQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion"}  # mai percorsi di programmi dal client
+                               "codexModel", "codexQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth"}  # mai percorsi di programmi dal client
                     for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                         v = patch.get(k)
                         if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
                             return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
+                    if patch.get("claudeAuth") not in (None, "", "piano", "chiave"):
+                        return self._err(400, "Scelta non valida.")
                     if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser", *azure.VOICES):
                         return self._err(400, "Voce sconosciuta.")
                     if isinstance(patch.get("azureRegion"), str):  # «West Europe» o «westeurope»: è la stessa regione
@@ -704,6 +709,9 @@ def make_handler(app: App):
                         return self._err(400, "AI sconosciuta.")
                     app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
                                                for k, v in patch.items() if k in allowed})
+                    if "claudeAuth" in patch:
+                        app.store.update_settings({"claudeAuthMark": app.router.claude.key_mark() if patch["claudeAuth"] == "chiave" else ""})
+                        app.router.claude._status = None  # la scelta cambia lo stato di Claude: niente cache
                     return self._json({"ok": True, "settings": app.store.snapshot()["settings"]})
                 if path == "/api/current":
                     app.store.set_current(self._jbody())

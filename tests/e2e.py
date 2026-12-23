@@ -259,11 +259,16 @@ try:
         page.click(".top nav >> text=Materie")
         page.click("#v-home .card [data-act=open]")
         page.click(".more summary")
+        page.click("[data-act=exportPack]")
+        ok(not page.is_checked("#ex-figs") and "permesso" in page.inner_text("#m-body"), "slide figures are excluded unless chosen")
         with page.expect_download() as dl:
-            page.click("[data-act=exportPack]")
+            page.click("[data-act=exportGo]")
         pack_path = OUT / "Fisiologia.vivavoce"
         dl.value.save_as(str(pack_path))
-        ok(pack_path.stat().st_size > 10000 and dl.value.suggested_filename == "Fisiologia.vivavoce", f"exported {dl.value.suggested_filename}")
+        import zipfile
+        with zipfile.ZipFile(pack_path) as z:
+            no_figs = not any(n.startswith("figure/") for n in z.namelist())
+        ok(no_figs and dl.value.suggested_filename == "Fisiologia.vivavoce", f"exported {dl.value.suggested_filename} without figures")
         page.click(".top nav >> text=Materie")
         with page.expect_file_chooser() as fc:
             page.click("[data-act=importPack] >> nth=0")
