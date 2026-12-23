@@ -1271,6 +1271,7 @@ const SUBS = ['chatgpt', 'claude'];  // con il proprio abbonamento: in vista; le
 /* ChatGPT con «Sign in with ChatGPT» (guida ufficiale di OpenAI, PIANO.md 1.5.0): l'accesso si fa nelle pagine di OpenAI,
    i token restano sul computer. Il pulsante ha il testo richiesto dalla guida, «Continue with ChatGPT». */
 const GPT_BTN = 'Continue with ChatGPT';
+const GPT_NEED = 'Serve ChatGPT Plus o Pro';  // con un account gratuito OpenAI rifiuta l'accesso (help.openai.com/articles/20001542)
 function gptCard(st, active) {
   if (st.login === 'waiting' && !S.gptWait) setTimeout(() => ACT.gptWatch());
   const inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '', busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
@@ -1281,7 +1282,7 @@ function gptCard(st, active) {
     : st.login === 'waiting'
       ? `<p class="small"><b>Accedi nella pagina di OpenAI che si è aperta nel browser</b> e conferma l'uso del tuo piano. Quando hai finito, qui diventa verde da solo.</p>${busy}
         <div class="row">${st.loginUrl ? `<a class="btn sm" id="gpt-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}<button class="btn sm" type="button" data-act="gptLogin">Ricomincia l'accesso</button></div>`
-      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="gptLogin">${GPT_BTN}</button></div>`;
+      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="gptLogin" aria-describedby="gpt-need">${GPT_BTN}</button><span class="small" id="gpt-need">${GPT_NEED}</span>${st.loginCode === 'not_eligible' ? '<button class="btn sm" type="button" data-act="freeAI">Usa un\'AI gratuita</button>' : ''}</div>`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="chatgpt" tabindex="-1"><div class="prov-h"><b>ChatGPT</b>${pill(st)}${inUse}</div>
     <p class="small mute">Usa il tuo piano ChatGPT. Con Plus il limite delle 5 ore vale anche per le altre app; con Pro non c'è. Viva voce non vede la tua password.</p>
     ${body}</div>`;
@@ -1292,7 +1293,7 @@ function modalGptFirst() {
     <div class="row end"><a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Gestisci l'uso</a><button class="btn pri" type="button" data-act="gptSeen">Ho capito</button></div>`);
 }
 const FREE = {
-  gemini: {title: 'Gemini', privacy: 'Google può usare i testi del livello gratuito per addestrare i suoi modelli: non incollare dati di pazienti.', limits: 'Limiti giornalieri bassi.'},
+  gemini: {title: 'Gemini', note: "Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.", privacy: 'Google può usare i testi del livello gratuito per addestrare i suoi modelli: non incollare dati di pazienti.', limits: 'Limiti giornalieri bassi.'},
   groq: {title: 'Groq', privacy: 'Groq non usa i testi per addestrare e non li conserva.', limits: 'Molto veloce, limiti al minuto e al giorno.'},
   openrouter: {title: 'OpenRouter', privacy: 'Viva voce chiede solo fornitori che non conservano i testi e non li usano per addestrare.', limits: 'Circa 50 domande al giorno: va bene come riserva.'},
 };
@@ -1344,7 +1345,7 @@ function provCard(p, active) {
   }
   const f = FREE[st.name] || {title: st.label}, set = S.settings[st.name + 'KeySet'], page = S.prov?.keyPages?.[st.name];
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b><span class="tag free">gratis</span>${pill(st)}${inUse}</div>
-    <p class="small mute">${esc(f.limits || '')} <b>Privacy:</b> ${esc(f.privacy || '')}</p>
+    ${f.note ? `<p class="small">${esc(f.note)}</p>` : ''}<p class="small mute">${esc(f.limits || '')} <b>Privacy:</b> ${esc(f.privacy || '')}</p>
     ${set ? '' : `<div class="row">${page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''}<span class="small mute">Poi copiala e incollala qui sotto.</span></div>`}
     <div class="row"><label class="sr" for="key-${st.name}">Chiave di ${esc(f.title)}</label><input type="password" id="key-${st.name}" autocomplete="off" spellcheck="false" placeholder="${set ? 'Chiave salvata ' + esc(S.settings[st.name + 'KeyHint'] || '') : 'Incolla la chiave'}" style="flex:1 1 220px">
       <button class="btn sm${set ? '' : ' pri'}" type="button" data-act="keySave" data-k="${st.name}">${set ? 'Sostituisci' : 'Salva e prova'}</button>
@@ -1451,9 +1452,9 @@ const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}
 function setupAIBand() {
   if (!S.prov || aiReady()) return '';
   return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>Hai ChatGPT?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
-    <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
     <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Usa un'AI gratuita».</li><li>Prendi la chiave gratis su Groq o Gemini, copiala e incollala.</li></ol><p class="small mute">Gratis, con limiti giornalieri.</p><button class="btn" type="button" data-act="freeAI">Usa un'AI gratuita</button></div>
+    <div class="card"><h3>Hai ChatGPT Plus o Pro?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più. ${GPT_NEED}: con l'account gratuito OpenAI non lo permette.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
+    <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
   </div></div></section>`;
 }
 function renderHome() {

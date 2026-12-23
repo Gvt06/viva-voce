@@ -2,7 +2,7 @@
 (PKCE, rinnovo con rotazione), revoca, /v1/models e /v1/responses in streaming. Firma gli id_token con una chiave RSA
 generata al momento. Non contatta nessuno e non consuma nessun piano.
 Uso: base, st = start(); VIVAVOCE_CHATGPT_AUTH=base, VIVAVOCE_CHATGPT_API=base + "/v1".
-st["mode"]: "ok", "cut" (connessione caduta a metà risposta), "deny" (l'utente rifiuta), "noplan" (niente permesso del piano), "badsig" (firma sbagliata),
+st["mode"]: "ok", "free" (account gratuito: invalid_grant allo scambio del codice), "cut" (connessione caduta a metà risposta), "deny" (l'utente rifiuta), "noplan" (niente permesso del piano), "badsig" (firma sbagliata),
 "limit" (limite d'uso a metà risposta), "dead" (token di rinnovo scaduto), "evil_client" (client diverso al ritorno)."""
 import base64
 import hashlib
@@ -125,6 +125,9 @@ def start():
                 self.send_header("Location", loc)
                 self.end_headers()
                 return
+            if u.path == "/test/mode":  # solo per i collaudi nel browser: il finto è in un altro processo
+                st["mode"] = q.get("m", "ok")
+                return self._json(200, {"mode": st["mode"]})
             if u.path == "/v1/models":
                 if not self._bearer():
                     return self._json(401, {"error": {"code": "subscription_sharing_invalid_user", "message": "token"}})
@@ -142,7 +145,7 @@ def start():
                     ok = c and c["client"] == f.get("client_id") and c["redirect"] == f.get("redirect_uri") \
                         and c["challenge"] == b64(hashlib.sha256(f.get("code_verifier", "").encode()).digest()) \
                         and f.get("resource") == c["resource"] and "client_secret" not in f
-                    if not ok:
+                    if not ok or st["mode"] == "free":  # free: account gratuito, OpenAI non concede il piano
                         return self._json(400, {"error": "invalid_grant"})
                     claims = {"iss": base, "aud": c["client"], "sub": "utente-finto", "email": "studente@esempio.it",
                               "exp": time.time() + 3600, "iat": time.time(), "nonce": c["nonce"]}

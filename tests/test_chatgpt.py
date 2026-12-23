@@ -62,11 +62,16 @@ def stream(body):
 
 def browser(url):
     """Lo studente nel browser: la pagina di OpenAI rimanda al ritorno su 127.0.0.1, che risponde con una pagina."""
+    global LAST_URL
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
+            LAST_URL = r.geturl()
             return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
+
+
+LAST_URL = ""
 
 
 def chatgpt():
@@ -107,6 +112,20 @@ try:
     url, (code, page) = login()
     ok(not chatgpt()["ready"] and "non valida" in chatgpt()["loginError"], "id_token con firma non di OpenAI rifiutato")
 
+    print("accesso: account gratuito (OpenAI risponde invalid_grant)")
+    F["mode"] = "free"
+    url, (code, page) = login()
+    q1 = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(url).query).items()}
+    st1, n_clients = chatgpt(), F["clients"]
+    kept = json.loads(SECRET_FILE.read_text()) if SECRET_FILE.exists() else {}
+    ok(q1["client_id"] == "dynamic_agent_client" and q1["agent_name_hint"] == "Viva voce", "primo tentativo: registrazione dinamica")
+    ok(not st1["ready"] and st1["login"] == "error" and "serve ChatGPT Plus o Pro" in st1["loginError"] and st1["loginCode"] == "not_eligible"
+       and "Plus o Pro" in page, f"rifiuto spiegato, non collegato: {st1['loginError']}")
+    ok(kept.get("client_id", "").startswith("oaiapp_") and "refresh_token" not in kept and "access_token" not in kept,
+       f"client registrato conservato, nessun token: {sorted(kept)}")
+    ok(urllib.parse.urlparse(LAST_URL).path == "/auth/fatto" and "code=" not in LAST_URL and "state=" not in LAST_URL,
+       f"il codice d'accesso esce dalla barra dell'indirizzo ({urllib.parse.urlparse(LAST_URL).path})")
+
     print("accesso: ritorno con un altro state")
     F["mode"] = "ok"
     s, r = call("POST", "/api/chatgpt/login")
@@ -119,10 +138,14 @@ try:
     code, page = browser(r["url"])
     q = {k: v[0] for k, v in q.items()}
     ok("Collegato" in page and chatgpt()["ready"] and "studente@esempio.it" in chatgpt()["detail"], f"collegato: {chatgpt()['detail']}")
-    ok(q["client_id"] == "dynamic_agent_client" and q["agent_name_hint"] == "Viva voce" and q["ext_agent_host_id"].startswith("urn:uuid:")
+    ok(q["client_id"] == kept["client_id"] and "agent_name_hint" not in q and "dynamic_agent_client" not in r["url"]
+       and all(q[k] != q1[k] for k in ("state", "nonce", "code_challenge")),
+       "secondo tentativo: stesso client, senza agent_name_hint, con state, nonce e PKCE nuovi")
+    ok(F["clients"] == n_clients, "nessuna seconda registrazione")
+    ok(q["ext_agent_host_id"].startswith("urn:uuid:")
        and q["code_challenge_method"] == "S256" and "chatgpt.tokens.use.direct" in q["scope"] and q["resource"] == BASE + "/v1"
        and redirect.startswith("http://127.0.0.1:") and redirect.endswith("/auth/callback"),
-       "registrazione dinamica con PKCE, host anonimo e ritorno su 127.0.0.1")
+       "PKCE, host anonimo e ritorno su 127.0.0.1")
     ok(chatgpt()["firstUse"], "al primo uso c'è l'avviso «Stai usando il tuo piano ChatGPT»")
     call("POST", "/api/chatgpt/seen")
     ok(not chatgpt()["firstUse"], "l'avviso si mostra una volta")

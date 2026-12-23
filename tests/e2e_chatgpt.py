@@ -56,10 +56,33 @@ try:
 
         print("== primo avvio")
         titles = [page.locator(".setupai .card h3 >> nth=%d" % i).inner_text() for i in range(3)]
-        ok(titles == ["Hai ChatGPT?", "Hai Claude?", "Non ho abbonamenti"], f"ChatGPT, Claude e «Non ho abbonamenti»: {titles}")
+        ok(titles == ["Non ho abbonamenti", "Hai ChatGPT Plus o Pro?", "Hai Claude?"], f"prima l'AI gratuita, poi ChatGPT e Claude: {titles}")
+        ok("Serve ChatGPT Plus o Pro" in page.inner_text(".setupai .card >> nth=1"), "before the click: ChatGPT needs Plus or Pro")
         ok(page.locator(".setupai .btn.pri").count() == 1 and page.locator(".setupai .btn.pri").inner_text() == "Continue with ChatGPT",
            "one primary button, with the official label")
         page.screenshot(path=str(OUT / "c1-primo-avvio.png"), full_page=True)
+
+        print("== accesso con un account gratuito")
+        urllib.request.urlopen(BASE + "/test/mode?m=free").read()
+        page.click(".setupai [data-act=connectGpt]")
+        page.wait_for_selector(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')", timeout=15000)
+        url = page.locator(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')").get_attribute("href")
+        with urllib.request.urlopen(url, timeout=30) as r:
+            ok("Plus o Pro" in r.read().decode() and "code=" not in r.geturl(), "browser page: Plus or Pro needed, code gone from the address bar")
+        card = ".prov[data-prov=chatgpt]"
+        page.wait_for_selector(card + " [data-act=freeAI]", timeout=20000)
+        txt = page.inner_text(card)
+        ok("ChatGPT non ha autorizzato l'uso del tuo piano" in txt and "Serve ChatGPT Plus o Pro" in txt and page.locator("#ai-chip").inner_text() == "AI non collegata",
+           "refused: clear message, «Usa un'AI gratuita», not connected")
+        page.screenshot(path=str(OUT / "c1b-account-gratuito.png"))
+        page.click(card + " [data-act=freeAI]")
+        page.wait_for_function("document.querySelector('#altre-ai')?.open", timeout=10000)
+        ok(page.locator(".prov[data-prov=gemini]").count() == 1 and "Google AI Studio" in page.inner_text(".prov[data-prov=gemini]"),
+           "«Usa un'AI gratuita» opens the free AIs; Gemini says it uses the free AI Studio key")
+        page.screenshot(path=str(OUT / "c1c-ai-gratuite.png"))
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#modal", state="hidden")
+        urllib.request.urlopen(BASE + "/test/mode?m=ok").read()
 
         print("== accesso")
         page.click(".setupai [data-act=connectGpt]")
@@ -67,7 +90,8 @@ try:
         ok("Accedi nella pagina di OpenAI" in page.inner_text(".prov[data-prov=chatgpt]"), "waiting: says where to sign in")
         ok(page.locator("#altre-ai").get_attribute("open") is None, "the other AIs are in «Altre AI», closed")
         url = page.locator(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')").get_attribute("href")
-        ok(url.startswith(BASE + "/api/accounts/authorize?") and "dynamic_agent_client" in url, "the page is OpenAI's sign-in")
+        ok(url.startswith(BASE + "/api/accounts/authorize?") and "client_id=oaiapp_" in url and "agent_name_hint" not in url,
+           "the page is OpenAI's sign-in, with the client kept from the refused attempt")
         with urllib.request.urlopen(url, timeout=30) as r:  # lo studente accede e conferma, nel suo browser
             ok("Collegato" in r.read().decode(), "the browser page says it is connected")
         page.wait_for_selector("#m-title:has-text('Stai usando il tuo piano ChatGPT')", timeout=20000)

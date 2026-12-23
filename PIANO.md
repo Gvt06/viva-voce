@@ -196,6 +196,61 @@ Collaudi: `tests/test_voce.py`, con archivi e motore finti (`tests/fake_voce.py`
 Non provato: la voce vera su Mac (librerie `.dylib` caricate con `ctypes`) e il download vero dentro l'app installata. Sono da provare a mano.
 
 
+# Versione 1.5.1
+
+Sul ramo `lavoro-in-corso`. Su `main` solo quando i due `.dmg` della 1.5.0 sono pubblicati o falliti definitivamente; la 1.5.1 porta con sé la correzione di `crea_dmg.sh` («Resource busy», già nel ramo).
+
+| Parte | Cosa | Stato |
+|---|---|---|
+| A | ChatGPT: account gratuito rifiutato, client conservato, messaggio chiaro, codice tolto dalla barra | da fare |
+| B | Domande vere da file e da link Google, con anteprima | da fare |
+| C | Collaudi: OpenAI finto, un file per formato, Google finto, interfaccia | da fare |
+| D | Suite completa e pubblicazione | da fare |
+| E | Gemini: la chiave gratuita di AI Studio, non l'abbonamento | da fare |
+
+## Piano
+
+**A. ChatGPT** (prova vera con un account gratuito: `invalid_grant` allo scambio del codice; il piano nelle altre app richiede Plus o Pro, help.openai.com/articles/20001542)
+1. In `vv/chatgpt.py`, se lo scambio del codice risponde `invalid_grant`, si salva il `client_id` ricevuto (`oaiapp_…`, mai `dynamic_agent_client`) senza token. Il tentativo dopo lo riusa senza `agent_name_hint`, con state, nonce e PKCE nuovi. Lo stato resta «non collegato».
+2. Il messaggio è «ChatGPT non ha autorizzato l'uso del tuo piano. Di solito succede con un account gratuito: serve ChatGPT Plus o Pro.» Lo stesso testo vale quando manca il permesso del piano. Nella scheda compare «Usa un'AI gratuita».
+3. Prima del clic, accanto a «Continue with ChatGPT», c'è scritto «Serve ChatGPT Plus o Pro». Al primo avvio la prima scelta è quella gratuita; nelle Impostazioni le AI gratuite vengono prima.
+4. Il ritorno su 127.0.0.1 risponde con un reindirizzamento 303 a `/auth/fatto`, così il codice sparisce dalla barra dell'indirizzo senza script e la CSP resta `default-src 'none'`.
+
+**B. Domande vere da file** (nuovo `vv/domande.py`; il server non salva né il file né il testo)
+1. «Aggiungi da file» (anche trascinando, più file insieme) accetta PDF, .docx, .txt, .md, .csv, .xlsx, PNG e JPG.
+   - PDF, Word e testo si leggono con `vv/ingest.py`, in una cartella temporanea che poi si cancella.
+   - `.xlsx` si legge con `zipfile` e `xml.etree`. Ci sono limiti su numero di parti, dimensione dichiarata e rapporto di compressione, e si rifiuta qualsiasi `<!DOCTYPE`/`<!ENTITY`.
+2. «Incolla un link Google» accetta solo `https://docs.google.com/document/d/<id>` e `/spreadsheets/d/<id>`.
+   - L'indirizzo di esportazione lo costruisce il programma: `export?format=txt` per i documenti, `format=xlsx` per i fogli.
+   - Ogni reindirizzamento viene controllato: solo `https`, e solo host `docs.google.com` o `*.googleusercontent.com`. Ci sono limiti di tempo e di dimensione, e nessun accesso a Google.
+   - Se il file è privato o il link porta altrove: «File > Scarica > Word o Excel, poi trascinalo qui».
+3. Per `.doc` e `.xls` compare un messaggio che dice di salvarli come `.docx` o `.xlsx`.
+4. Elenco o AI.
+   - Se ogni riga è una domanda, il file si legge senza AI.
+   - Altrimenti l'AI collegata estrae le domande; il programma tiene solo quelle che ritrova parola per parola nel testo del file (stesso confronto delle fonti).
+   - Per le immagini e i PDF scansionati il confronto non è possibile: le domande arrivano segnate «da ricontrollare».
+5. Il testo del file va all'AI tra delimitatori, come materiale da leggere. Le istruzioni dicono di ignorare qualsiasi ordine contenuto nel file.
+6. Prima di salvare c'è un'anteprima.
+   - Mostra caselle, testo modificabile, doppioni (anche con le domande già salvate) già tolti, e il pulsante «Aggiungi N domande».
+   - Le domande si aggiungono, non sostituiscono. Se si supera il limite di 200, lo dice prima.
+7. Non si conserva il file originale, non diventa materiale e non crea argomenti.
+8. I nomi accanto alle domande si tolgono: «Rossi:», «(prof. Bianchi)», «— Mario Rossi», «prof./dott. X». L'AI riceve anche l'istruzione di toglierli.
+
+**C. Collaudi**
+- `tests/test_chatgpt.py`: account gratuito (`invalid_grant`), client conservato, secondo tentativo riuscito, codice tolto dalla barra.
+- `tests/test_domande.py` prova:
+  - un file per formato;
+  - l'elenco semplice senza AI;
+  - la domanda inventata scartata;
+  - doppioni, nomi, file vuoto, file troppo grande, `.doc` e `.xls`;
+  - `.xlsx` con zip bomb ed entità;
+  - link Google valido, privato, con reindirizzamento fuori da Google, e non Google (con `tests/fake_google.py`).
+- `tests/e2e_domande.py`: file scelti e trascinati, anteprima, modifica, «Aggiungi N domande», link Google, screenshot.
+
+**E. Gemini**
+- Nella scheda c'è scritto: «Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.»
+- Nessun accesso con l'abbonamento Google, né con Gemini CLI o Antigravity.
+
 # Versione 1.5.0
 
 | Fase | Cosa | Stato |

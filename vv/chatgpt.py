@@ -37,11 +37,14 @@ USAGE_PAGE = "https://chatgpt.com/settings/usage"
 LOGIN_WAIT = 600  # secondi per completare l'accesso nel browser
 SHA256_INFO = bytes.fromhex("3031300d060960864801650304020105000420")  # DigestInfo di SHA-256 (PKCS#1 v1.5)
 
+# prova vera con un account gratuito: allo scambio del codice OpenAI risponde invalid_grant
+# (il piano nelle altre app richiede Plus o Pro, help.openai.com/articles/20001542)
+FREE_MSG = "ChatGPT non ha autorizzato l'uso del tuo piano. Di solito succede con un account gratuito: serve ChatGPT Plus o Pro."
 # Errori della guida «errors-and-recovery» → errori di Viva voce
 PLAN_ERRORS = {
     "subscription_sharing_usage_limit_exceeded": ("usage_limit", "Hai raggiunto il limite d'uso del tuo piano ChatGPT per ora. "
                                                                  "Puoi controllarlo in «Gestisci l'uso»."),
-    "subscription_sharing_user_not_eligible": ("not_eligible", "Il tuo account ChatGPT non può usare il piano in altre app."),
+    "subscription_sharing_user_not_eligible": ("not_eligible", FREE_MSG),
     "subscription_sharing_invalid_user": ("not_logged_in", "L'accesso a ChatGPT è scaduto: premi «Continue with ChatGPT»."),
     "subscription_sharing_usage_unavailable": ("upstream", "Il piano ChatGPT non è disponibile ora: riprova tra poco."),
     "subscription_sharing_user_unavailable": ("upstream", "Il piano ChatGPT non è disponibile ora: riprova tra poco."),
@@ -169,7 +172,7 @@ class ChatGPT:
     def status(self, refresh: bool = False) -> dict:
         d = self._read()
         st = {"name": self.name, "label": self.label, "installed": True, "ready": bool(d.get("refresh_token")),
-              "login": self.login["status"], "loginError": self.login["error"], "usagePage": USAGE_PAGE,
+              "login": self.login["status"], "loginError": self.login["error"], "loginCode": self.login.get("code", ""), "usagePage": USAGE_PAGE,
               "account": d.get("email", ""), "firstUse": bool(d.get("refresh_token")) and not d.get("seen"),
               "loginUrl": self.login.get("url", "")}
         st["detail"] = (f"Collegato come {d['email']}." if d.get("email") else "Collegato al tuo account ChatGPT.") if st["ready"] \
@@ -261,6 +264,10 @@ class ChatGPT:
 
             def do_GET(self):
                 u = urllib.parse.urlparse(self.path)
+                if u.path == "/auth/fatto" and attempt.get("page"):
+                    self._page(*attempt["page"])
+                    owner.stop_login(self.server)
+                    return
                 if u.path != "/auth/callback" or attempt["done"]:
                     self.send_error(404)
                     return
@@ -273,16 +280,33 @@ class ChatGPT:
                         self.send_error(404)
                         return
                     attempt["done"] = True
+                code = ""
                 try:
                     owner._finish(attempt, q)
                     ok, msg = True, "Fatto: ChatGPT è collegato. Torna su Viva voce, puoi chiudere questa pagina."
                 except AIError as e:
-                    ok, msg = False, e.message
+                    ok, msg, code = False, e.message, e.code
                 except Exception:  # risposta imprevista: nessun dettaglio, potrebbe contenere dati dell'accesso
                     ok, msg = False, "Risposta di accesso non valida: riprova."
                 with owner._login_lock:
                     if owner._attempt is attempt:
-                        owner.login = {"status": "done" if ok else "error", "error": "" if ok else msg, "url": ""}
+                        owner.login = {"status": "done" if ok else "error", "error": "" if ok else msg, "code": code, "url": ""}
+                # il codice d'accesso esce dalla barra dell'indirizzo con un reindirizzamento, senza script (CSP intatta)
+                attempt["page"] = (ok, msg)
+                self.send_response(303)
+                self.send_header("Location", "/auth/fatto")
+                self._safe_headers()
+                self.end_headers()
+                t = threading.Timer(30, lambda: owner.stop_login(self.server))  # se il browser non segue il reindirizzamento
+                t.daemon = True
+                t.start()
+
+            def _safe_headers(self):
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", "0")
+
+            def _page(self, ok: bool, msg: str):
                 body = (f"<!DOCTYPE html><meta charset='utf-8'><title>{APP_NAME}</title><body style='font:18px system-ui;"
                         f"margin:3em auto;max-width:34em'><h1>{'Collegato' if ok else 'Non collegato'}</h1><p>{html.escape(msg)}</p>").encode()
                 self.send_response(200)
@@ -290,9 +314,9 @@ class ChatGPT:
                 self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-                owner.stop_login(self.server)
 
         return Callback
 
@@ -305,9 +329,19 @@ class ChatGPT:
         client = client or issued
         if not client or client == "dynamic_agent_client" or not q.get("code"):
             raise AIError("auth_client", "OpenAI non ha registrato Viva voce: riprova.")
-        tok = _post_form(self.discovery().get("token_endpoint") or f"{AUTH}/api/accounts/oauth/token", {
-            "grant_type": "authorization_code", "client_id": client, "code": q["code"], "code_verifier": attempt["verifier"],
-            "redirect_uri": attempt["redirect"], "resource": API})
+        try:
+            tok = _post_form(self.discovery().get("token_endpoint") or f"{AUTH}/api/accounts/oauth/token", {
+                "grant_type": "authorization_code", "client_id": client, "code": q["code"], "code_verifier": attempt["verifier"],
+                "redirect_uri": attempt["redirect"], "resource": API})
+        except AIError as e:
+            if e.code != "auth_invalid_grant":
+                raise
+            # account senza Plus o Pro: tengo solo l'app registrata, così il prossimo tentativo non ne crea un'altra
+            with self.lock:
+                d = self._read()
+                if self._attempt is attempt and not d.get("client_id"):
+                    self._write({**d, "client_id": client})
+            raise AIError("not_eligible", FREE_MSG) from None
         if PLAN_SCOPE not in str(tok.get("scope", "")).split():
             raise AIError("not_eligible", "Non hai concesso l'uso del piano ChatGPT: Viva voce non può usarlo. "
                                           "Riprova e conferma, oppure usa un'altra AI.")
