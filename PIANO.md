@@ -12,11 +12,11 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | A | Scelta delle domande per argomento e sottoargomento, al posto dei tasti 2-8 | fatta, collaudata |
 | B | AI gratuite che funzionano quando Gemini è pieno; Groq; OpenRouter con un clic | fatta con AI finte; **da provare con quelle vere** |
 | C | Voci naturali di Edge pronte da sole su Windows | fatta con un Edge finto; provata con Edge vero il 24 dicembre: Gaetano ha sentito Isabella, nessuna finestra; manca la prova durante un'interrogazione |
-| D | Mac: la voce naturale si prepara da sola | fatta con un sito Microsoft finto; **da provare su un Mac vero** (fase H) |
-| E | Mac: certificati HTTPS nell'app costruita | fatta; **da provare su un Mac vero** (fase H) |
+| D | Mac: la voce naturale si prepara da sola | fatta; provata su un Mac di GitHub il 24 dicembre |
+| E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
 | F | README, licenze, versione | README e licenze fatti; manca il numero di versione |
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | da fare |
-| H | Prova generale su GitHub (Mac vero), poi pubblicazione | da fare, **con il sì di Gaetano prima di ogni push** |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova del ramo riuscita (run 51612462947); da ripetere se il codice cambia. Pubblicazione da fare, **con il sì di Gaetano** |
 
 ## A. Scelta delle domande (fatta)
 
@@ -55,7 +55,9 @@ Fatti verificati il 24 dicembre 2026:
 - Edge si apre all'inizio dell'interrogazione, si chiude dopo 4 minuti di silenzio e insieme al programma. Nei collaudi è spento (`VIVAVOCE_EDGE=no` in `tests/isola.py`).
 - Collaudi: `tests/test_edge.py`, `tests/e2e_edge.py`. Prova con Edge vero, fuori dalla suite: `uv run --with "pymupdf<2" --with python-docx tests/edge_vero.py` (si deve sentire Isabella).
 
-## D. Mac: la voce naturale si prepara da sola (fatta, mai provata su un Mac)
+## D. Mac: la voce naturale si prepara da sola (fatta)
+
+Prova su un Mac di GitHub (Apple Silicon, macOS 15): copia pronta in 12 s con la rete veloce dei server, quattro voci italiane, due frasi lette fino in fondo, nessuna finestra del Portachiavi o della rete locale, nessun LaunchAgent aggiunto. Nelle schermate, una ogni 3 secondi, il Dock si muove una volta sola: forse l'icona di Edge compare per un attimo all'apertura. Da ascoltare su un Mac con le casse.
 
 Codice in `vv/edge_mac.py`, avviato da `vivavoce.py`; rotta `/api/edge/prepara`; interfaccia `edFollow` e `edBand` in `app.js`. Collaudi: `tests/test_edge_mac.py`, `tests/e2e_edge.py`. Su Mac vero: `tests/edge_vero.py --copia`, che gira anche in `collaudo-mac` con schermate (`schermate-voce-mac`) ed elenco dei LaunchAgents. Il piano B con il `.dmg` non è scritto: serve solo se `pkgutil` non basta. Quello che segue è la richiesta di partenza.
 
@@ -75,9 +77,9 @@ Richiesta di Gaetano: chi installa l'app su Mac deve avere la voce bella senza f
 
 Da controllare su un Mac vero, con screenshot: le voci ci sono; nessuna icona nel Dock; nessuna finestra del Portachiavi o della rete locale; EdgeUpdater non aggiunge elementi in background (`~/Library/LaunchAgents`).
 
-## E. Mac: certificati HTTPS (fatta, mai provata su un Mac)
+## E. Mac: certificati HTTPS (fatta)
 
-Su GitHub la prova dell'app gira con `SSL_CERT_FILE` e `SSL_CERT_DIR` che non esistono, per nascondere i certificati di Python.
+L'app costruita su un Mac di GitHub fa connessioni HTTPS. Su GitHub la prova dell'app gira con `SSL_CERT_FILE` e `SSL_CERT_DIR` che non esistono, per nascondere i certificati di Python.
 
 Sospetto, non verificato: l'app costruita con PyInstaller porta con sé Python ma non i certificati. Sul Mac di un altro `urllib` potrebbe rifiutare ogni connessione, e non andrebbero Gemini, Groq, OpenRouter, ChatGPT e i link Google. Claude Code e le voci scaricate con `curl` non ne risentono.
 
