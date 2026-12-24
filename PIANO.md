@@ -14,7 +14,7 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | C | Voci naturali di Edge pronte da sole su Windows | fatta con un Edge finto; provata con Edge vero il 24 dicembre: Gaetano ha sentito Isabella, nessuna finestra; manca la prova durante un'interrogazione |
 | D | Mac: la voce naturale si prepara da sola | fatta; provata su un Mac di GitHub il 24 dicembre |
 | E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
-| F | README, licenze, versione | README e licenze fatti; manca il numero di versione |
+| F | README, licenze, versione | fatta: numero 1.6.0 e storico messi il 24 dicembre |
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | revisione e suite fatte il 24 dicembre; mancano le prove vere con Gaetano |
 | H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova del ramo riuscita (run 51612462947), ma **da ripetere**: la revisione ha cambiato il codice. Pubblicazione da fare, **con il sì di Gaetano** |
 

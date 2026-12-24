@@ -2,6 +2,19 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
+## Versione 1.6.0 (preparata il 24 dicembre 2026, non ancora pubblicata)
+
+- Scelta delle domande:
+  - schede raccolte in argomenti (`groups`, li propone l'AI dai soli titoli, si rinominano e si spostano); domande da scegliere per argomento, per sottoargomento, tutte o a mano, con ricerca e «Solo domande d'esame»;
+  - le domande principali le decide il programma (`makePlan`, `cfg.plan`), non l'AI: escono tutte, una volta sola, anche sessanta. A ogni battuta l'AI riceve la domanda in corso e la prossima (`nowBlock`) e solo le ultime battute (`winTurns`).
+- AI gratuite (`vv/gratuite.py`): se un modello è pieno si passa a un altro con la stessa chiave, poi a un'altra AI; testi divisi o accorciati per Groq; OpenRouter con un clic; «Prova» fa una domanda vera.
+- Voci naturali di Microsoft Edge (`vv/edge.py`): Isabella, Diego, Elsa e Giuseppe senza chiavi né account. Su Mac, se Edge manca, l'app ne prepara una copia sua (`vv/edge_mac.py`).
+- Mac: certificati HTTPS di sistema nell'app costruita; cartella dei dati chiusa agli altri utenti del computer.
+- Revisione finale di codice e sicurezza: nessun difetto grave, sette corretti (elenco in `PIANO.md`, parte G).
+- Verificato: suite completa su Windows; voce di Edge vera sentita sul PC di Gaetano, fuori da un'interrogazione; copia di Edge preparata e usata su un Mac di GitHub, senza che nessuno la ascoltasse.
+- Da provare a mano: voce naturale durante un'interrogazione, «Prova tutte le AI» e «Collega OpenRouter» con account veri, voce su un Mac con le casse.
+- Collaudi nuovi: `test_rotazione.py`, `test_edge.py`, `test_edge_mac.py`, `e2e_scelta.py`, `e2e_gratis.py`, `e2e_edge.py`; con Edge vero, fuori dalla suite, `edge_vero.py`.
+
 ## Versione 1.5.4 (23 dicembre 2026)
 
 Corretta dopo aver simulato un semestre intero: domande d'esame all'inizio, lezioni una alla volta, azioni in ordine sparso.
