@@ -62,6 +62,11 @@ def make(key: str, models: list[str]):
                 self.end_headers()
                 return
             if self._auth() and self.path.rstrip("/").endswith("/models"):
+                if state["mode"] == "elenco rotto":  # una pagina al posto dell'elenco: la rete dell'università che chiede l'accesso
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"<html>Accedi alla rete</html>")
+                    return
                 self._json(200, {"data": [{"id": m} for m in models]})
 
         def do_POST(self):

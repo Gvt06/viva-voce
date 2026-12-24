@@ -182,6 +182,16 @@ try:
         page.click("#su-go")
         ok(until(lambda: page.inner_text("#ss-state") == "Tocca a te"), "a sheet with four long figures: the interrogation starts")
         ok(max(c["chars"] for c in groq["calls"]) <= 21000, "and stays within the limit")
+        put("api/settings", {"geminiKey": fake_gemini.KEY})
+        G["mode"], n = "ok", len(groq["calls"])
+        page.goto(URL); page.click("[data-act=resume]")
+        until(lambda: page.inner_text("#ss-state") == "Tocca a te")
+        G["calls"].clear()
+        for k in (3, 5, 7):
+            page.fill("#ans", long); page.click("#send")
+            until(lambda: page.inner_text("#ss-state") == "Tocca a te" and page.locator("#ss-log > li").count() >= k)
+        ok(len(groq["calls"]) == n + 3 and not G["calls"],
+           f"with Gemini too: a shorter text and Groq goes on, without using Gemini's few questions ({len(G['calls'])})")
         ok(not errs, f"no errors in the page: {errs}")
         b.close()
 finally:

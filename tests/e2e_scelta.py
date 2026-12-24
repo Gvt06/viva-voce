@@ -199,6 +199,9 @@ try:
             n0 = len(teacher())
             got = play()
             ok(sorted(set(got)) == sorted(got) and len(got) == 11, f"teacher «{mood}»: eleven questions, each once ({len(got)}, {len(teacher()) - n0} turns)")
+            last = state()["sessions"][0]
+            answers = sum(i["who"] == "stu" for i in last["items"])
+            ok(len(last["evals"]) == answers, f"one mark for each answer ({len(last['evals'])} for {answers})")
         MOOD.write_text("", "utf-8")
 
         print("== corso intero: ogni battuta resta leggera, il verbale pure")
@@ -235,6 +238,7 @@ try:
             else:
                 req("PUT", f"api/doc/topics/{t['id']}?patch=1", {"gaps": []})
         choose()
+        page.check("#su-only")  # qui non c'è la casella per toglierla: non deve restare accesa
         page.click("[data-act=mode][data-k=lacune]")
         ok(num() == 2 and "Lacune da riprendere" in page.inner_text("#v-setup"), f"gaps: one per sub-topic ({num()})")
         page.click("#qt-tutte")
@@ -248,6 +252,9 @@ try:
         page.click("[data-act=soloG] >> nth=0")
         ok(num() == 8, "flash questions keep their number")
         ok(len(play()) == 8, "eight flash questions")
+        plan = state()["sessions"][0]["cfg"]["plan"]
+        points = [(x["id"], x["q"]) for x in plan if x["k"] == "punto"]
+        ok(len(plan) == 8 and len(points) == len(set(points)) == 6, f"three sheets with two points: each point once, the rest up to the teacher ({len(points)}, {len(set(points))})")
 
         print("== spostare e rinominare, cercare")
         choose()

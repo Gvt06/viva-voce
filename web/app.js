@@ -266,6 +266,7 @@ function splitSentences(t) {
   return out;
 }
 let speakTok = Date.now();  // cresce sempre, anche dopo un ricaricamento: il server salta le frasi dei turni vecchi
+const later = n => Math.max(Date.now(), n + 1);  // con due finestre aperte vince chi ha cominciato a leggere per ultima, non chi è stata aperta per ultima
 /* Una lettura appartiene al punto in cui è partita (V.own: 'session', 'explain', 'modal'): uscire da lì la ferma.
    Pausa e stop sono diversi: la pausa tiene il segno, lo stop chiude tutto. */
 const V = {own: '', active: false, paused: false, b: null, e: false};  // b: frasi della voce del browser e quella in corso; e: legge Edge
@@ -274,7 +275,7 @@ const voiceHere = () => $('#modal').hidden ? S.view : 'modal';
 function speak(text, force, own) {
   if ((!S.settings.tts && !force) || !text) return;
   stopVoice();
-  const tok = ++speakTok, chain = voiceChain();
+  const tok = speakTok = later(speakTok), chain = voiceChain();
   Object.assign(V, {own: own || voiceHere(), active: true, paused: false}); voiceUI();
   if (chain.length) kvSpeak(text, chain, tok); else browserSpeak(splitSentences(text), 0, tok);
 }
@@ -462,7 +463,7 @@ async function edSpeak(parts, i, v, tok, done) {  // legge dalla frase i; done(k
   while (i < parts.length) {
     await unpaused(); if (tok !== speakTok) return;
     V.e = true;
-    const from = i, seq = ++edSeq;
+    const from = i, seq = edSeq = later(edSeq);
     const r = await vPost('/api/edge/parla', {parti: parts.slice(from), voce: v, ritmo: clamp(Number(S.settings.rate) || 1, 0.7, 1.5), seq}, {signal: kvAbort.signal});
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'La voce non risponde.');
     const rd = r.body.getReader(), dec = new TextDecoder();
@@ -900,7 +901,7 @@ function planFlash(c, b) {  // domande brevi: una per punto o per grafico, giran
   const pool = r => shuffle([...arr(r.t.points).map(q => ({k: 'punto', q})), ...r.items.filter(x => x.k === 'grafico').map(x => ({k: 'grafico', q: x.q, fig: x.fig}))]);
   const left = rows.map(pool);
   for (let i = 0; rows.length && out.length < c.n; i = (i + 1) % rows.length) {
-    if (!left[i].length) left[i] = pool(rows[i]);
+    if (!left[i].length && left.some(x => x.length)) continue;  // finiti i punti di tutte, le altre le sceglie il docente: mai due volte la stessa
     out.push({id: rows[i].t.id, ...(left[i].pop() || {k: 'docente', q: ''})});
   }
   return out;
@@ -987,7 +988,7 @@ const QLABEL = {vera: "Domanda d'esame vera", grafico: 'Domanda su una figura', 
 function qText(s, k) {
   const x = planAt(s, k), t = x && S.topics.get(x.id), g = x?.fig && Object.keys(s.figs).find(c => s.figs[c] === x.fig);
   if (!x) return 'argomento a piacere dello studente.';
-  return `${x.q ? `${QLABEL[x.k] || 'Domanda'}: «${x.q}»` : 'Una domanda ampia scelta da te sulla scheda, diversa da quelle già fatte'}${x.cov === false ? ' (non coperta dal materiale)' : ''}.${g ? ` Figura da mostrare: ${g}.` : ''}${t ? '' : ' La scheda è stata eliminata: valuta con i manuali.'}`;
+  return `${x.q ? `${QLABEL[x.k] || 'Domanda'}: «${x.q}»` : `Una domanda ${s.cfg.mode === 'flash' ? 'breve' : 'ampia'} scelta da te sulla scheda, diversa da quelle già fatte`}${x.cov === false ? ' (non coperta dal materiale)' : ''}.${g ? ` Figura da mostrare: ${g}.` : ''}${t ? '' : ' La scheda è stata eliminata: valuta con i manuali.'}`;
 }
 function nowBlock(s, tight) {  // tight: per un'AI che legge poco per volta, figure in breve e niente scheda della domanda dopo
   const k = s.principale, n = s.cfg.n, first = !s.items.some(i => i.who === 'prof'), max = s.cfg.follow;
@@ -1003,7 +1004,7 @@ function nowBlock(s, tight) {  // tight: per un'AI che legge poco per volta, fig
 }
 /* Al docente bastano le battute della domanda in corso e di quella prima, più un riassunto: rimandare ogni volta tutto, con sessanta
    domande, consumerebbe molto di più e con le AI gratuite non ci starebbe. */
-const WIN_CHARS = 9000;
+const WIN_CHARS = 9000, GROQ_CHARS = 21000;  // il secondo è Groq.MAX_CHARS in vv/gratuite.py
 function winTurns(s, max = WIN_CHARS) {
   const T = s.turns; let from = T.findIndex(x => (x.pr || 1) >= s.principale - 1); if (from < 0) from = T.length - 1;
   let size = T.slice(from).reduce((a, x) => a + x.content.length, 0);
@@ -1258,7 +1259,12 @@ async function profTurn() {
   const ctl = new AbortController(); s.ctl = ctl;
   try {
     let len = 0;
-    const turn = tight => ai({system: s.cfg.plan ? s.system + '\n\n' + nowBlock(s, tight) : s.system, messages: s.cfg.plan ? winTurns(s, tight ? 3500 : WIN_CHARS) : fitTurns(s.turns), tier: s.cfg.tier === 'default' ? 'default' : 'quick', signal: ctl.signal,
+    const tier = s.cfg.tier === 'default' ? 'default' : 'quick';
+    const req = tight => s.cfg.plan ? {system: s.system + '\n\n' + nowBlock(s, tight), messages: winTurns(s, tight ? 3500 : WIN_CHARS)} : {system: s.system, messages: fitTurns(s.turns)};
+    const size = r => r.messages.reduce((a, m) => a + m.content.length, r.system.length);
+    // se risponde Groq accorcio subito: altrimenti a ogni battuta lo salterebbe, consumando le poche domande gratuite di un'altra AI
+    const short = !!s.cfg.plan && tier === 'quick' && S.prov?.active === 'groq' && size(req(false)) > GROQ_CHARS;
+    const turn = tight => ai({...req(tight), tier, signal: ctl.signal,
       onText: t => {
         if (S.sess !== s) return; if (!s.streaming) { s.streaming = true; updSession(); } setLine(sayOf(t), true);
         if (t.length < len && s.spoke) { stopVoice(); s.spoke = ''; }  // risposta interrotta e rifatta da un altro modello: si ricomincia
@@ -1266,10 +1272,10 @@ async function profTurn() {
         if (!s.spoke && t.includes('<<<JSON>>>')) { s.spoke = sayOf(t); if (S.view === 'session') speak(s.spoke, false, 'session'); }  // parte mentre l'AI scrive la valutazione
       }});
     let text;
-    try { text = await turn(false); } catch (e) { if (e?.code !== 'too_large' || !s.cfg.plan) throw e; text = await turn(true); }
+    try { text = await turn(short); } catch (e) { if (e?.code !== 'too_large' || !s.cfg.plan || short) throw e; text = await turn(true); }
     if (S.sess !== s) return;
     const {say, data} = parseTurn(text);
-    if (data?.valuta && typeof data.valuta === 'object') addEval(s, data.valuta);
+    if (data?.valuta && typeof data.valuta === 'object' && s.items[s.items.length - 1]?.who === 'stu') addEval(s, data.valuta);  // un voto per risposta: richiamata dal programma, l'AI può ridare quello di prima
     const pr = parseInt(data?.principale, 10);
     if (s.cfg.plan) {  // si va avanti di una domanda alla volta, qualunque numero scriva l'AI
       const first = !s.items.some(i => i.who === 'prof');
@@ -2420,6 +2426,7 @@ function renderSetup(force) {
   const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
   if (!subs.length) { el.innerHTML = '<div class="band"><div class="wrap"><h1>Nuova interrogazione</h1><p style="margin:12px 0 18px">Prima crea una materia e aggiungi il materiale.</p><button class="btn pri" type="button" data-go="home">Vai alle materie</button></div></div>'; return; }
   const c = setupCfg(), b = bank(c.subjectId, c.mode), many = b.groups.length > 1; if (c.qty === 'gruppo' && !many) c.qty = 'una';
+  if (!b.nReal) c.only = false;  // qui la casella «Solo domande d'esame» non c'è: accesa da prima lascerebbe l'elenco vuoto
   const flash = c.mode === 'flash', nAll = planOf({...c, qty: 'tutte', tops: null}, b).length;
   const noGaps = c.mode === 'lacune' && !b.gaps, what = b.gaps ? 'lacuna' : 'domanda';
   const why = flash ? 'Domande brevi sui sottoargomenti spuntati.' : c.qty === 'gruppo' ? `Il docente ne sceglie una a caso per ogni argomento (${b.groups.slice(0, 2).map(g => `«${esc(g.name)}»`).join(', ')}${b.groups.length > 2 ? '…' : ''}), tra i sottoargomenti spuntati.` : c.qty === 'una' ? `Il docente ne sceglie una a caso per ogni sottoargomento spuntato${b.gaps ? '' : ', prima quelle mai fatte'}.`

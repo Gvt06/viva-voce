@@ -136,7 +136,10 @@ class FreeAI:
 
     def models(self, refresh: bool = False) -> list:
         if self._models is None or refresh or self._models_key != self.key():
-            names = self._fetch_models()
+            try:
+                names = self._fetch_models()
+            except (OSError, http.client.HTTPException, ValueError):  # elenco interrotto, o una pagina della rete al suo posto
+                raise AIError("upstream", f"{self.label} non dà l'elenco dei modelli: controlla la connessione e riprova.") from None
             if self._models_key != self.key():
                 self._rest.clear()
             self._models, self._models_key = names, self.key()
@@ -206,7 +209,7 @@ class FreeAI:
                     for n in model.split():  # OpenRouter: un gruppo di modelli
                         self._rest[n] = time.time() + rest
             waits = [e.wait for e in errs.values() if e.wait and not e.day]
-            if turn == 2 or not waits or min(waits) > self.PATIENCE[tier] or time.time() - t0 > self.SPEND[tier]:
+            if turn == 2 or not waits or min(waits) > self.PATIENCE[tier] or time.time() - t0 + min(waits) > self.SPEND[tier]:
                 break
             pause(min(waits) + 0.5, cancel)  # un modello si libera tra poco: aspetto quello, una volta sola
         raise self._tired(errs)
@@ -456,7 +459,7 @@ class OpenRouter(Compat):
             msg = e.message if e.code == "auth_denied" else "Il collegamento con OpenRouter non è riuscito: riprova."
             self.login = {"status": "", "error": msg, "url": ""}
             raise AIError(e.code, msg) from None
-        except ValueError:
+        except (OSError, http.client.HTTPException, ValueError, AttributeError):
             self.login = {"status": "", "error": "OpenRouter ha dato una risposta non valida: riprova.", "url": ""}
             raise AIError("upstream", self.login["error"]) from None
         self.login = {"status": "", "error": "", "url": ""}

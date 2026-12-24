@@ -238,6 +238,13 @@ try:
         page.click("#ex-vc [data-act=vPlay]"); page.click("#ex-vc [data-act=vPlay]"); page.click("#ex-vc [data-act=vPlay]"); page.click("#ex-vc [data-act=vPlay]"); page.click("#ex-vc [data-act=vPlay]")
         ok(until(lambda: voce() == "off", 20) and log("legge")[-1]["testo"] == rows[-1], "play, pause and play in a hurry: it still gets to the end")
 
+        time.sleep(0.1)
+        s.req("POST", "api/edge/ferma", {"seq": int(time.time() * 1000) - 50})  # un'altra finestra, aperta dopo questa, ha letto e si è chiusa
+        n0 = len(log("legge"))
+        page.click("#ex-vc [data-act=vPlay]")
+        ok(until(lambda: len(log("legge")) > n0, 5), "a second window that read something and closed does not leave this one silent")
+        until(lambda: voce() == "off", 20)
+
         print("== Edge non risponde")
         MODO.write_text("guasto", "utf-8")
         page.click("#ex-vc [data-act=vPlay]")

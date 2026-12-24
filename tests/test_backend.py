@@ -45,6 +45,10 @@ except OSError:
     ok(True, "port already in use: a second server cannot open it")
 
 
+if os.name == "posix":
+    ok(app_dir().stat().st_mode & 0o77 == 0, "Mac and Linux: other users of the computer cannot open the data folder")
+
+
 def call(method, path, body=None, raw=None, token=True):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(B + path, data=data, method=method,

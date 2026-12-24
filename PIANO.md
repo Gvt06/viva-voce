@@ -15,8 +15,8 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | D | Mac: la voce naturale si prepara da sola | fatta; provata su un Mac di GitHub il 24 dicembre |
 | E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
 | F | README, licenze, versione | README e licenze fatti; manca il numero di versione |
-| G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | da fare |
-| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova del ramo riuscita (run 51612462947); da ripetere se il codice cambia. Pubblicazione da fare, **con il sì di Gaetano** |
+| G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | revisione e suite fatte il 24 dicembre; mancano le prove vere con Gaetano |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova del ramo riuscita (run 51612462947), ma **da ripetere**: la revisione ha cambiato il codice. Pubblicazione da fare, **con il sì di Gaetano** |
 
 ## A. Scelta delle domande (fatta)
 
@@ -85,6 +85,19 @@ Sospetto, non verificato: l'app costruita con PyInstaller porta con sé Python m
 
 - Correzione: all'avvio, su Mac, se `ssl.get_default_verify_paths().cafile` è vuoto e `SSL_CERT_FILE` non c'è, impostalo a `/etc/ssl/cert.pem`.
 - Prova in `packaging/smoke_test.py`: con una chiave Groq finta, `/api/providers/test/groq` deve rispondere «non è valida», non «Non riesco a raggiungere». Sul Mac di GitHub va fatta nascondendo i certificati di Python, altrimenti passa anche con il difetto.
+
+## G. Revisione finale (fatta il 24 dicembre)
+
+Codice e sicurezza, solo sulle modifiche dalla 1.5.4: nessun difetto grave. Corretti, ognuno con il suo collaudo:
+- con due finestre aperte la voce della prima poteva restare muta (`later` in `app.js`);
+- «Solo domande d'esame» restava acceso dove la casella non c'è, e l'elenco era vuoto;
+- la stessa risposta poteva ricevere due voti quando il programma richiama l'AI che ha salutato troppo presto;
+- «Domande flash» ripeteva gli stessi punti se erano pochi: ora le altre le sceglie il docente;
+- con schede lunghe Groq veniva saltato a ogni battuta, consumando le domande di Gemini: ora il testo si accorcia subito (`GROQ_CHARS`);
+- un elenco dei modelli illeggibile bloccava anche le altre AI; una pausa inutile prima di un errore certo;
+- su Mac la cartella dei dati è chiusa agli altri utenti (`app_dir`): si collauda solo su Mac e Linux, quindi nella prova su GitHub.
+
+Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, può leggere il token dalla pagina e quindi i dati (era così anche prima); un'interrogazione lasciata a metà con la 1.5.4 non segna come «già fatte» le domande vere.
 
 ## H. Prova generale e pubblicazione
 

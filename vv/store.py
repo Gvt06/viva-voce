@@ -9,6 +9,7 @@ backup/          una copia di dati.json al giorno, ultime 7
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -26,6 +27,9 @@ def app_dir() -> Path:
     root = Path(os.environ.get("VIVAVOCE_HOME") or (Path.home() / "VivaVoce"))
     for sub in ("", "materiali", "figure", "sessioni", "backup", "ai-lavoro"):
         (root / sub).mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":  # Mac: ci sono le chiavi delle AI, gli altri utenti del computer non devono leggerle
+        with contextlib.suppress(OSError):  # un disco esterno può non accettare permessi: si parte lo stesso
+            root.chmod(0o700)
     return root
 
 

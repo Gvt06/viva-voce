@@ -86,9 +86,10 @@ try:
         ok("già su questo computer" in page.text_content("#kv-line"), f"Kokoro already here: {page.text_content('#kv-line')}")
         ok(page.locator("#st-voice").count() == 0, "browser voice list hidden while Kokoro is chosen")
         page.screenshot(path=str(OUT / "v1-impostazioni-voce.png"))
-        n0 = len(spoken())
+        n0, t0 = len(spoken()), int(time.time() * 1000)
         with page.expect_response("**/api/voce/parla") as r:
             page.click("[data-act=kvPick][data-k=nicola]")
+        ok(r.value.request.post_data_json["turn"] >= t0 - 50, "each reading is numbered with the time of the click: with two windows the last one wins")
         ok(r.value.ok and r.value.headers["content-type"] == "audio/wav", "choosing Nicola plays a preview")
         ok(spoken()[n0]["sid"] == 36, f"preview with Nicola's voice: {spoken()[n0:]}")
         dur = page.evaluate("""async () => { const r = await fetch('/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content,

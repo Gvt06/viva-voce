@@ -27,7 +27,7 @@ def docente(system: str, text: str) -> str:
     last = text.rstrip().split("=== UTENTE ===")[-1]
     if "riformulare la domanda.]" in last:
         return "DOCENTE: Certo, gliela ripeto con altre parole.\n<<<JSON>>>\n" + json.dumps({"valuta": None, "azione": "ripeti", "principale": k, "figura": None, "fine": False})
-    valuta = None if "[Non è finita" in last else {
+    valuta = {  # anche dopo «Non è finita»: un'AI vera può rivalutare la risposta di prima, e l'app non deve contarla due volte
         "punteggio": 5 if k == 1 else 8, "corretto": ["Ha citato le fasi"], "mancante": ["Apertura della valvola aortica"] if k == 1 else ["Un dettaglio"], "errori": [],
         "risposta_modello": "La risposta modello della domanda precedente.", "figura_spiegazione": (re.search(r"^\[(G\d+)\]", now, re.M) or [None, None])[1]}
     left = int(re.search(r"ancora possibili su questa domanda: (\d+)", now).group(1))

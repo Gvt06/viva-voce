@@ -127,7 +127,20 @@ try:
     ev, secs, _ = ai()
     ok(ev["t"] == "done" and 2 < secs < 6, f"limite al minuto: aspetta la pausa chiesta da Google e risponde ({secs:.1f} s)")
 
+    fresh(geminiKey=fake_gemini.KEY, provider="gemini")
+    G["mode"], spend = "minuto", gratuite.Gemini.SPEND
+    gratuite.Gemini.SPEND = {"quick": 1, "default": 1}
+    ev, secs, _ = ai()
+    gratuite.Gemini.SPEND = spend
+    ok(ev["t"] == "error" and secs < 1.5, f"se dopo la pausa non c'è più tempo per riprovare, non fa aspettare per niente ({secs:.1f} s)")
+
     print("== Groq")
+    fresh(**KEYS)
+    groq["mode"], R.groq._models = "elenco rotto", None
+    s, r = call("GET", "/api/providers?refresh=1")
+    ok(s == 200 and [p["ready"] for p in r["providers"] if p["name"] in ("groq", "gemini")] == [True, False], f"l'elenco dei modelli di Groq non si legge: le altre AI restano visibili ({s})")
+    ev, _, _ = ai()
+    ok(ev["t"] == "done" and ev["provider"] == "gemini", f"e la domanda la fa un'altra ({ev.get('message') or ev.get('provider')})")
     fresh(groqKey=KEYS["groqKey"])
     ev, _, _ = ai()
     ok(groq["calls"][-1]["effort"] == "low", "domande: ragionamento breve, risposta veloce")
