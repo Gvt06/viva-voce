@@ -1,115 +1,96 @@
-# Piano: Viva voce 1.5.4
+# Piano: Viva voce 1.6.0
 
-Sul ramo `lavoro-in-corso`, un commit per fase. Lo storico delle versioni passate è in `docs/STORICO.md`.
+Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 
-## Versione 1.5.4 (solo correzioni)
+**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato.
 
-Fatta fuori da Claude Code, simulando un semestre: il dettaglio è in `docs/STORICO.md`. Suite completa verde.
+Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano: le prove con le AI vere si fanno dall'app.
 
-Idee proposte, da decidere:
+| Fase | Cosa | Stato |
+|---|---|---|
+| A | Scelta delle domande per argomento e sottoargomento, al posto dei tasti 2-8 | fatta, collaudata |
+| B | AI gratuite che funzionano quando Gemini è pieno; Groq; OpenRouter con un clic | fatta con AI finte; **da provare con quelle vere** |
+| C | Voci naturali di Edge pronte da sole su Windows | fatta con un Edge finto; la voce dentro l'app è **da provare con Edge vero** |
+| D | Mac: la voce naturale si prepara da sola | **da fare** |
+| E | Mac: certificati HTTPS nell'app costruita | **da fare** |
+| F | README, licenze, versione | README e licenze fatti per Windows; manca la riga sul Mac e il numero di versione |
+| G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | da fare |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | da fare, **con il sì di Gaetano prima di ogni push** |
+
+## A. Scelta delle domande (fatta)
+
+- Una scheda (`topic`) è un **sottoargomento**; l'**argomento** che la contiene sta in `subj.groups {scheda: nome}`. Lo decide l'AI dai soli titoli (`groupSync`), lo studente può rinominarlo o spostare una scheda. Finché manca vale il nome del materiale.
+- `bank()` raccoglie le domande di ogni scheda (`itemsOf`): vere degli esami, sui grafici, ricavate dalla lezione; in «Ripasso lacune», le lacune.
+- Quante (`cfg.qty`): `gruppo` (una per argomento), `una` (una per sottoargomento), `tutte`, `mie` (a mano). In più: «Solo questo», «Spunta tutto», «Togli tutto», «Consigliati oggi», «Solo domande d'esame», ricerca.
+- **Le domande principali le decide il programma, non l'AI** (`makePlan` in `cfg.plan`): escono tutte, una volta sola, anche sessanta. A ogni battuta `nowBlock()` aggiunge alle istruzioni la parte ADESSO (domanda in corso, prossima, schede) e `winTurns()` manda solo le ultime battute.
+- Se l'AI saluta troppo presto il programma la richiama (`s.nudge`, due volte per domanda).
+- Collaudo: `tests/e2e_scelta.py`.
+
+## B. AI gratuite (fatta con AI finte)
+
+- `vv/gratuite.py`: classe `FreeAI`. Ogni modello ha i suoi limiti: se uno è pieno, lento o ritirato si prova il successivo con la stessa chiave; quello che non va resta in fondo alla fila. Se tutti chiedono una pausa breve si aspetta, una volta sola.
+- `Router`: ordine diverso per domande (`QUICK`: Groq prima di Gemini) e per analisi e voto (`ORDER`: Gemini prima di Groq). Un fornitore che non va resta in fondo per un po' (`TIRED`).
+- `too_large`: Groq gratuito accetta circa 8.000 token al minuto, quindi una richiesta oltre `MAX_CHARS` non parte. Chi chiede deve accorciare o dividere: `_read_part` (analisi), `_real_ai` (domande da file), `profTurn` (`tight`), `askReport`, `realSync` (`LINK`).
+- OpenRouter con un clic: OAuth PKCE ufficiale per le app (`start_login`, `finish_login`), ritorno su `/openrouter/ritorno/<codice>`.
+- «Prova» e «Prova tutte le AI» fanno una domanda vera, piccola (`Router.ask`, `/api/providers/ask/<nome>`).
+- Durante l'interrogazione, se l'AI non va: «Continua con Groq» oppure «Collega un'altra AI» (`otherAI`).
+- Collaudi: `tests/test_rotazione.py`, `tests/e2e_gratis.py`.
+
+Fatti verificati il 24 dicembre 2026:
+- Groq gratuito, per ogni modello: 8.000 token al minuto, 200.000 al giorno (gpt-oss-120b, qwen3.8-27b, gpt-oss-20b). `reasoning_effort`: low, medium, high per gpt-oss; anche none per Qwen. Per gpt-oss si usa `include_reasoning`, per Qwen `reasoning_format`.
+- OpenRouter gratuito: 20 richieste al minuto, 50 al giorno.
+- Non più gratuiti: Cerebras (luglio), GitHub Models (luglio), Mistral (novembre).
+- Gemini: nello Spazio economico europeo le condizioni chiedono il servizio a pagamento per le app offerte ad altri. Da valutare prima di distribuire l'app a molte persone.
+- ChatGPT nelle altre app richiede Plus o Pro: con un account gratuito OpenAI rifiuta.
+
+**Da provare a mano sul PC di Gaetano:** «Prova tutte le AI» con Gemini (la sua chiave c'è già), una chiave Groq gratuita, «Collega OpenRouter».
+
+## C. Voci naturali di Edge (fatta con un Edge finto)
+
+- Edge offre a ogni pagina web Isabella, Diego, Elsa e Giuseppe con `speechSynthesis`. L'interfaccia sta in Chrome (la dettatura di Edge in Italia non trascrive), quindi `vv/edge.py` apre un secondo Edge senza finestre, con un profilo suo in `~/VivaVoce/edge-voce`, sulla pagina `/edge-voce` (`web/edge-voce.html` e `.js`). La pagina ha una chiave sua, che non apre i dati.
+- Rotte: `/api/edge/prossimo` e `/api/edge/evento` (pagina nascosta), `/api/edge/parla`, `/ferma`, `/pronta` (interfaccia).
+- Ordine delle voci (`voiceChain`): Azure se c'è la chiave, Edge, Kokoro se scaricata, browser. Si cambia nella stessa frase.
+- Provato su questo PC il 24 dicembre con `prove-voce/prova_edge.py`: si sente, prima frase dopo circa un secondo, nessuna finestra con `--headless=new`. **Le opzioni `FLAGS` sono quelle della prova: non aggiungerne altre senza riprovare con Edge vero.**
+- Edge si apre all'inizio dell'interrogazione, si chiude dopo 4 minuti di silenzio e insieme al programma. Nei collaudi è spento (`VIVAVOCE_EDGE=no` in `tests/isola.py`).
+- Collaudi: `tests/test_edge.py`, `tests/e2e_edge.py`. Prova con Edge vero, fuori dalla suite: `uv run --with "pymupdf<2" --with python-docx tests/edge_vero.py` (si deve sentire Isabella).
+
+## D. Mac: la voce naturale si prepara da sola (da fare)
+
+Richiesta di Gaetano: chi installa l'app su Mac deve avere la voce bella senza fare niente. Sul Mac Edge non c'è di serie.
+
+1. Se Edge è già in Applicazioni si usa quello: funziona già (`edge.find`).
+2. Altrimenti, al primo avvio e senza chiedere niente, l'app ne prepara una copia sua, solo per la voce:
+   - elenco ufficiale `https://edgeupdates.microsoft.com/api/products?view=enterprise`: lista di `{Product, Releases: [{Platform, Architecture, ProductVersion, Artifacts: [{ArtifactName, Location, Hash, HashAlgorithm, SizeInBytes}]}]}`. Serve `Stable`, `MacOS`, `universal`, artefatto `pkg` (il 24 dicembre: 159.0.4402.72, 450.793.555 byte, SHA256);
+   - indirizzo solo `https` e solo su `*.microsoft.com`. Scarica con `Voce._download` (curl, ripresa, SHA256): va reso una funzione comune;
+   - estrazione senza password: `pkgutil --expand-full file.pkg cartella`, poi sposta `Microsoft Edge.app` in `~/VivaVoce/edge.noindex/` (il suffisso `.noindex` la tiene fuori da Spotlight);
+   - controllo della firma: `codesign --verify --strict -R '=anchor apple generic and certificate leaf[subject.OU] = UBF8T346G9'`;
+   - piano B se `pkgutil` non basta: il `.dmg` di `https://go.microsoft.com/fwlink/?linkid=2192091` (lo usa Homebrew), con `hdiutil attach -nobrowse` e copia dell'app.
+3. Condizioni: macOS 13 o successivo, almeno 3 GB liberi. Mai nei collaudi (`VIVAVOCE_ISOLATO`), salvo un indirizzo di prova su 127.0.0.1.
+4. Interfaccia: una riga nella home con la percentuale, «Intanto puoi già usare Viva voce», «Annulla» e il collegamento alle condizioni di Microsoft (`https://explore.microsoft.com/edge/terms`). Finché non è pronta parla la voce del browser; poi passa a Isabella da sola, con un avviso. «Annulla» si ricorda (impostazione `edgeGet: 'no'`), e nelle Impostazioni resta il pulsante «Prepara la voce naturale». Se la rete cade riprende al prossimo avvio.
+5. Pulizia: se poi compare Edge in Applicazioni la copia si cancella; dopo 180 giorni si rifà in sottofondo.
+6. Solo su Mac aggiungi `--use-mock-keychain` (niente finestra del Portachiavi) e `--disable-features=MediaRouter,DialMediaRouteProvider` (niente richiesta «dispositivi sulla rete locale»).
+
+Da controllare su un Mac vero, con screenshot: le voci ci sono; nessuna icona nel Dock; nessuna finestra del Portachiavi o della rete locale; EdgeUpdater non aggiunge elementi in background (`~/Library/LaunchAgents`).
+
+## E. Mac: certificati HTTPS (da fare)
+
+Sospetto, non verificato: l'app costruita con PyInstaller porta con sé Python ma non i certificati. Sul Mac di un altro `urllib` potrebbe rifiutare ogni connessione, e non andrebbero Gemini, Groq, OpenRouter, ChatGPT e i link Google. Claude Code e le voci scaricate con `curl` non ne risentono.
+
+- Correzione: all'avvio, su Mac, se `ssl.get_default_verify_paths().cafile` è vuoto e `SSL_CERT_FILE` non c'è, impostalo a `/etc/ssl/cert.pem`.
+- Prova in `packaging/smoke_test.py`: con una chiave Groq finta, `/api/providers/test/groq` deve rispondere «non è valida», non «Non riesco a raggiungere». Sul Mac di GitHub va fatta nascondendo i certificati di Python, altrimenti passa anche con il difetto.
+
+## H. Prova generale e pubblicazione
+
+1. Chiedi a Gaetano il sì per caricare il ramo `lavoro-in-corso`. Il codice lì è pubblico, ma l'app che si scarica non cambia.
+2. Su GitHub: Actions, `costruisci`, «Run workflow» sul ramo `lavoro-in-corso`. Collauda e costruisce tutto senza pubblicare (`pubblica` parte solo da `main`). I server Windows e Mac hanno Edge: il passo «Voci naturali con Microsoft Edge vero» dice se funziona.
+3. Tutto verde: `VERSION` 1.6.0 in `vv/server.py` e in `packaging/windows/VivaVoce.iss`, storico aggiornato, e **chiedi un secondo sì** prima del push su `main`, che pubblica.
+
+## Idee proposte, da decidere
+
 - distinguere le domande del docente di quest'anno da quelle degli esami passati, e dare la precedenza alle prime;
 - «pronto su N di M domande»: quante domande vere sono già andate bene;
 - «Sostituisci con la versione nuova» per le slide corrette dal docente;
-- archiviare le materie superate; unire il pacchetto di un compagno a una materia che c'è già.
-
-## Versione 1.5.3 (solo correzioni)
-
-| Fase | Cosa | Stato |
-|---|---|---|
-| A | Impostazioni perse uscendo subito (micChecked) | fatta: `saveSettings(..., true)` in micCheck, `flushSettings(true)` su pagehide, collaudo in `e2e_collegate` |
-| B | PDF vero non riconosciuto | fatta: `_numbered`, `repair`/`_guess`, `LIGATURES`, legenda, «(…)» unita alla voce sopra; `REAL_PDF` rifatto |
-| C | Errore diverso sul file Google privato | fatta: due server sulla stessa porta (SO_REUSEADDR su Windows); `_Server` con porta esclusiva |
-| D | Suite completa, revisione ECC, push su main, build | suite verde; revisione: corrette due MEDIUM (barre vere prima di «-»/«(», «Gram/negativi») e keepalive sempre |
-
-## Versione 1.5.2
-
-| Fase | Cosa | Stato |
-|---|---|---|
-| 0 | Sviluppo più leggero: CLAUDE.md corto, storico a parte, `run_all.py --solo/--breve` | fatta |
-| 1 | Lettura delle domande: voci brevi, elenchi di argomenti, legature rotte, niente scarti in silenzio | fatta |
-| 2 | Interfaccia: «Domande d'esame» nell'intestazione, finestra con tre modi, sezione compatta | fatta |
-| 3 | Barra di caricamento condivisa, passi, «Annulla» vero | fatta |
-| 4 | Avvisi sempre visibili: finestra per gli errori, messaggio fisso in basso | fatta |
-| 5 | Domande vere collegate agli argomenti | fatta |
-| C | Collaudi, suite completa, revisione ECC, pubblicazione | fatta: suite completa verde, revisione corretta, pubblicata 1.5.2 |
-
-## Fase 0
-- `CLAUDE.md` sotto 120 righe, con il metodo per risparmiare token; storico in `docs/STORICO.md`.
-- `tests/run_all.py --solo <nome>` (uno o più collaudi, per parte del nome del file) e `--breve` (solo esito, errori e percorso del registro completo).
-
-## Fase 1. Lettura delle domande (prova vera: PDF con 75 voci valide, ne teneva 51)
-1. Domande: niente minimo di 12 caratteri (via `MIN_QUOTE` solo per le fonti). La voce dell'AI vale se è una riga intera del file, confrontata a parole intere (`_qnorm`).
-2. Elenco numerato di argomenti, anche di una parola, letto senza AI. Va gestito anche quando:
-   - numero e testo sono su righe diverse;
-   - ci sono titoli di sezione;
-   - c'è «x» (= non si sa) o «(?)» (= non sicuro).
-3. Legature rotte dei PDF: «/» per «ti», «:» per «tt» (An/bio/ci, ba:erica, Meningi/).
-   - Si riparano solo se il difetto si ripete nel file e solo dentro le parole; «Meningi/» diventa «Meningiti».
-   - Le voci riparate sono segnate nell'anteprima.
-4. Mai scarti in silenzio: lette, tenute e scartate, con l'elenco delle scartate e «Recupera».
-
-**Fase 1 fatta.**
-- `vv/domande.py`: `parse_list` (elenchi numerati, «x», «(?)») e `repair` (legature, almeno due parole difettose).
-- `real_from` restituisce `marks`, `discarded` e `read`. Le voci dell'AI si confrontano con le righe intere, in `_real_ai`.
-- Collaudo: `REAL_PDF` in `tests/test_domande.py`.
-
-## Fase 2. Interfaccia delle domande
-1. Nell'intestazione della materia, accanto ad «Aggiungi materiale», c'è «Domande d'esame (N)».
-2. La finestra ha tre modi: «Carica file» (pulsante e trascinamento), «Incolla un link Google», «Scrivi o incolla il testo». L'anteprima resta la stessa.
-3. Nella pagina la sezione sta sopra gli argomenti ed è compatta: quante sono, «Aggiungi», «Vedi e modifica».
-4. Nel caricamento del materiale c'è scritto: «Slide e sbobine creano gli argomenti. Le domande degli esami passati vanno in Domande d'esame», con il collegamento.
-
-**Fase 2 fatta.**
-- Codice: `realBox` (sezione compatta sopra gli argomenti), `modalRealAdd` (tre modi), `modalRealEdit` («Vedi e modifica»), `#rq-head` nell'intestazione.
-- Il testo scritto passa da `/api/real/file` come `testo.txt`.
-- Corretto anche un difetto di prima: `strip_names` toglieva il «-» di «-70 mV».
-
-## Fase 3. Barra di caricamento
-- È lo stesso componente del caricamento di slide e sbobine.
-- Compare dove si è cliccato, e il pulsante si disattiva.
-- Mostra il nome del file e il passo in corso, che arriva dal server con un lavoro (`start_job`).
-- La percentuale si vede solo se è vera. Rispetta «riduci animazioni». Dopo 20 s dice «Ci sta mettendo più del solito».
-- «Annulla» ferma davvero la lettura e il link resta nel campo; alla fine si apre l'anteprima.
-
-**Fase 3 fatta.**
-- `?job=1` su `/api/real/file` e `/api/real/google` restituisce un lavoro (`App.real_job`) con i passi in `message` e `pct` vera durante lo scaricamento da Google.
-- `domande.Cancelled` ferma lo scaricamento tra un pezzo da 64 kB e l'altro; il `cancel` arriva fino all'AI.
-- Nella pagina: `progBox` (condiviso con «Aggiungi materiale»), `realJob`, `realStop`.
-- Il messaggio dopo 20 s non ha un collaudo automatico (servirebbe aspettare 20 s).
-
-## Fase 4. Avvisi
-- Gli errori che chiedono un'azione aprono una finestra al centro, oppure entrano nella finestra già aperta. Si chiude con Esc e il focus torna dov'era; è letta dai lettori di schermo (`role=alertdialog`).
-- Per il file Google privato: «Questo file è privato», con due strade:
-  - «Condividilo» e «Riprova», con l'avviso che chiunque abbia il link potrà aprirlo;
-  - «Scaricalo» e «Carica il file».
-- Conferme e informazioni: un messaggio fisso in basso che sparisce da solo, senza coprire i pulsanti.
-- Durante l'interrogazione gli avvisi non fermano la voce.
-
-**Fase 4 fatta.**
-- `note(msg, true)` passa a `fail()`: finestra `#alert` al centro, oppure `.errbox` dentro la finestra già aperta. Durante l'interrogazione invece va in `toast` con `role=alert`.
-- `note(msg)` diventa un messaggio fisso in basso. Esc e `closeErr` riportano il cursore dov'era.
-- File Google privato: `realFail` con «Riprova» e «Carica il file».
-- Attenzione: `data-go` serve già alla navigazione. Le azioni degli errori usano `data-then`.
-
-## Fase 5. Domande vere collegate agli argomenti
-1. L'AI collega ogni domanda a uno o più argomenti, una volta sola, e il risultato si salva nella materia. Poi ricollega solo le domande nuove o gli argomenti cambiati. Lo studente può correggere.
-2. In ogni argomento c'è «Domande vere collegate (N)». Per ognuna si vedono i punti che rispondono, con pagina e frase, oppure «Non coperta dal tuo materiale».
-3. Prima dell'interrogazione si vede quante domande vere ci sono sugli argomenti scelti.
-4. In Esame e Allenamento si usano tutte quelle pertinenti, fino al numero di domande scelto. Prima quelle mai fatte; se mancano, si completa con gli argomenti.
-5. Una voce come «Shigella» è un tema: il docente la trasforma in una domanda da orale.
-6. Le domande senza argomento restano «Da collegare» e non si usano in Esame. Le domande e i pacchetti vecchi continuano a funzionare.
-
-## Prossimi lavori (dopo la 1.5.2)
-- Revisione di sicurezza generale: server locale e token, importazione dei `.vivavoce`, comandi eseguiti, CSP.
-- Dettatura integrata, indipendente dal browser (Whisper locale, o Gemini con l'audio).
-- OCR per i PDF scansionati.
-- Esportazione in Anki delle domande e delle lacune.
-- CardioFisio: se cambia, rigenera il pacchetto con `strumenti/cardiofisio/`.
-
-**Fase 5 fatta.**
-- `realLinks` nella materia, scritto da `realSync` (a gruppi di 40, solo le domande nuove o con argomenti cambiati, `topicSig`).
-- Correzioni: «Collega a…» e «Non c'entra» (`by: 'tu'`).
-- `realFor` sceglie le domande mai fatte per prime. `cfg.realPick` va nel prompt (`realBlock`). In «Nuova interrogazione» c'è `#su-real`.
-- Il testo scritto a mano (`typed=1`) si legge una voce per riga, senza AI.
-- Collaudo: `tests/e2e_collegate.py`.
+- archiviare le materie superate; unire il pacchetto di un compagno a una materia che c'è già;
+- voce offline più naturale di Sara e Nicola: Supertonic 3 (128 MB, dieci voci). Gaetano ha i dieci esempi in un MP3 e deve dire quali gli piacciono;
+- revisione di sicurezza generale; dettatura integrata; OCR; esportazione in Anki.

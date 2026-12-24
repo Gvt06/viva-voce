@@ -27,4 +27,4 @@ Qui sotto c'è il software di altri che contiene o che scarica, con la sua licen
 
 ## Servizi esterni
 
-Non sono software distribuito con Viva voce. Ognuno ha le sue condizioni, che lo studente accetta con il proprio account: Anthropic (Claude Code), OpenAI (ChatGPT), Google (Gemini), Groq, OpenRouter, Microsoft (Azure AI Speech).
+Non sono software distribuito con Viva voce. Ognuno ha le sue condizioni, che lo studente accetta con il proprio account: Anthropic (Claude Code), OpenAI (ChatGPT), Google (Gemini), Groq, OpenRouter, Microsoft (Edge, Azure AI Speech).

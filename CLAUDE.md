@@ -12,7 +12,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Opzioni: `--no-browser`, `--port 8765`, `--browser predefinito`, `--resta-aperto`.
   - Dati in `~/VivaVoce`; la variabile `VIVAVOCE_HOME` cambia la cartella.
 - **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
-  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`) e un installer finto (`tests/fake_installer.py`).
+  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`), un Edge finto (`tests/fake_edge.py`), Groq e OpenRouter finti (`tests/fake_openai.py`) e un installer finto (`tests/fake_installer.py`).
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC.
@@ -33,29 +33,35 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra (Chrome, poi Edge, poi il browser predefinito). Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
 | `vv/ingest.py` | Lettura dei materiali. `find_figures` ritaglia grafici raster, vettoriali (cluster_drawings), tabelle e pagine scansionate, poi aggiunge le etichette vicine e la didascalia. `read_images` gestisce le immagini sciolte |
 | `vv/store.py` | Archivio JSON in `~/VivaVoce`: `dati.json`, `figure/`, `materiali/`, `sessioni/`, `backup/` con 7 giorni di copie, e `registro.txt` |
-| `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Gemini` usa la REST v1beta in SSE. `Router` sceglie: auto o un'AI precisa (Claude, ChatGPT, Gemini, Groq, OpenRouter) |
+| `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Router` sceglie: auto o un'AI precisa (Claude, ChatGPT, Gemini, Groq, OpenRouter), con un ordine per le domande (`QUICK`) e uno per analisi e voto (`ORDER`). `ask()` fa la domanda vera di «Prova» |
+| `vv/gratuite.py` | Gemini, Groq e OpenRouter con chiave gratuita (`FreeAI`): se un modello è pieno passa al successivo con la stessa chiave. `too_large` se il testo non entra nel limite di Groq: chi chiede accorcia o divide. OpenRouter si collega con un clic (OAuth PKCE ufficiale per le app, ritorno su `/openrouter/ritorno/<codice>`) |
+| `vv/edge.py` | Voci naturali di Microsoft Edge (Isabella, Diego, Elsa, Giuseppe) senza chiavi: apre un secondo Edge senza finestre sulla pagina `/edge-voce` (`web/edge-voce.html`, `web/edge-voce.js`), che legge con `speechSynthesis` e dice quale frase comincia e finisce. Le opzioni `FLAGS` sono quelle provate su un PC vero: non cambiarle senza riprovare con `tests/edge_vero.py` |
 | `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
 | `vv/voce.py` | Voce offline del docente: Kokoro v1.0 fp32 (Sara sid 35, Nicola sid 36) con la libreria C di sherpa-onnx 1.13.8, l'ultima con espeak-ng. Scarica con `curl` in `~/VivaVoce/voce` (circa 375 MB, ripresa, SHA256 fissi). La sintesi gira nel processo `vivavoce.py --voce-worker`, che usa `ctypes` e risponde con righe JSON più WAV su stdin e stdout. Rotte `/api/voce`, `/api/voce/install`, `/api/voce/parla`. Non usare il programma a riga di comando di sherpa-onnx: su Windows perde gli accenti. La struttura `ctypes` copia `c-api.h` della 1.13.8 |
 | `vv/chatgpt.py` | ChatGPT con «Sign in with ChatGPT» (guida ufficiale di OpenAI per app open source e locali): registrazione dinamica (`dynamic_agent_client`), PKCE, ritorno su `127.0.0.1:1455/auth/callback` (porta variabile), controllo dell'`id_token` con il JWKS (RS256 con la sola stdlib), permesso `chatgpt.tokens.use.direct`. Token solo in `~/VivaVoce/chatgpt/accesso.json` (0600), mai in `dati.json`, nel registro o nella pagina. Richieste a `/v1/responses` con `store: false` e `stream: true`. Rotte `/api/chatgpt/login`, `/logout`, `/seen`. Sostituisce Codex dalla 1.5.0 |
 | `vv/domande.py` | Domande vere da file e da link Google, solo in anteprima (`/api/real/file`, `/api/real/google`, `App.real_from`): PDF, Word, testo, CSV, Excel (zip e XML della libreria standard, con limiti), PNG e JPG. Un elenco già pronto si legge senza AI; altrimenti l'AI estrae e il server tiene solo le domande ritrovate nel file (`_qnorm`). Toglie i nomi (`strip_names`, `FIRST_NAMES`). Non conserva nulla del file. `VIVAVOCE_GOOGLE_BASE` vale solo su 127.0.0.1, per il Google finto dei collaudi |
-| `vv/azure.py` | Voce naturale Azure AI Speech (Isabella, Diego) con la chiave e la regione dello studente, via REST (`/api/azure/parla`). Conta i caratteri del mese e si ferma a 500.000 (livello gratuito F0), anche con una risorsa a pagamento. Nella pagina la voce scelta ripiega frase per frase su Kokoro (se scaricata) e poi sul browser (`voiceChain`, `kvSpeak`) |
+| `vv/azure.py` | Voce naturale Azure AI Speech (Isabella, Diego) con la chiave e la regione dello studente, via REST (`/api/azure/parla`). Conta i caratteri del mese e si ferma a 500.000 (livello gratuito F0), anche con una risorsa a pagamento. Facoltativa dalla 1.6.0. Nella pagina la voce scelta ripiega frase per frase: Azure, Edge, Kokoro (se scaricata), browser (`voiceChain`, `kvSpeak`, `edSpeak`) |
 | `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`) |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
 | `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti. I `.dmg` non aspettano `collaudo-mac`. `rilancia.yml` rilancia da solo i job annullati (nessun server Mac), fino a 8 tentativi; non rilancia se un job è fallito davvero o se c'è un push più recente |
 
 Le materie si possono condividere come file `.vivavoce`. È uno zip che contiene `pacchetto.json` (`formato: "vivavoce-pacchetto"`, `versione: 1`, con le chiavi `materia`, `materiali`, `figure` e `argomenti`) e la cartella `figure/<chiave>.png`. Nel file, argomenti e figure si collegano con chiavi locali (m1, f1…). Le funzioni sono `App.export_pack` (senza progressi né file originali) e `App.import_pack`, che crea nuovi id, controlla le dimensioni e accetta solo PNG; le rotte sono `GET /api/export/<materia>` e `POST /api/import[?subject=]`. I materiali importati hanno `kind: "pacchetto"` e non si rianalizzano.
 
-Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `argomento`, `principale`, `figura` e `fine`. Con l'argomento a piacere (`cfg.free`, solo in modalità esame) la domanda di apertura ha `"argomento": null`, e un argomento scelto che non è nell'elenco si valuta come `A0`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
+Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `principale`, `figura` e `fine`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
+
+Le domande principali le decide il programma, non l'AI: `makePlan` scrive l'elenco in `cfg.plan` (`{id: scheda, k: tipo, q: testo, item, fig?}`), `promptExam` dà le istruzioni fisse, `nowBlock` la domanda in corso e la prossima, `winTurns` solo le battute recenti. Con l'argomento a piacere (`cfg.free`, solo in Esame) la prima domanda è libera e si valuta come `A0`.
 
 Campi da conoscere:
 - argomento: `sources` {testo del punto: {material, page, quote, found}}, controllate da `_source` in `vv/server.py` (`MIN_QUOTE` vale per le fonti);
 - sessione: `report2`, la seconda correzione di «Non sono d'accordo», una sola volta;
 - materia: `real`, le domande vere (al massimo 200); nel pacchetto `.vivavoce` sono `materia.domande_vere`.
-- materia: `realLinks` {chiave della domanda: {t: argomenti, p: punti che rispondono, ok: confermati da te, no: esclusi da te, asked}} e `realSeen` {argomento: impronta già confrontata}. Li scrive `realSync` in `app.js`: confronta solo le domande e gli argomenti nuovi, aggiunge e non toglie mai. In Esame e Allenamento si usano solo le domande collegate (`realFor`). Nel pacchetto i collegamenti viaggiano in `collegamenti`, senza le domande già fatte;
+- materia: `realLinks` {chiave della domanda: {t: argomenti, p: punti che rispondono, ok: confermati da te, no: esclusi da te, asked}} e `realSeen` {argomento: impronta già confrontata}. Li scrive `realSync` in `app.js`: confronta solo le domande e gli argomenti nuovi, aggiunge e non toglie mai. Si usano solo le domande collegate (`bank`). Nel pacchetto i collegamenti viaggiano in `collegamenti`, senza le domande già fatte;
+- materia: `groups` {scheda: nome dell'argomento}. Nell'interfaccia una scheda (`topic`) è un «sottoargomento» e `groups` dice in quale argomento sta. Lo scrive `groupSync` dai soli titoli; lo studente può cambiarlo. Nel pacchetto è `gruppo` in ogni argomento;
+- argomento: `asked` {id della domanda: quando il docente l'ha fatta}, per le domande della lezione e dei grafici;
 - argomento: `extra` {materiale: [punti aggiunti]} quando più lezioni parlano dello stesso argomento, `newPoints` i punti mai chiesti;
 - materiale: `digest` (lo stesso file non entra due volte), `queued` (in coda per l'analisi).
 
-Nell'interrogazione le domande vere hanno i codici V1, V2… e il docente indica quale sta facendo con il campo `"vera"`: solo allora diventa «già fatta».
+Una domanda diventa «già fatta» solo quando il docente la fa davvero (`markAsked`), non quando la si sceglie.
 
 Dalla pagina si salvano solo i campi cambiati, con `patch()` (`PUT /api/doc/<raccolta>/<id>?patch=1`): mai l'oggetto intero, perché nel frattempo l'analisi o un'altra finestra possono averlo cambiato. Una finestra con dati non salvati imposta `S.guard`.
 
@@ -67,13 +73,14 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato
 
-Versione pubblicata: **1.5.4**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
+Versione pubblicata: **1.5.4**. In lavorazione: **1.6.0**, vedi `PIANO.md`. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
 - Mac: «Apri comunque», il lanciatore `--server`, Safari o Chrome, microfono, voce Kokoro (`.dylib`), icone nel Dock.
 - ChatGPT: accesso vero con Plus (Windows e Mac) e con un account gratuito (messaggio, poi Plus).
-- Voci: Azure vero (Isabella, Diego, ripiego staccando internet), Sara e Nicola, pausa e ripresa con Chrome vero.
+- Voci: Isabella con Edge dentro l'app (Windows e Mac), pausa e ripresa; Azure vero, ripiego staccando internet; Sara e Nicola.
+- AI gratuite vere: «Prova tutte le AI» con Gemini e Groq, «Collega OpenRouter» con un clic.
 - Domande vere: il PDF vero dell'appello (75 voci); elenchi veri in Word, Excel e foto; link Google veri, condivisi e privati, anche lenti, con «Annulla»; collegamento agli argomenti con un'analisi vera e con Gemini.
 - Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
 
@@ -96,7 +103,7 @@ Versione pubblicata: **1.5.4**. Lo storico di tutte le versioni (cosa è cambiat
 2. Fai commit e push su `main`.
 3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`.
 
-A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo.
+A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo. Avviato a mano su un altro ramo («Run workflow») il workflow collauda e costruisce senza pubblicare.
 
 ## Regole da rispettare
 

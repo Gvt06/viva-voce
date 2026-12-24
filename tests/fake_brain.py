@@ -4,7 +4,50 @@ import os
 import re
 
 
+GRUPPI = (("Batteri Gram negativi", r"shigella|salmonella|escherichia|klebsiella"), ("Batteri Gram positivi", r"stafilo|strepto|clostrid"),
+          ("Micologia", r"candida|aspergill|micos"), ("Parassitologia", r"malaria|plasmodi|toxoplasm"), ("Cuore", r"card|ciclo|frank|wiggers"))
+
+
+def docente(system: str, text: str) -> str:
+    """Il docente con le domande già decise: legge la parte ADESSO e va avanti di una domanda a ogni risposta.
+    FAKE_DOCENTE_FILE cambia carattere: «insiste» (approfondisce finché può), «numeri» (sbaglia il numero), «saluta» (chiude troppo presto)."""
+    f = os.environ.get("FAKE_DOCENTE_FILE")
+    mood = open(f, encoding="utf-8").read().strip() if f and os.path.exists(f) else ""
+    now = system.split("\nADESSO\n", 1)[1]
+    first = re.search(r"PRIMA DOMANDA PRINCIPALE, numero 1 di (\d+): (.*)", now)
+    nxt = re.search(r"PROSSIMA DOMANDA PRINCIPALE, numero (\d+) di \d+: (.*)", now)
+    k = 1 if first else int(re.search(r"DOMANDA IN CORSO, numero (\d+) di", now).group(1))
+    ask = lambda t: "mi porti un argomento a piacere." if t.startswith("argomento a piacere") else (re.search(r"«(.*)»", t) or [t, "mi parli di questo argomento."])[1]
+    fig = lambda t: (re.search(r"Figura da mostrare: (G\d+)", t) or [None, None])[1]
+    if first:
+        q = first.group(2)
+        g = fig(q) or (re.search(r"^\[(G\d+)\]", now, re.M) or [None, None])[1]
+        say = f"Domanda 1: {ask(q)}" + (" Guardi questo grafico." if g else "")
+        return f"DOCENTE: {say}\n<<<JSON>>>\n" + json.dumps({"valuta": None, "azione": "apertura", "principale": 1, "figura": g, "fine": False}, ensure_ascii=False)
+    last = text.rstrip().split("=== UTENTE ===")[-1]
+    if "riformulare la domanda.]" in last:
+        return "DOCENTE: Certo, gliela ripeto con altre parole.\n<<<JSON>>>\n" + json.dumps({"valuta": None, "azione": "ripeti", "principale": k, "figura": None, "fine": False})
+    valuta = None if "[Non è finita" in last else {
+        "punteggio": 5 if k == 1 else 8, "corretto": ["Ha citato le fasi"], "mancante": ["Apertura della valvola aortica"] if k == 1 else ["Un dettaglio"], "errori": [],
+        "risposta_modello": "La risposta modello della domanda precedente.", "figura_spiegazione": (re.search(r"^\[(G\d+)\]", now, re.M) or [None, None])[1]}
+    left = int(re.search(r"ancora possibili su questa domanda: (\d+)", now).group(1))
+    if mood == "insiste" and left:
+        return "DOCENTE: E mi sa dire altro?\n<<<JSON>>>\n" + json.dumps({"valuta": valuta, "azione": "approfondimento", "principale": k, "figura": None, "fine": False}, ensure_ascii=False)
+    if not nxt or (mood == "saluta" and "[Non è finita" not in last):
+        return "DOCENTE: Va bene, abbiamo finito. Può andare.\n<<<JSON>>>\n" + json.dumps({"valuta": valuta, "azione": "chiusura", "principale": k, "figura": None, "fine": True}, ensure_ascii=False)
+    n = int(nxt.group(1))
+    return f"DOCENTE: Domanda {n}: {ask(nxt.group(2))}\n<<<JSON>>>\n" + json.dumps(
+        {"valuta": valuta, "azione": "nuova_domanda", "principale": 99 if mood == "numeri" else n, "figura": fig(nxt.group(2)), "fine": False}, ensure_ascii=False)
+
+
 def respond(system: str, text: str, n_images: int = 0) -> str:
+    if "Organizzi le schede di un corso" in system:  # argomenti: per parole chiave
+        out = {}
+        for code, title in re.findall(r"^\[(S\d+)\] (.*)$", text, re.M):
+            out.setdefault(next((g for g, r in GRUPPI if re.search(r, title.lower())), "Parte generale"), []).append(code)
+        return json.dumps({"argomenti": [{"nome": g, "schede": c} for g, c in out.items()]}, ensure_ascii=False)
+    if "conduce l'esame orale" in system and "\nADESSO\n" in system:
+        return docente(system, text)
     if "Colleghi le domande d'esame" in system:  # collegamento domande-argomenti: per parole in comune (di almeno 5 lettere)
         words = lambda x: {w for w in re.findall(r"[a-zà-ù0-9]{5,}", x.lower()) if w not in {"della", "delle", "degli", "parli", "quali", "funzione"}}
         tops = []  # (codice, parole del titolo, [parole di ogni punto])
@@ -113,11 +156,5 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
                       "figura_spiegazione": "G1" if has_fig else None}
         data = {"valuta": valuta, "azione": "apertura" if answers == 0 else "nuova_domanda", "argomento": None if free else "A1", "principale": answers + 1,
                 "figura": "G1" if (answers == 0 and has_fig and not free) else None, "fine": fine}
-        real = re.findall(r"^- (V\d+), (A\d+): (.*)$", system, re.M)  # le domande vere, nell'ordine in cui le riceve
-        if real and not fine:
-            v = real[answers] if answers < len(real) and not free else None
-            data["vera"] = v and v[0]
-            if v:
-                say, data["argomento"] = f"Domanda {answers + 1}: {v[2]}", v[1]
         return f"DOCENTE: {say}\n<<<JSON>>>\n" + json.dumps(data, ensure_ascii=False)
     return "ok"

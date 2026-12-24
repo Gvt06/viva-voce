@@ -3,7 +3,8 @@
 ClaudeCode: usa il comando `claude` installato e collegato dall'utente (Claude Code, con il suo
             account Pro o superiore). Ogni richiesta è un `claude -p` senza strumenti: il programma
             non legge né salva mai le credenziali di Claude.
-Gemini:     usa una chiave API gratuita di Google AI Studio incollata dall'utente.
+Le altre:   ChatGPT con il piano dell'utente (vv/chatgpt.py), Gemini, Groq e OpenRouter con una chiave gratuita (vv/gratuite.py).
+Router:     sceglie quale risponde e passa alla successiva quando una non va.
 
 Interfaccia comune: complete(system, messages, tier, images, want_json, on_text, cancel) -> testo.
 """
@@ -24,14 +25,23 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
 class AIError(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, wait: float = 0, day: bool = False, account: bool = False):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.wait = wait        # secondi da aspettare, se il fornitore lo dice
+        self.day = day          # limite giornaliero: non torna tra poco
+        self.account = account  # riguarda tutta la chiave, non un solo modello
+
+
+def pause(secs: float, cancel: threading.Event | None = None) -> None:
+    if (cancel or threading.Event()).wait(secs):
+        raise AIError("cancelled", "Annullato.")
 
 
 IS_WIN = sys.platform.startswith("win")
@@ -373,320 +383,37 @@ def _map_claude_error(text: str, err) -> AIError:
     return AIError("upstream", text[:300] or "Errore di Claude Code.")
 
 
-# =====================================================================  Gemini
-class Gemini:
-    name = "gemini"
-    label = "Gemini (gratuito)"
-
-    def __init__(self, settings: dict):
-        self.settings = settings
-        self.base = _test_base("VIVAVOCE_GEMINI_BASE", "https://generativelanguage.googleapis.com")
-        self._models: list[str] | None = None
-        self._models_key = ""
-
-    def key(self) -> str:
-        return (self.settings.get("geminiKey") or "").strip()
-
-    def _req(self, path: str, body: dict | None = None, stream: bool = False, timeout: int = 300):
-        url = f"{self.base}/v1beta/{path}"
-        data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET",
-                                     headers={"Content-Type": "application/json", "x-goog-api-key": self.key()})
-        try:
-            return urllib.request.urlopen(req, timeout=timeout)
-        except urllib.error.HTTPError as e:
-            try:
-                msg = json.loads(e.read().decode("utf-8", "replace")).get("error", {}).get("message", "")
-            except Exception:
-                msg = ""
-            raise _map_gemini_error(e.code, msg)
-        except urllib.error.URLError as e:
-            raise AIError("upstream", f"Non riesco a raggiungere Gemini: {e.reason}")
-
-    def models(self, refresh: bool = False) -> list[str]:
-        if self._models is not None and not refresh and self._models_key == self.key():
-            return self._models
-        res = self._req("models?pageSize=200", timeout=30)
-        data = json.loads(res.read().decode("utf-8"))
-        names = [m["name"].split("/", 1)[-1] for m in data.get("models", [])
-                 if "generateContent" in m.get("supportedGenerationMethods", [])]
-        self._models, self._models_key = names, self.key()
-        return names
-
-    def model_for(self, tier: str) -> str:
-        pref = self.settings.get("geminiQuickModel" if tier == "quick" else "geminiModel")
-        if pref:
-            return pref
-        names = self.models()
-        bad = re.compile(r"(image|tts|audio|live|embedding|vision|learnlm|aqa|gemma|robotics|computer|exp|thinking-exp)", re.I)
-        good = [n for n in names if n.startswith("gemini") and not bad.search(n)]
-
-        def version(n):
-            m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
-            return float(m.group(1)) if m else 0.0
-
-        def rank(n, want_lite):
-            lite = "lite" in n
-            return (lite == want_lite, "preview" not in n, version(n), -len(n))
-
-        if not good:
-            raise AIError("bad_key", "Nessun modello Gemini disponibile con questa chiave.")
-        flash = [n for n in good if "flash" in n]
-        pool = flash or good
-        return max(pool, key=lambda n: rank(n, tier == "quick"))
-
-    def status(self, refresh: bool = False) -> dict:
-        st = {"name": self.name, "label": self.label, "installed": True, "ready": False, "detail": ""}
-        if not self.key():
-            st["detail"] = "Nessuna chiave: creane una gratis su Google AI Studio e incollala qui."
-            return st
-        try:
-            names = self.models(refresh)
-            st["ready"] = bool(names)
-            st["models"] = [n for n in names if n.startswith("gemini")][:40]
-            st["detail"] = f"Chiave valida. Modelli: {self.model_for('quick')} per le domande, {self.model_for('default')} per analisi e voto."
-        except AIError as e:
-            st["detail"] = e.message
-        return st
-
-    def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
-                 want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: int = 300) -> str:
-        if not self.key():
-            raise AIError("not_configured", "Manca la chiave di Gemini.")
-        contents = []
-        for m in messages:
-            contents.append({"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]})
-        if images:
-            for p in images:
-                mt = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
-                contents[-1]["parts"].append({"inline_data": {"mime_type": mt, "data": base64.b64encode(p.read_bytes()).decode()}})
-        gen = {"temperature": 0.5, "maxOutputTokens": 16384}
-        if want_json:
-            gen["responseMimeType"] = "application/json"
-        body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": gen}
-        model = self.model_for(tier)
-        res = self._req(f"models/{model}:streamGenerateContent?alt=sse", body, stream=True, timeout=timeout)
-        acc, finish = "", ""
-        try:
-            for raw in res:
-                if cancel and cancel.is_set():
-                    raise AIError("cancelled", "Annullato.")
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    ev = json.loads(line[5:].strip())
-                except Exception:
-                    continue
-                for c in ev.get("candidates", []):
-                    for part in (c.get("content") or {}).get("parts", []):
-                        if part.get("text") and not part.get("thought"):
-                            acc += part["text"]
-                    finish = c.get("finishReason") or finish
-                if ev.get("promptFeedback", {}).get("blockReason"):
-                    raise AIError("refused", "Gemini ha bloccato la richiesta.")
-                if on_text and acc:
-                    on_text(acc)
-        finally:
-            try:
-                res.close()
-            except Exception:
-                pass
-        if not acc.strip():
-            if finish == "SAFETY":
-                raise AIError("refused", "Gemini ha bloccato la risposta.")
-            raise AIError("upstream", "Gemini non ha dato risposta: riprova.")
-        return acc
-
-
-def _map_gemini_error(code: int, msg: str) -> AIError:
-    low = msg.lower()
-    if code == 429 or "quota" in low or "exhausted" in low:
-        when = "domani (la quota giornaliera si azzera alle 9 italiane circa)" if ("day" in low or "daily" in low or "perday" in low) else "tra un minuto"
-        return AIError("rate_limited", f"Limite gratuito di Gemini raggiunto: riprova {when}.")
-    if code in (400, 401, 403) and ("api key" in low or "api_key" in low or "permission" in low or "unauthenticated" in low):
-        return AIError("bad_key", "La chiave di Gemini non è valida o non è abilitata.")
-    if code == 404:
-        return AIError("bad_model", "Modello Gemini non trovato: scegline un altro nelle impostazioni.")
-    if code in (500, 502, 503, 504):
-        return AIError("upstream", "Gemini è sovraccarico o non raggiungibile: riprova tra poco.")
-    return AIError("upstream", f"Errore di Gemini ({code}): {msg[:200]}")
-
-
-# =====================================================================  Groq e OpenRouter (API compatibile OpenAI)
-class OpenAICompat:
-    """Fornitori gratuiti con chiave e API compatibile OpenAI. Gli indirizzi sono fissi qui, mai dal client."""
-    vision = False
-
-    def __init__(self, settings: dict, name: str, label: str, base: str, key_setting: str, env_base: str,
-                 prefer: list[str], prefer_quick: list[str], only_free: bool = False, extra: dict | None = None):
-        self.settings, self.name, self.label, self.key_setting = settings, name, label, key_setting
-        self.base = _test_base(env_base, base)
-        self.prefer, self.prefer_quick, self.only_free, self.extra = prefer, prefer_quick, only_free, extra or {}
-        self._models: list[str] | None = None
-        self._models_key = ""
-
-    def key(self) -> str:
-        return (self.settings.get(self.key_setting) or "").strip()
-
-    def _req(self, path: str, body: dict | None = None, timeout: int = 300):
-        req = urllib.request.Request(f"{self.base}/{path}", data=json.dumps(body).encode() if body is not None else None,
-                                     method="POST" if body is not None else "GET",
-                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key()}",
-                                              "X-Title": "Viva voce"})
-        try:
-            return urllib.request.urlopen(req, timeout=timeout)
-        except urllib.error.HTTPError as e:
-            try:
-                d = json.loads(e.read().decode("utf-8", "replace"))
-                msg = str((d.get("error") or {}).get("message") or d.get("message") or "")
-            except Exception:
-                msg = ""
-            raise _map_compat_error(self.label, e.code, msg)
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise AIError("upstream", f"Non riesco a raggiungere {self.label}: {getattr(e, 'reason', e)}")
-
-    def models(self, refresh: bool = False) -> list[str]:
-        if self._models is not None and not refresh and self._models_key == self.key():
-            return self._models
-        data = json.loads(self._req("models", timeout=30).read().decode("utf-8"))
-        bad = re.compile(r"(whisper|tts|guard|embed|audio|image|vision|orpheus|playai|compound)", re.I)
-        names = [m.get("id", "") for m in data.get("data", []) if isinstance(m, dict) and m.get("id") and not bad.search(m["id"])]
-        if self.only_free:
-            names = [n for n in names if n.endswith(":free")]
-        self._models, self._models_key = names, self.key()
-        return names
-
-    def model_for(self, tier: str) -> str:
-        pref = self.settings.get(f"{self.name}{'Quick' if tier == 'quick' else ''}Model")
-        if pref:
-            return pref
-        names = self.models()
-        if not names:
-            raise AIError("bad_key", f"Nessun modello gratuito disponibile su {self.label} con questa chiave.")
-        for want in (self.prefer_quick if tier == "quick" else []) + self.prefer:
-            for n in names:
-                if want in n:
-                    return n
-        return names[0]
-
-    def status(self, refresh: bool = False) -> dict:
-        st = {"name": self.name, "label": self.label, "installed": True, "ready": False, "detail": ""}
-        if not self.key():
-            st["detail"] = "Nessuna chiave: prendine una gratis e incollala qui."
-            return st
-        try:
-            self.models(refresh)
-            st["ready"] = True
-            st["detail"] = f"Chiave valida. Modello: {self.model_for('default')}."
-        except AIError as e:
-            st["detail"] = e.message
-        return st
-
-    def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
-                 want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: int = 300) -> str:
-        if not self.key():
-            raise AIError("not_configured", f"Manca la chiave di {self.label}.")
-        # chi non legge le immagini lavora sul testo (descrizioni e didascalie): meglio che fermarsi
-        msgs = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages]
-        body = {"model": self.model_for(tier), "messages": msgs, "stream": True, "temperature": 0.5, **self.extra}
-        if want_json:
-            body["response_format"] = {"type": "json_object"}
-        try:
-            res = self._req("chat/completions", body, timeout=timeout)
-        except AIError as e:
-            if not (want_json and "(400)" in e.message):
-                raise
-            body.pop("response_format")  # alcuni modelli gratuiti non accettano il formato JSON: parse_json regge il testo
-            res = self._req("chat/completions", body, timeout=timeout)
-        acc = ""
-        try:
-            for raw in res:
-                if cancel and cancel.is_set():
-                    raise AIError("cancelled", "Annullato.")
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    ev = json.loads(data)
-                except Exception:
-                    continue
-                if ev.get("error"):
-                    raise _map_compat_error(self.label, int((ev["error"] or {}).get("code") or 500) if str((ev["error"] or {}).get("code") or "").isdigit() else 500,
-                                            str((ev["error"] or {}).get("message") or ""))
-                for c in ev.get("choices") or []:
-                    piece = (c.get("delta") or {}).get("content")
-                    if piece:
-                        acc += piece
-                if on_text and acc:
-                    on_text(acc)
-        finally:
-            try:
-                res.close()
-            except Exception:
-                pass
-        acc = re.sub(r"<think>.*?</think>\s*", "", acc, flags=re.S)  # alcuni modelli scrivono il ragionamento
-        if not acc.strip():
-            raise AIError("upstream", f"{self.label} non ha dato risposta: riprovo con un altro.")
-        return acc
-
-
-def _map_compat_error(label: str, code: int, msg: str) -> AIError:
-    low = msg.lower()
-    if code == 429 or "rate limit" in low or "quota" in low:
-        return AIError("rate_limited", f"Limite gratuito di {label} raggiunto per ora.")
-    if code in (401, 403) or "api key" in low or "invalid key" in low:
-        return AIError("bad_key", f"La chiave di {label} non è valida.")
-    if code == 404:
-        return AIError("bad_model", f"Modello non trovato su {label}.")
-    if code == 402:
-        return AIError("rate_limited", f"{label}: il modello gratuito non è disponibile ora.")
-    return AIError("upstream", f"{label} non risponde ({code}). {msg[:160]}".strip())
-
-
-def Groq(settings: dict) -> OpenAICompat:
-    return OpenAICompat(settings, "groq", "Groq (gratuito)", "https://api.groq.com/openai/v1", "groqKey", "VIVAVOCE_GROQ_BASE",
-                        prefer=["gpt-oss-120b", "llama-3.3-70b", "kimi-k2", "qwen3-32b"], prefer_quick=["llama-3.3-70b", "gpt-oss-120b"])
-
-
-def OpenRouter(settings: dict) -> OpenAICompat:
-    # data_collection: deny esclude i fornitori che conservano i testi o li usano per addestrare
-    return OpenAICompat(settings, "openrouter", "OpenRouter (gratuito)", "https://openrouter.ai/api/v1", "openrouterKey",
-                        "VIVAVOCE_OPENROUTER_BASE", prefer=["deepseek-chat", "deepseek-v3", "llama-3.3-70b", "qwen3", "gemma-3-27b"],
-                        prefer_quick=["llama-3.3-70b", "deepseek-chat"], only_free=True,
-                        extra={"provider": {"data_collection": "deny"}})
-
-
-# Pagine ufficiali dove prendere la chiave gratuita (fisse: il client sceglie solo il nome del fornitore)
-KEY_PAGES = {"gemini": "https://aistudio.google.com/apikey", "groq": "https://console.groq.com/keys",
-             "openrouter": "https://openrouter.ai/settings/keys"}
-
 # Errori dopo i quali si passa al fornitore successivo, senza fermare l'interrogazione
-FALLBACK = {"rate_limited", "usage_limit", "upstream", "timeout", "no_vision", "bad_key", "bad_model", "not_logged_in", "not_configured", "refused", "not_eligible"}
+FALLBACK = {"rate_limited", "usage_limit", "upstream", "timeout", "offline", "too_large", "no_vision", "bad_key", "bad_model", "not_logged_in",
+            "not_configured", "refused", "not_eligible"}
+# Dopo questi il fornitore va in fondo alla fila per un po': la prossima domanda non perde tempo a riprovarlo per primo
+TIRED = {"rate_limited": 90, "usage_limit": 600, "upstream": 60, "timeout": 120, "offline": 30}
 
 
 # =====================================================================  scelta automatica
 class Router:
-    ORDER = ("claude", "chatgpt", "gemini", "groq", "openrouter")
+    ORDER = ("claude", "chatgpt", "gemini", "groq", "openrouter")   # analisi e voto
+    QUICK = ("claude", "chatgpt", "groq", "gemini", "openrouter")   # domande: Groq risponde in un attimo e non è quasi mai pieno
+    FREE = ("gemini", "groq", "openrouter")
 
     def __init__(self, workdir: Path, settings: dict):
         self.settings = settings
         self.claude = ClaudeCode(workdir, settings)
-        from .chatgpt import ChatGPT  # qui: chatgpt.py usa AIError di questo modulo
+        from .chatgpt import ChatGPT  # qui: questi moduli usano AIError di questo
+        from .gratuite import Gemini, Groq, OpenRouter
         self.chatgpt = ChatGPT(workdir.parent, settings)
         self.gemini = Gemini(settings)
         self.groq = Groq(settings)
         self.openrouter = OpenRouter(settings)
         self.by_name = {p.name: p for p in (self.claude, self.chatgpt, self.gemini, self.groq, self.openrouter)}
+        self._down: dict[str, float] = {}  # fornitori in fondo alla fila, fino a quando
 
     def statuses(self, refresh: bool = False) -> dict:
-        provs = [self.by_name[n].status(refresh) for n in self.ORDER]
+        with ThreadPoolExecutor(len(self.ORDER)) as pool:  # insieme: uno lento non fa aspettare gli altri
+            provs = list(pool.map(lambda n: self.by_name[n].status(refresh), self.ORDER))
         active = self.pick(quiet=True)
-        return {"choice": self.settings.get("provider", "auto"), "active": active.name if active else None,
-                "providers": provs, "keyPages": KEY_PAGES}
+        return {"choice": self.settings.get("provider", "auto"), "active": active.name if active else None, "providers": provs,
+                "keyPages": {n: p.page for n, p in self.by_name.items() if getattr(p, "page", "")}}  # fisse: il client sceglie solo il nome
 
     def _usable(self, p) -> bool:
         if p.name == "claude":
@@ -695,44 +422,82 @@ class Router:
             return p.ready()
         return bool(p.key())
 
-    def chain(self, images: bool = False) -> list:
+    def chain(self, images: bool = False, tier: str = "default") -> list:
         """Fornitori da provare in ordine. Con una scelta precisa c'è solo quello; con «auto» tutti quelli pronti."""
         pref = self.settings.get("provider", "auto")
         if pref in self.by_name:
             p = self.by_name[pref]
             ok = bool(p.binary()) if pref == "claude" else p.ready() if pref == "chatgpt" else bool(p.key())
             return [p] if ok else []
-        return list(self._lazy(images))
+        return list(self._lazy(images, tier))
 
-    def _lazy(self, images: bool = False):
+    def _lazy(self, images: bool = False, tier: str = "default"):
         """Come chain() ma controlla un fornitore solo quando serve: il primo pronto risponde senza attese."""
         if self.settings.get("provider", "auto") in self.by_name:
             yield from self.chain(images)
             return
-        names = list(self.ORDER)
+        names = list(self.QUICK if tier == "quick" else self.ORDER)
         if images:  # chi legge le immagini prima; gli altri lavorano sul testo
             names.sort(key=lambda n: not getattr(self.by_name[n], "vision", True))
+        now = time.time()
+        names.sort(key=lambda n: self._down.get(n, 0) > now)
         for n in names:
             if self._usable(self.by_name[n]):
                 yield self.by_name[n]
 
-    def pick(self, quiet: bool = False):
-        return next(self._lazy(), None)
+    def pick(self, quiet: bool = False, tier: str = "quick"):
+        return next(self._lazy(tier=tier), None)
 
     def complete(self, on_switch=None, **kw) -> tuple[str, str]:
-        first, i = None, -1
-        for i, p in enumerate(self._lazy(images=bool(kw.get("images")))):
-            if i and on_switch:
+        errs: dict[str, AIError] = {}
+        auto = self.settings.get("provider", "auto") not in self.by_name
+        for p in self._lazy(images=bool(kw.get("images")), tier=kw.get("tier") or "default"):
+            if errs and on_switch:
                 on_switch(p)
-            try:
-                return p.complete(**kw), p.name
+            try:  # le AI gratuite sanno aspettare una pausa breve, ma prima si prova con le altre
+                out = p.complete(**kw, **({"patient": False} if auto and p.name in self.FREE else {}))
+                self._down.pop(p.name, None)
+                return out, p.name
             except AIError as e:
                 if e.code == "cancelled" or e.code not in FALLBACK:
                     raise
-                first = first or e
-        if i < 0:
+                errs[p.name] = e
+                if e.code in TIRED:
+                    self._down[p.name] = time.time() + TIRED[e.code]
+        if not errs:
             raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")
-        raise first  # il motivo che conta è quello della prima AI, la preferita
+        tier = "quick" if kw.get("tier") == "quick" else "default"
+        soon = min(((e.wait, n) for n, e in errs.items() if auto and n in self.FREE and not e.day and 0 < e.wait <= self.by_name[n].PATIENCE[tier]), default=None)
+        if soon and not any(e.code == "too_large" for e in errs.values()):  # nessuna risponde: aspetto quella che si libera prima
+            p = self.by_name[soon[1]]
+            if on_switch and len(errs) > 1:
+                on_switch(p)
+            try:
+                pause(soon[0] + 0.5, kw.get("cancel"))
+                return p.complete(**kw, patient=False), p.name
+            except AIError as e:
+                if e.code == "cancelled":
+                    raise
+                errs[p.name] = e
+        # il motivo che conta è quello dell'AI preferita; ma se a una bastava un testo più corto, quello si può rimediare
+        raise next((e for e in errs.values() if e.code == "too_large"), None) or next(errs[n] for n in self.ORDER if n in errs)
+
+    def ask(self, name: str) -> dict:
+        """«Prova»: una domanda vera, piccola. Una chiave valida non basta a sapere se l'AI risponde: i server possono essere pieni."""
+        p, t = self.by_name[name], None
+        st = p.test() if hasattr(p, "test") else p.status(refresh=True)
+        if not st.get("ready"):
+            return st
+        t = time.time()
+        try:
+            p.complete(system="Rispondi in italiano con una sola frase breve.", tier="quick",
+                       messages=[{"role": "user", "content": "Dimmi soltanto che sei pronto a interrogarmi."}])
+        except AIError as e:
+            return {**st, "answered": False, "detail": e.message}
+        self._down.pop(name, None)
+        secs = f"{time.time() - t:.1f}".replace(".", ",")
+        model = getattr(p, "last", "")
+        return {**st, "answered": True, "detail": f"Ha risposto in {secs} secondi{f' con {model}' if model else ''}."}
 
 
 def parse_json(text: str):

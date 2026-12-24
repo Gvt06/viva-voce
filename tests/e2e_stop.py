@@ -1,4 +1,4 @@
-"""Collaudo nel browser di stop e pausa della voce, con Azure finto, Kokoro finto e voce del browser simulata.
+"""Collaudo nel browser di stop e pausa della voce, con Azure, Kokoro ed Edge finti e voce del browser simulata.
 Uscire da dove la voce è partita la ferma; ridisegnare la stessa schermata no; la pausa tiene il segno e non chiede
 altre frasi; la dettatura zittisce il docente; il docente non parla in un'altra schermata.
 Uso: python tests/e2e_stop.py <cartella-screenshot>"""
@@ -21,12 +21,13 @@ OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-stop-"))
 (TMP / "dati" / "voce").mkdir(parents=True)
 (TMP / "dati" / "voce" / "pronta.json").write_text(json.dumps({"ok": True, "rtf": 0.6}), "utf-8")
-LOG = TMP / "voce.log"
+LOG, EDLOG = TMP / "voce.log", TMP / "edge.log"
 PORT = 8818
 AZ = AzureFinto()
 env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", VIVAVOCE_AZURE_BASE=AZ.url, VIVAVOCE_HOME=str(TMP / "dati"),
            FAKE_CLAUDE_PY=sys.executable, PATH=str(ROOT / "tests" / "fake_claude") + os.pathsep + os.environ["PATH"], FAKE_VOCE_LOG=str(LOG),
-           VIVAVOCE_VOCE_WORKER=json.dumps([sys.executable, str(ROOT / "tests" / "fake_voce.py")]))
+           VIVAVOCE_VOCE_WORKER=json.dumps([sys.executable, str(ROOT / "tests" / "fake_voce.py")]),
+           VIVAVOCE_EDGE=json.dumps([sys.executable, str(ROOT / "tests" / "fake_edge.py")]), FAKE_EDGE_LOG=str(EDLOG), FAKE_EDGE_PASSO="0.8")
 env.pop("ANTHROPIC_API_KEY", None)
 srv = subprocess.Popen([sys.executable, str(ROOT / "vivavoce.py"), "--no-browser", "--port", str(PORT)], env=env,
                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -72,6 +73,10 @@ def kokoro():
     return len(LOG.read_text("utf-8").splitlines()) if LOG.exists() else 0
 
 
+def edge():  # frasi lette da Edge
+    return [json.loads(x)["testo"] for x in EDLOG.read_text("utf-8").splitlines() if '"legge"' in x] if EDLOG.exists() else []
+
+
 try:
     tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
 
@@ -94,7 +99,7 @@ try:
             return page.evaluate(js)
 
         def heard():  # quante frasi sono state chieste o dette, con qualsiasi voce
-            return len(AZ.seen) + kokoro() + ev("window.__bs.filter(x => x.startsWith('start:')).length")
+            return len(AZ.seen) + kokoro() + len(edge()) + ev("window.__bs.filter(x => x.startsWith('start:')).length")
 
         def until(fn, secs=10):
             t = time.time()
@@ -119,20 +124,20 @@ try:
             page.click("#v-home .card [data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
             page.click("[data-act=explain][data-id=t1]"); page.wait_for_selector("#ex-vc")
 
-        for voice, name in (("isabella", "Azure"), ("sara", "Kokoro"), ("browser", "browser")):
+        for voice, name in (("isabella", "Azure"), ("elsa", "Edge"), ("sara", "Kokoro"), ("browser", "browser")):
             print(f"== {name}")
             put("api/settings", {"kVoice": voice, "tts": True})
             put("api/current", None)
             explain()
-            counts = (len(AZ.seen), kokoro(), ev("window.__bs.filter(x => x.startsWith('start:')).length"))
+            counts = (len(AZ.seen), len(edge()), kokoro(), ev("window.__bs.filter(x => x.startsWith('start:')).length"))
             page.click("#ex-vc [data-act=vPlay]")
             ok(speaking() and page.inner_text("#ex-vc [data-act=vPlay]") == "Pausa" and page.is_visible("#ex-vc [data-act=vStop]"),
                f"{name}: «Leggimela» becomes «Pausa» with «Ferma» beside it")
-            got = (len(AZ.seen) > counts[0], kokoro() > counts[1], ev("window.__bs.filter(x => x.startsWith('start:')).length") > counts[2])
-            ok(got == (voice == "isabella", voice == "sara", voice == "browser"), f"{name}: the chosen voice speaks {got}")
+            got = (len(AZ.seen) > counts[0], len(edge()) > counts[1], kokoro() > counts[2], ev("window.__bs.filter(x => x.startsWith('start:')).length") > counts[3])
+            ok(got == (voice == "isabella", voice == "elsa", voice == "sara", voice == "browser"), f"{name}: the chosen voice speaks {got}")
             time.sleep(0.3)
             page.click("#ex-vc [data-act=vPlay]")
-            n = heard(); last = ev("window.__bs.filter(x => x.startsWith('start:')).pop() || ''"); time.sleep(1.5)
+            n = heard(); last = edge()[-1] if voice == "elsa" else ev("window.__bs.filter(x => x.startsWith('start:')).pop() || ''"); time.sleep(1.5)
             ok(page.inner_text("#ex-vc [data-act=vPlay]") == "Riprendi" and voce() == "pausa" and heard() == n
                and not ev("document.body.classList.contains('speaking')"), f"{name}: paused, no new sentences requested")
             n = heard()
@@ -140,6 +145,8 @@ try:
             ok(speaking() and page.inner_text("#ex-vc [data-act=vPlay]") == "Pausa", f"{name}: «Riprendi» continues")
             if voice == "browser":
                 ok(ev("window.__bs.filter(x => x.startsWith('start:')).pop()") == last, "browser: resumes from the start of the current sentence")
+            elif voice == "elsa":
+                ok(until(lambda: heard() == n + 1) and edge()[-1] == last, "Edge: resumes from the start of the current sentence")
             else:
                 ok(heard() == n, f"{name}: resumes the same audio, without asking for the sentence again")
             page.click("#ex-vc [data-act=vStop]")

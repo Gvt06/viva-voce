@@ -83,7 +83,7 @@ try:
         page.click("nav [data-act=settings]")
         page.wait_for_selector("[data-act=kvPick]")
         ok(page.get_attribute("[data-act=kvPick][data-k=sara]", "aria-pressed") == "true", "Sara is the default voice")
-        ok("già su questo computer" in page.inner_text("#kv-line"), f"Kokoro already here: {page.inner_text('#kv-line')}")
+        ok("già su questo computer" in page.text_content("#kv-line"), f"Kokoro already here: {page.text_content('#kv-line')}")
         ok(page.locator("#st-voice").count() == 0, "browser voice list hidden while Kokoro is chosen")
         page.screenshot(path=str(OUT / "v1-impostazioni-voce.png"))
         n0 = len(spoken())
@@ -101,6 +101,14 @@ try:
 
         # voce naturale: procedura guidata in tre passi, chiave sbagliata spiegata, poi giusta
         page.click("[data-act=kvPick][data-k=isabella]")
+        page.wait_for_selector("text=Isabella parla con Microsoft Edge, che qui non c'è")
+        for _ in range(5):  # le Impostazioni possono ridisegnarsi proprio ora (stato delle AI)
+            if page.get_attribute("#v-more", "open") is None:
+                page.click("#v-more summary")
+            if page.is_visible("[data-act=azWizard]"):
+                break
+            time.sleep(0.3)
+        page.click("[data-act=azWizard]")
         page.wait_for_selector("#az-key", state="detached")
         ok("Passo 1 di 3" in page.inner_text("#m-body") and "Azure for Students" in page.inner_text("#m-body"), "wizard step 1: free account, students first")
         ok(page.locator("#m-body .btn.pri").count() == 1, "one main button per step")

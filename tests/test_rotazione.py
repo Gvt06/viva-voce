@@ -1,0 +1,255 @@
+"""Collaudo delle AI gratuite quando i server sono pieni (vv/gratuite.py), con finti locali: nessuna quota consumata.
+Passaggio da un modello all'altro con la stessa chiave, pause brevi e giornaliere, testo troppo lungo, risposta interrotta,
+collegamento di OpenRouter con un clic, «Prova» con una domanda vera. Uso: python tests/test_rotazione.py"""
+import isola  # noqa: F401  (per primo: niente programmi veri nei collaudi)
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+import fake_gemini  # noqa: E402
+import fake_openai  # noqa: E402
+
+fake_gemini.MODELS[:] = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.6-flash-001", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest",
+                         "gemini-3.8-flash-image", "gemini-4-hydrogen", "gemini-3-flash-preview", "gemini-3.5-flash-lite-preview-09-2026"]
+gsrv = ThreadingHTTPServer(("127.0.0.1", 0), fake_gemini.H)
+threading.Thread(target=gsrv.serve_forever, daemon=True).start()
+G = fake_gemini.STATE
+GROQ = ["whisper-large-v3", "openai/gpt-oss-safeguard-20b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b", "groq/compound"]
+OR = ["openai/gpt-5", "nvidia/nemotron-3-ultra:free", "z-ai/glm-5.3:free", "acme/reranker-1:free", "prime-intellect/intellect-4:free", "qwen/qwen3.8:free",
+      "recursive/flint-v1.1:free", "deepseek/deepseek-v4:free"]
+gbase, groq = fake_openai.start("gsk_finta_groq", GROQ)
+obase, orr = fake_openai.start("sk-or-finta-1234", OR)
+os.environ.update({"VIVAVOCE_HOME": tempfile.mkdtemp(prefix="vv-rot-"), "VIVAVOCE_GEMINI_BASE": f"http://127.0.0.1:{gsrv.server_address[1]}",
+                   "VIVAVOCE_GROQ_BASE": gbase, "VIVAVOCE_OPENROUTER_BASE": obase, "VIVAVOCE_OPENROUTER_SITE": obase.removesuffix("/v1"),
+                   "FAKE_CLAUDE_PY": sys.executable})
+sys.path.insert(0, str(ROOT))
+from vv import gratuite, server  # noqa: E402
+from vv.store import app_dir  # noqa: E402
+
+httpd, app = server.serve(app_dir(), 0)
+app.router.claude.binary = lambda *a, **k: None  # come su un PC senza Claude Code
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+B = f"http://127.0.0.1:{app.port}"
+R = app.router
+FAILS = []
+
+
+def ok(c, m):
+    print(("  ok: " if c else "  FAIL: ") + m, flush=True)
+    if not c:
+        FAILS.append(m)
+
+
+def call(method, path, body=None):
+    req = urllib.request.Request(B + path, data=json.dumps(body).encode() if body is not None else None, method=method,
+                                 headers={"X-VV-Token": app.token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode() or "{}")
+
+
+def ai(tier="quick", text="Iniziamo.", system="Sei il professore che conduce l'esame orale di Fisiologia."):
+    """(evento finale, secondi, cambi di AI)"""
+    req = urllib.request.Request(B + "/api/ai", data=json.dumps({"system": system, "messages": [{"role": "user", "content": text}], "tier": tier}).encode(),
+                                 method="POST", headers={"X-VV-Token": app.token, "Content-Type": "application/json"})
+    t = time.time()
+    with urllib.request.urlopen(req, timeout=90) as r:
+        evs = [json.loads(line[5:]) for line in r if line.startswith(b"data:")]
+    return evs[-1], time.time() - t, [e["provider"] for e in evs if e["t"] == "switch"]
+
+
+def fresh(**st):
+    for p in (R.gemini, R.groq, R.openrouter):
+        p._rest.clear()
+    R._down.clear()
+    G.update(mode="ok", per={}, calls=[])
+    for s in (groq, orr):
+        s.update(mode="ok", per={}, calls=[])
+    call("PUT", "/api/settings", {"geminiKey": None, "groqKey": None, "openrouterKey": None, "provider": "auto", **st})
+
+
+KEYS = {"geminiKey": fake_gemini.KEY, "groqKey": "gsk_finta_groq", "openrouterKey": "sk-or-finta-1234"}
+try:
+    print("== ordine dei modelli")
+    fresh(**KEYS)
+    q, d = R.gemini.order("quick"), R.gemini.order("default")
+    ok(q == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite-preview-09-2026", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-4-hydrogen"],
+       f"Gemini, domande: prima i Flash-Lite recenti, un solo nome per modello, niente immagini ({q})")
+    ok(d[:3] == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"] and "gemini-3.5-flash-lite" in d, f"Gemini, analisi: prima i Flash ({d})")
+    ok(R.groq.order("quick") == ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"], f"Groq: {R.groq.order('quick')}")
+    o = R.openrouter.order("quick")
+    ok(o[0].split() == ["z-ai/glm-5.3:free", "deepseek/deepseek-v4:free", "qwen/qwen3.8:free"] and "gpt-5" not in " ".join(o) and "rerank" not in " ".join(o),
+       f"OpenRouter: gruppi di tre, solo gratuiti ({o})")
+    call("PUT", "/api/settings", {"geminiQuickModel": "gemini-3.6-flash"})
+    ok(R.gemini.order("quick")[0] == "gemini-3.6-flash", "un modello scelto a mano resta il primo")
+    call("PUT", "/api/settings", {"geminiQuickModel": None})
+
+    print("== Gemini pieno: cambia modello, non si ferma")
+    fresh(geminiKey=fake_gemini.KEY)
+    G["per"] = {"gemini-3.5-flash-lite": "503", "gemini-3.1-flash-lite": "503", "gemini-3.5-flash-lite-preview-09-2026": "404"}
+    ev, secs, sw = ai()
+    ok(ev["t"] == "done" and ev["provider"] == "gemini" and [c["model"] for c in G["calls"]] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite-preview-09-2026", "gemini-3.8-flash"],
+       f"due modelli sovraccarichi e uno ritirato, risponde il quarto in {secs:.1f} s")
+    G["calls"] = []
+    ev, _, _ = ai()
+    ok([c["model"] for c in G["calls"]] == ["gemini-3.8-flash"], "la domanda dopo parte subito dal modello che ha risposto")
+    R.gemini._rest.clear()
+    G["per"] = {}; G["calls"] = []
+    ai()
+    ok(G["calls"][0]["model"] == "gemini-3.5-flash-lite", "passata la pausa torna il preferito")
+    fresh(geminiKey=fake_gemini.KEY)
+    G["per"] = {"gemini-3.5-flash-lite": "404"}
+    ev, _, _ = ai()
+    ok(ev["t"] == "done" and R.gemini._rest["gemini-3.5-flash-lite"] > time.time() + 80000, "un modello ritirato non si riprova fino a domani")
+    fresh(geminiKey=fake_gemini.KEY)
+    G["mode"] = "503"
+    ev, secs, _ = ai()
+    ok(ev["t"] == "error" and "sono pieni (provati 6 modelli)" in ev["message"] and len(G["calls"]) == 12, f"tutti pieni: due giri e spiegazione chiara dopo {secs:.0f} s: {ev['message']} ({len(G['calls'])} richieste)")
+    fresh(geminiKey=fake_gemini.KEY)
+    G["mode"] = "429"
+    ev, secs, _ = ai()
+    ok("finite: tornano domani" in ev["message"] and secs < 2 and len(G["calls"]) == 6, f"limite del giorno su tutti: non aspetta ({ev['message']})")
+    fresh(geminiKey=fake_gemini.KEY)
+    G["mode"] = "minuto"
+    threading.Timer(1.5, lambda: G.update(mode="ok")).start()
+    ev, secs, _ = ai()
+    ok(ev["t"] == "done" and 2 < secs < 6, f"limite al minuto: aspetta la pausa chiesta da Google e risponde ({secs:.1f} s)")
+
+    print("== Groq")
+    fresh(groqKey=KEYS["groqKey"])
+    ev, _, _ = ai()
+    ok(groq["calls"][-1]["effort"] == "low", "domande: ragionamento breve, risposta veloce")
+    groq["per"] = {"openai/gpt-oss-120b": "giorno"}
+    ev, _, _ = ai()
+    left = R.groq._rest["openai/gpt-oss-120b"] - time.time()
+    ok(ev["t"] == "done" and groq["calls"][-1]["model"] == "qwen/qwen3.8-27b" and groq["calls"][-1]["effort"] == "none" and 800 < left < 870,
+       f"finiti i token del giorno di un modello: passa a Qwen, il primo torna tra {left / 60:.0f} minuti")
+    fresh(groqKey=KEYS["groqKey"])
+    groq["mode"] = "giorno"
+    ev, _, _ = ai()
+    ok("riprova tra 14 minuti" in ev["message"], f"tutti finiti: quando riprovare ({ev['message']})")
+    fresh(groqKey=KEYS["groqKey"])
+    groq["mode"] = "minuto"
+    threading.Timer(1.5, lambda: groq.update(mode="ok")).start()
+    ev, secs, _ = ai()
+    ok(ev["t"] == "done" and secs < 6, f"troppi token in un minuto: pausa breve e risponde ({secs:.1f} s)")
+    fresh(groqKey=KEYS["groqKey"])
+    groq["per"] = {"openai/gpt-oss-120b": "nojson"}
+    ev, _, _ = ai()
+    ok(ev["t"] == "done" and len(groq["calls"]) == 2 and groq["calls"][1]["effort"] is None, "un'opzione non accettata: riprova senza")
+    fresh(groqKey=KEYS["groqKey"])
+    groq["per"] = {"openai/gpt-oss-120b": "a metà"}
+    ev, _, _ = ai()
+    ok(ev["t"] == "done" and ev["text"].count("DOCENTE:") == 1 and groq["calls"][-1]["model"] == "qwen/qwen3.8-27b", "risposta interrotta a metà: la rifà un altro modello, da capo")
+    fresh(groqKey=KEYS["groqKey"])
+    groq["per"] = {"openai/gpt-oss-120b": "pensa"}
+    ev, _, _ = ai()
+    ok(ev["text"].startswith("DOCENTE:"), "il ragionamento non finisce nella risposta")
+    ev, _, _ = ai(text="x" * 22000)
+    ok(ev["code"] == "too_large" and groq["calls"][-1]["chars"] < 22000, "testo troppo lungo: lo dice subito, senza chiamare Groq")
+
+    print("== più AI collegate")
+    fresh(**KEYS)
+    ev, _, sw = ai()
+    ok(ev["provider"] == "groq" and not sw, "domande: risponde Groq, il più veloce")
+    ev, _, sw = ai("default")
+    ok(ev["provider"] == "gemini" and not sw, "analisi e voto: Gemini, che legge testi lunghi e immagini")
+    G["mode"] = "503"; G["calls"] = []
+    ev, secs, sw = ai("default")
+    ok(ev["provider"] == "groq" and sw == ["groq"] and secs < 2 and len(G["calls"]) == 6, f"Gemini pieno: un giro solo e passa a Groq ({secs:.1f} s)")
+    G["calls"] = []
+    ev, _, sw = ai("default")
+    ok(ev["provider"] == "groq" and not sw and not G["calls"], "la volta dopo non perde tempo con Gemini")
+    fresh(**KEYS)
+    groq["mode"], orr["mode"], G["mode"] = "minuto", "503", "429"
+    threading.Timer(1, lambda: groq.update(mode="ok")).start()
+    ev, secs, _ = ai()
+    ok(ev["t"] == "done" and ev["provider"] == "groq" and secs < 8, f"nessuna libera: aspetta quella che si libera prima ({secs:.1f} s)")
+    fresh(**KEYS)
+    orr["mode"] = "conto"; groq["mode"] = "giorno"; G["mode"] = "429"
+    ev, secs, _ = ai()
+    ok(ev["t"] == "error" and "Gemini sono finite" in ev["message"] and len(orr["calls"]) == 1 and secs < 3, f"tutte finite per oggi: una riga chiara ({ev['message']})")
+    fresh(**KEYS, provider="gemini")
+    G["mode"] = "503"
+    ev, _, sw = ai()
+    ok(ev["t"] == "error" and "Gemini" in ev["message"] and not groq["calls"], "con Gemini scelto a mano non passa ad altri di nascosto")
+
+    print("== OpenRouter")
+    fresh(openrouterKey=KEYS["openrouterKey"])
+    orr["per"] = {"z-ai/glm-5.3:free": "429"}
+    ev, _, _ = ai()
+    c = orr["calls"][-1]
+    ok(ev["t"] == "done" and len(orr["calls"]) == 1 and c["models"][0] == "z-ai/glm-5.3:free" and c["provider"]["data_collection"] == "deny" and R.openrouter.last == "deepseek/deepseek-v4:free",
+       f"tre modelli in una richiesta sola: risponde {R.openrouter.last}")
+    fresh()
+    s, r = call("POST", "/api/openrouter/login")
+    u = urllib.parse.urlparse(r["url"]); qs = dict(urllib.parse.parse_qsl(u.query))
+    ok(qs["callback_url"].startswith(f"http://localhost:{app.port}/openrouter/ritorno/") and qs["code_challenge_method"] == "S256", "un clic: pagina di OpenRouter con PKCE")
+    st = next(p for p in call("GET", "/api/providers?refresh=1")[1]["providers"] if p["name"] == "openrouter")
+    ok(st["login"] == "waiting" and not st["ready"], "in attesa dell'accesso")
+    ok(urllib.request.urlopen(r["url"]).url.endswith("/openrouter/fatto"), "lo studente autorizza: torna su una pagina senza il codice")
+    st = next(p for p in call("GET", "/api/providers?refresh=1")[1]["providers"] if p["name"] == "openrouter")
+    ok(st["ready"] and st["login"] == "", f"collegato: {st['detail']}")
+    ok("sk-or-finta" not in json.dumps(call("GET", "/api/state")[1]), "la chiave non torna alla pagina")
+    ok(ai()[0]["provider"] == "openrouter", "e risponde")
+
+    def back(path):
+        try:
+            return urllib.request.urlopen(B + path).url
+        except urllib.error.HTTPError as e:
+            return e.code
+    state = qs["callback_url"].rsplit("/", 1)[1]
+    ok(back(f"/openrouter/ritorno/{state}?code=altro") == 404, "lo stesso ritorno non vale due volte")
+    ok(back("/openrouter/ritorno/" + "a" * 32 + "?code=x") == 404 and app.store.settings["openrouterKey"] == "sk-or-finta-1234", "un ritorno inventato non cambia la chiave")
+    call("PUT", "/api/settings", {"openrouterKey": None})
+    r = call("POST", "/api/openrouter/login")[1]
+    state = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(r["url"]).query))["callback_url"].rsplit("/", 1)[1]
+    ok(str(back(f"/openrouter/ritorno/{state}?code=falso")).endswith("/openrouter/no"), "codice falso: pagina «Non collegato»")
+    st = next(p for p in call("GET", "/api/providers?refresh=1")[1]["providers"] if p["name"] == "openrouter")
+    ok(not st["ready"] and "non è riuscito" in st["loginError"] and "openrouterKey" not in app.store.settings, "e spiegazione nelle Impostazioni")
+
+    print("== «Prova»: una domanda vera")
+    fresh(**KEYS)
+    r = call("POST", "/api/providers/ask/groq")[1]
+    ok(r["answered"] and "Ha risposto in" in r["detail"] and "gpt-oss-120b" in r["detail"], f"Groq: {r['detail']}")
+    G["mode"] = "503"
+    gratuite.Gemini.PATIENCE = {"quick": 0, "default": 0}
+    r = call("POST", "/api/providers/ask/gemini")[1]
+    ok(r["ready"] and not r["answered"] and "pieni" in r["detail"], f"Gemini: chiave valida ma server pieni ({r['detail']})")
+    ok(call("POST", "/api/providers/ask/altro")[0] == 404, "un'AI inventata no")
+    r = call("POST", "/api/providers/ask/chatgpt")[1]
+    ok(not r["ready"], "ChatGPT non collegato: lo dice")
+
+    print("== analisi con Groq soltanto")
+    fresh(groqKey=KEYS["groqKey"])
+    call("PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Microbiologia", "notes": "", "style": "equilibrato", "at": 1})
+    for k in range(120):
+        call("PUT", f"/api/doc/topics/t{k}", {"id": f"t{k}", "subjectId": "s1", "materialId": None, "materials": [], "src": "programma", "title": f"Argomento già presente numero {k} sulla fisiologia renale",
+             "summary": "", "points": ["x"], "questions": [], "links": [], "figures": [], "gaps": [], "hist": [], "at": k})
+    text = "\n\n".join(f"§T Batterio numero {i} :: struttura {i}; tossina {i}; clinica {i}\n" + f"Il batterio {i} si trasmette per via aerea. " * 30 for i in range(40))
+    s, r = call("POST", "/api/paste", {"subject": "s1", "name": "Dispensa lunga", "text": text})
+    j = call("POST", f"/api/materials/{r['material']['id']}/analyze")[1]["job"]
+    for _ in range(200):
+        time.sleep(0.2)
+        jj = call("GET", f"/api/jobs/{j}")[1]
+        if jj["status"] != "running":
+            break
+    titles = {t["title"] for t in app.store.all("topics")}
+    ok(jj["status"] == "done" and all(f"Batterio numero {i}" in titles for i in range(40)), f"una dispensa di {len(text)} caratteri: {jj['status']} {jj.get('error') or ''}, 40 argomenti su 40")
+    ok(max(c["chars"] for c in groq["calls"]) <= gratuite.Groq.MAX_CHARS, f"ogni richiesta sta nel limite gratuito ({max(c['chars'] for c in groq['calls'])} caratteri, {len(groq['calls'])} richieste)")
+finally:
+    httpd.shutdown()
+print("RESULT:", "ALL OK" if not FAILS else f"{len(FAILS)} FAILED")
+sys.exit(1 if FAILS else 0)

@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import isola  # noqa: F401  (prima di tutto: niente Codex vero, vale anche per i processi figli)
@@ -25,20 +26,25 @@ steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("sequenze di un corso: lezioni una alla volta, rianalisi, eliminazioni, condivisione", ["test_sequenze.py"]),
          ("via gratuita Gemini finta", ["test_gemini.py", samples]),
          ("AI gratuite con ripiego, aggiornamento dalla 1.3.0", ["test_free.py", samples]),
+         ("AI gratuite piene: altri modelli, pause, testi lunghi, OpenRouter con un clic", ["test_rotazione.py"]),
          ("ChatGPT con «Sign in with ChatGPT» (OpenAI finto)", ["test_chatgpt.py"]),
          ("domande vere da file e da link Google (Google finto)", ["test_domande.py"]),
          ("voce offline del docente (archivi e motore finti)", ["test_voce.py"]),
+         ("voci naturali di Edge (Edge finto)", ["test_edge.py"]),
          ("voce naturale Azure (Azure finto)", ["test_azure.py"])]
 if "--no-ui" not in sys.argv:
     steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))
     steps.append(("primo avvio: Claude Code con un clic", ["e2e_setup.py", shots]))
     steps.append(("dettatura che non trascrive", ["e2e_dettatura.py", shots]))
     steps.append(("voce offline, giorni di studio, testo letto", ["e2e_voce.py", shots]))
-    steps.append(("voce: stop uscendo e pausa (Azure, Kokoro, browser)", ["e2e_stop.py", shots]))
+    steps.append(("voci naturali di Edge: pagina nascosta e interfaccia", ["e2e_edge.py", shots]))
+    steps.append(("voce: stop uscendo e pausa (Azure, Edge, Kokoro, browser)", ["e2e_stop.py", shots]))
+    steps.append(("AI gratuite nel browser: un clic, chiave incollata, server pieni", ["e2e_gratis.py", shots]))
     steps.append(("Claude: piano o chiave API (chiave finta)", ["e2e_chiave.py", shots]))
     steps.append(("ChatGPT nel browser: primo avvio, accesso, uscita (OpenAI finto)", ["e2e_chatgpt.py", shots]))
     steps.append(("domande vere da file nel browser: anteprima, trascinamento, link", ["e2e_domande.py", shots]))
     steps.append(("domande vere collegate agli argomenti", ["e2e_collegate.py", shots]))
+    steps.append(("scelta delle domande per argomento e sottoargomento", ["e2e_scelta.py", shots]))
     steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
 solo = [a for i, a in enumerate(sys.argv[1:], 1) if sys.argv[i - 1] == "--solo"]
 if solo:
@@ -52,7 +58,7 @@ brief = "--breve" in sys.argv
 log = work / "registro.txt"
 failed = []
 for title, (script, *args) in steps:
-    cmd = [sys.executable, str(HERE / script), *map(str, args)]
+    cmd, t0 = [sys.executable, str(HERE / script), *map(str, args)], time.time()
     if not brief:
         print(f"\n=== {title} ===", flush=True)
         code = subprocess.run(cmd).returncode
@@ -62,7 +68,7 @@ for title, (script, *args) in steps:
         code = res.returncode
         with open(log, "a", encoding="utf-8") as f:
             f.write(f"\n=== {title} ===\n{res.stdout}")
-        print(("ok   " if not code else "FAIL ") + title, flush=True)
+        print(f"{'ok   ' if not code else 'FAIL '}{title} ({time.time() - t0:.0f} s)", flush=True)
         if code:  # solo le righe che dicono cosa non va, e la fine di un eventuale errore
             out = res.stdout.splitlines()
             bad = [x for x in out if "FAIL" in x or "Error" in x or "error:" in x.lower()]

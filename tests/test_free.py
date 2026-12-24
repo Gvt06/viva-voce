@@ -112,7 +112,7 @@ try:
        "chiavi nuove mascherate come quella di Gemini")
 
     print("ripiego automatico")
-    evs = stream(EXAM)
+    evs = stream({**EXAM, "tier": "default"})  # nelle domande veloci Groq risponde già per primo
     d = done(evs)
     ok(d.get("provider") == "groq" and any(e["t"] == "switch" for e in evs), f"Gemini con chiave vecchia non valida: continua Groq ({d.get('provider')})")
     call("PUT", "/api/settings", {"geminiKey": fake_gemini.KEY})

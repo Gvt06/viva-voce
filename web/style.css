@@ -154,12 +154,30 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .seg2{display:flex;flex-wrap:wrap;gap:6px}
 .seg2 button{min-height:40px;padding:7px 15px;border-radius:999px;border:1.5px solid var(--line);background:none;font-weight:700}
 .seg2 button[aria-pressed=true]{background:var(--wine);border-color:var(--wine);color:#fff}
-.chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.chips li{padding:6px 12px;border-radius:999px;background:var(--pink);font-size:14px}
-.pick{display:grid;gap:2px;max-height:360px;overflow:auto;border:1.5px solid var(--line);border-radius:14px;padding:6px;margin-top:10px}
-.pk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px;border-radius:10px;min-height:44px}
-.pk input{width:20px;height:20px}
-.pk em{font-style:normal;font-size:13px;color:var(--mute)}
+.qh{font-size:20px}#su-why{margin-top:10px}.sh .hint{margin-top:12px;opacity:.85}
+.tools{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:12px 0}
+.tools .check{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;min-height:38px}
+.tools .find{width:auto;flex:1 1 160px;min-height:38px;padding:6px 12px;border-radius:999px;font-size:15px}
+/* scelta delle domande: argomento, sottoargomento, domanda */
+.tree,.tree ul{list-style:none;padding:0;display:grid;gap:6px}
+.tg{border:2px solid var(--line);border-radius:16px;overflow:clip}
+.tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;padding-right:8px;border-radius:12px}
+.tr label,.tq label{display:flex;gap:12px;align-items:center;flex:1 1 240px;min-height:48px;padding:7px 4px 7px 12px;cursor:pointer}
+.tree input[type=checkbox]{width:20px;height:20px;flex:none;margin:0}
+.tr small{display:block;font-size:13px;color:var(--mute);font-weight:500}
+.tr .linkbtn{font-size:13px;min-height:36px;padding:0 4px}
+.tg>.tr{background:var(--pink);border-radius:0}.tg>.tr b{font-size:17px}
+.tg>ul{padding:4px 6px 8px 14px;gap:0}.tree li:not(.tg)>.tr{font-weight:700}
+.tree li:not(.tg)>.tr:hover{background:var(--pink)}
+.exp{width:38px;height:38px;flex:none;border:0;border-radius:50%;background:none;color:inherit;display:grid;place-items:center}
+.exp::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s}
+.exp[aria-expanded=true]::before{transform:rotate(-135deg) translate(-2px,-2px)}
+.exp:hover{background:var(--line)}
+.tree .tq{margin:0 0 8px 22px;padding-left:10px;border-left:3px solid var(--line);gap:0}
+.tq label{min-height:42px;padding-block:5px;font-size:15px}.tq em{font-style:normal;font-size:12px;white-space:nowrap}
+.pill.vera{background:var(--hot);color:var(--on-hot)}
+.gh{display:flex;gap:12px;align-items:baseline;margin:22px 0 8px}.gh h3{font-size:20px}.gh small{font-weight:500;color:var(--mute);font-size:15px}.gh .linkbtn{font-size:13px}
+.su-big{display:flex;align-items:center;gap:14px}.su-big b{font:800 64px/1 Bricolage,"Segoe UI",system-ui,sans-serif}.su-big span{font-weight:800;font-size:19px;line-height:1.25}.su-big small{display:block;font-weight:500;font-size:15px;opacity:.9}
 .ssum{border-radius:24px;padding:24px;position:sticky;top:76px;display:grid;gap:16px}
 .ssum h2{font-size:30px}
 .ssum dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 16px;font-size:15px}
@@ -311,6 +329,9 @@ th{font-size:14px;color:var(--mute)}
 .tag{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:6px;border:1px solid var(--line);color:var(--mute)}
 .tag.free{border-color:var(--ok);color:var(--ok)}
 .prov a.btn{text-decoration:none}
+.altre .prov+.prov,.more-v .prov+.prov{margin-top:12px}.more-v>summary{cursor:pointer;font-weight:700}.more-v>.prov:first-of-type{margin-top:10px}
+.keysteps{margin:0;padding-left:22px;display:grid;gap:10px}.keysteps li::marker{font-weight:800}.keysteps a.btn{margin-right:6px}
+#su-sum .linkbtn{color:inherit}
 .prov details{margin-top:10px}
 .prov details summary{cursor:pointer;color:var(--mute)}
 .closed{min-height:100vh;display:grid;place-content:center;text-align:center;gap:10px;padding:24px}

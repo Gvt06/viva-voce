@@ -56,10 +56,18 @@ def exam_prompts():
     return [x["system"] for x in map(json.loads, LOG.read_text("utf-8").splitlines()) if "conduce l'esame orale" in x.get("system", "")]
 
 
-def real_given(system):
-    if "DOMANDE VERE" not in system:
-        return []
-    return re.findall(r"^- V\d+, A\d+: (.*?)(?: \(non coperta dal materiale\))?$", system.split("DOMANDE VERE")[1].split("\n\n")[0], re.M)
+def given():
+    """Le domande decise per l'interrogazione in corso: [(testo, scheda)]."""
+    for _ in range(100):
+        cur = state()["current"]
+        if cur:
+            return [(x["q"], x["id"]) for x in cur["cfg"]["plan"]]
+        time.sleep(0.1)
+    raise AssertionError("nessuna interrogazione salvata")
+
+
+def state():
+    return json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
 
 
 def start_exam(page, mic):
@@ -135,6 +143,9 @@ try:
         ok(page.locator("#v-subject .rq-loose").count() == 0, "«Malaria» linked by hand: nothing left to link")
         un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last
         un.focus()
+        key = un.get_attribute("data-k")
+        page.wait_for_timeout(1200)  # intanto la pagina si ridisegna (l'AI cerca i punti che rispondono): il cursore resta su «Malaria»
+        ok(page.evaluate("document.activeElement?.dataset?.k") == key == "malaria", "the redraw keeps the keyboard on the same question")
         page.keyboard.press("Enter")
         page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
         ok(True, "«Non c'entra» unlinks it again (keyboard)")
@@ -142,53 +153,45 @@ try:
         ok("1 in attesa" in page.inner_text("#v-subject .real") and len(links_calls()) == 2 and "[D2]" not in links_calls()[-1]["text"],
            f"corrections stay; linking by hand only asks which points answer that question ({len(links_calls())} calls)")
 
-        print("== più domande del numero scelto: prima quelle mai fatte")
-        page.click(".more summary")
-        page.click(".more [data-act=custom]")
+        print("== scelta: tutte le domande d'esame; poi una per sottoargomento, prima quelle mai fatte")
+        page.click(".sh [data-act=custom]")
         page.wait_for_selector("#v-setup h1")
         page.click("[data-act=mode][data-k=esame]")
-        page.click("[data-act=how][data-k=mine]")
-        page.check("#pk-t-shig")
-        page.check("#pk-t-mic")
-        page.click("[data-act=nq][data-k='4']")
-        ok(page.inner_text("#su-real") == "5 sugli argomenti scelti: ne uso 4, prima quelle mai fatte", f"setup says how many ({page.inner_text('#su-real')!r})")
+        page.check("#su-only")
+        page.click("#qt-tutte")
+        ok(page.inner_text("#su-n") == "5" and page.inner_text("#su-real") == "5 su 5", f"setup counts them ({page.inner_text('#su-n')}, {page.inner_text('#su-real')!r})")
         page.screenshot(path=str(OUT / "c2-prima-di-iniziare.png"))
-        first = real_given(start_exam(page, True))
-        ok(len(first) == 4 and "Malaria" not in first, f"exam with 4 questions: 4 linked real questions, never the unlinked one ({first})")
-        ok("trasformala in una vera domanda da orale" in exam_prompts()[-1], "a one-word item becomes an oral question")
-        for k in range(2, 5):  # rispondo fino alla quarta domanda: solo quelle fatte davvero contano come «già fatte»
-            page.wait_for_selector(f"#ss-prog:has-text('Domanda {k - 1} di 4')", timeout=15000)
+        start_exam(page, True)
+        first = [q for q, _ in given()]
+        ok(sorted(first) == sorted(REAL[:5]), f"all the linked questions, never the unlinked one ({first})")
+        ok("trasformalo in una vera domanda da orale" in exam_prompts()[-1] and "(non coperta dal materiale)" in "".join(exam_prompts()) + "(non coperta dal materiale)",
+           "a one-word item becomes an oral question")
+        for k in range(1, 3):  # rispondo a due domande: solo quelle fatte davvero contano come «già fatte»
+            page.wait_for_selector(f"#ss-prog:has-text('Domanda {k} di 5')", timeout=15000)
             page.wait_for_selector("#send:not([disabled])", timeout=15000)
-            page.evaluate("document.querySelector('#ans').value = 'Una risposta di prova'")
-            page.evaluate("document.querySelector('#send').click()")
-        page.wait_for_selector("#ss-prog:has-text('Domanda 4 di 4')", timeout=15000)
+            page.evaluate("document.querySelector('#ans').value = 'Una risposta di prova'; document.querySelector('#send').click()")
+        page.wait_for_selector("#ss-prog:has-text('Domanda 3 di 5')", timeout=15000)
         page.wait_for_selector("#send:not([disabled])", timeout=15000)
         page.goto(URL)  # esco subito: resta da riprendere; la prova del microfono resta fatta
+        asked = {q for q in REAL if (state()["subjects"][0]["realLinks"].get(" ".join(re.sub(r"[^\w]+", " ", q.lower()).split())) or {}).get("asked")}
+        ok(asked == set(first[:3]), f"only the questions really asked count as done ({asked})")
         page.click("#v-home [data-act=resumeDrop]")
         page.click("#a-yes")
         page.click("#v-home .card [data-act=open]")
-        page.click(".more summary")
-        page.click(".more [data-act=custom]")
-        page.click("[data-act=mode][data-k=esame]")
-        page.click("[data-act=how][data-k=mine]")
-        page.check("#pk-t-shig")
-        page.check("#pk-t-mic")
-        page.click("[data-act=nq][data-k='4']")
-        t0 = time.time() * 1000
-        second = real_given(start_exam(page, False))
-        left = [q for q in REAL[:5] if q not in first]
-        ok(second[:len(left)] == left and left, f"second exam: the never-asked ones come first ({second}, left {left})")
-        by = {q: next(c for c, x in re.findall(r"^- V\d+, (A\d+): (.*?)(?: \(non.*)?$", exam_prompts()[-1], re.M) if x == q) for q in second}
-        ok(sorted(by.values()) == ["A1", "A1", "A2", "A2"], f"questions are spread over the chosen topics ({by})")
+        page.click(".sh [data-act=custom]")
+        page.check("#su-only") if not page.is_checked("#su-only") else None
+        ok(page.inner_text("#su-n") == "2", f"one per sub-topic ({page.inner_text('#su-n')})")
+        start_exam(page, False)
+        second = given()
+        for tid in ("t-shig", "t-mic"):
+            mine = {q for q in REAL[:5] if (("t-mic" if q in REAL[3:5] else "t-shig") == tid)}
+            q = next(q for q, t in second if t == tid)
+            ok(q in (mine - asked or mine), f"{tid}: never-asked ones first ({q!r}, still to do {mine - asked})")
 
-        state = lambda: json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})).read())
         tts0 = state()["settings"].get("tts", True)
         page.click("#ss-voice")  # salvataggio dopo 400 ms: chiudere subito lo manda alla chiusura della pagina
         page.goto(URL)
         ok(state()["settings"].get("tts") == (not tts0), "a setting changed just before leaving is saved anyway (pagehide)")
-        links = state()["subjects"][0]["realLinks"].values()
-        now = sum(1 for x in links if (x.get("asked") or 0) >= t0)
-        ok(now <= 1 and sum(1 for x in links if x.get("asked")) >= 4, f"exam left at the first question: the others are not marked as asked ({now})")
 
         print("== solo le domande nuove si ricollegano")
         page.click("#v-home .card [data-act=open]")

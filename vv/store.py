@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 COLLS = ("subjects", "materials", "topics", "figures")
-MAPS = ("realLinks", "realSeen")  # mappe della materia che si salvano a pezzi (vedi Store.patch)
+MAPS = ("realLinks", "realSeen", "groups")  # mappe della materia che si salvano a pezzi (vedi Store.patch)
 ID_RE = re.compile(r"^[A-Za-z0-9_.~:@+-]{1,80}$")
 
 

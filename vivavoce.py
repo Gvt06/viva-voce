@@ -161,6 +161,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        app.edge.stop()
         httpd.server_close()
         try:
             if json.loads(info.read_text("utf-8")).get("pid") == os.getpid():

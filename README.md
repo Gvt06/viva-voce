@@ -53,28 +53,35 @@ Viva voce non vede la tua password. Il collegamento resta salvato solo sul tuo c
 
 Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo dice e ti propone un'AI gratuita.
 
-**Gemini** (gratis)
+**Senza abbonamento** (gratis)
 
-1. Apri [aistudio.google.com/apikey](https://aistudio.google.com/apikey), accedi con Google e crea una chiave.
-2. Copia la chiave. In Viva voce vai su Impostazioni, incollala e premi «Salva chiave».
+Ne basta una, ma con due non resti mai fermo: se una è piena, Viva voce passa da sola all'altra.
 
-Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.
+- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Circa 50 domande al giorno.
+- **Groq:** in Impostazioni premi «Prendi la chiave gratis», crea la chiave e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito.
+- **Gemini:** come Groq, con la chiave gratuita di Google AI Studio. Va bene per analizzare slide con molti grafici. I server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti, perché Google non permette di usarlo in altre app.
 
-I limiti giornalieri sono bassi. Inoltre Google può usare i testi inviati per migliorare i propri servizi.
+Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e in quanto tempo.
 
 ## Come si usa
 
 1. **Crea una materia.** Se scrivi come interroga il tuo professore, il docente lo imita.
 2. **Aggiungi il materiale.** Puoi caricare PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. I grafici dei PDF vengono ritagliati da soli.
 3. **Ricava argomenti e grafici.** L'AI divide il materiale in argomenti d'esame, con i punti attesi. Poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «fonte non trovata», e conviene controllare il punto sulle slide.
-4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
+4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Con «Scegli le domande» le vedi tutte, divise per argomento e sottoargomento: puoi farne una a caso per argomento o per sottoargomento, tutte, solo quelle di un argomento, oppure sceglierle a mano. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
 5. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
 
-**Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. In Esame e in Allenamento il docente ne usa al massimo metà delle domande principali. Con «Copia le domande» le mandi agli amici, anche senza le slide. Con «Aggiungi da file» le prendi da un PDF, un Word, un Excel, un file di testo o una foto, oppure da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato.
+**Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. Viva voce le collega da sola agli argomenti e il docente le usa per prime. Con «Copia le domande» le mandi agli amici, anche senza le slide. Con «Aggiungi da file» le prendi da un PDF, un Word, un Excel, un file di testo o una foto, oppure da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato.
 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 **Grafici da altri programmi**, come pagine web o app interattive: fai gli screenshot e caricali come immagini. Se li scegli insieme diventano un solo materiale. In alternativa apri la pagina, premi Ctrl+P e salvala come PDF.
+
+## La voce del docente
+
+Isabella, Diego, Elsa e Giuseppe sono voci naturali di Microsoft. Le legge Microsoft Edge, che su Windows c'è già: Viva voce lo usa di nascosto, senza aprire finestre, senza account e senza chiavi. La dettatura resta in Chrome. Se Edge manca, le Impostazioni dicono come averlo.
+
+In alternativa ci sono Sara e Nicola, che si scaricano e parlano anche senza internet, oppure la voce del browser. Chi ha un account Azure può usare la propria chiave.
 
 ## Materie pronte da condividere
 
@@ -91,7 +98,7 @@ I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un bac
 
 - **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con i piani gratuiti, Google e altri possono usarli per migliorare i propri servizi.
 - **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
-- **Il testo che il docente legge ad alta voce**: a Microsoft se attivi la voce naturale Azure; con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
+- **Il testo che il docente legge ad alta voce**: a Microsoft con le voci naturali (Edge o Azure); con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
 - **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
 
 Il programma scarica anche la voce offline (da GitHub e Hugging Face) solo quando la attivi, e i programmi ufficiali delle AI quando li colleghi.
@@ -103,7 +110,8 @@ Il programma scarica anche la voce offline (da GitHub e Hugging Face) solo quand
   - Windows: tasto Windows + H;
   - Mac: premi due volte il tasto fn.
 - **Compare «Viva voce non risponde».** Il programma si è chiuso: riaprilo dalla sua icona.
-- **Compare «Limite gratuito di Gemini raggiunto».** Aspetta il giorno dopo, oppure collega Claude Code.
+- **I server gratuiti di Gemini sono pieni, o le domande di oggi sono finite.** Collega anche Groq o OpenRouter: Viva voce passa da sola a quella libera. Se avevi scelto Gemini a mano, premi «Continua con…» oppure rimetti «Automatica» nelle Impostazioni.
+- **Il docente non si sente.** Nel mixer del volume di Windows controlla che Microsoft Edge non sia silenziato, poi nelle Impostazioni scegli di nuovo la voce.
 - **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.
 
 ## Per chi sviluppa

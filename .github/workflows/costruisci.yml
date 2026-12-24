@@ -1,6 +1,7 @@
 # Collaudi su Windows, Mac e Linux, poi installatori pronti da scaricare:
 #   Windows: "Viva voce Setup.exe"    Mac: "Viva voce Mac Apple Silicon.dmg" (e Intel, se disponibile)
-# Parte a ogni push su main e a mano (Actions > costruisci > Run workflow).
+# Parte a ogni push su main e a mano (Actions > costruisci > Run workflow). A mano su un altro ramo fa la prova generale:
+# collauda e costruisce tutto, ma non pubblica niente.
 # Pubblica la Release «Viva voce v<VERSION>» (VERSION in vv/server.py): prima il Setup per Windows,
 # poi i .dmg per Mac appena pronti (i server Mac di GitHub a volte hanno code lunghe e non devono bloccare Windows).
 # Con la stessa versione i file della Release vengono aggiornati; per una nuova versione basta cambiare VERSION.
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   collaudo-linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -37,7 +38,7 @@ jobs:
 
   collaudo-windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -51,10 +52,14 @@ jobs:
         run: uv run --with playwright==1.63.0 playwright install chromium
       - name: Collaudi (AI finte, nessun costo)
         run: uv run tests/run_all.py
+      - name: Voci naturali con Microsoft Edge vero (dipende da internet, non blocca)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: uv run --with "pymupdf<2" --with python-docx tests/edge_vero.py
 
   collaudo-mac:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -68,6 +73,10 @@ jobs:
         run: uv run --with playwright==1.63.0 playwright install chromium
       - name: Collaudi (AI finte, nessun costo)
         run: uv run tests/run_all.py
+      - name: Voci naturali con Microsoft Edge vero (dipende da internet, non blocca)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: uv run --with "pymupdf<2" --with python-docx tests/edge_vero.py
 
   windows:
     needs: [collaudo-linux, collaudo-windows]
@@ -130,6 +139,7 @@ jobs:
 
   pubblica:
     needs: windows
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
