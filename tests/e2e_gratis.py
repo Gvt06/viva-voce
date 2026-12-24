@@ -83,7 +83,7 @@ try:
         print("== primo avvio senza abbonamenti: OpenRouter con un clic")
         page.goto(URL)
         page.wait_for_selector("[data-act=connectOr]")
-        page.locator(".setupai").scroll_into_view_if_needed()
+        page.evaluate("document.querySelector('.setupai').scrollIntoView({block: 'center'})")  # in un colpo solo: la pagina può ridisegnarsi
         page.screenshot(path=str(OUT / "g0-primo-avvio.png"))
         page.click("[data-act=connectOr]")
         page.wait_for_selector("#or-reopen", timeout=15000)
@@ -121,7 +121,7 @@ try:
         ok(until(lambda: "Pronto" in card("gemini")), "Gemini key added")
         page.click("[data-act=provTestAll]")
         ok(until(lambda: "finite: tornano domani" in card("gemini") and "✓ Funziona" in card("groq") and "✓ Funziona" in card("openrouter")), "«Prova tutte»: who answers and who is full")
-        page.locator(".prov[data-prov=groq]").scroll_into_view_if_needed()
+        page.evaluate("document.querySelector('.prov[data-prov=groq]').scrollIntoView({block: 'center'})")  # in un colpo solo: la pagina può ridisegnarsi
         page.wait_for_timeout(300)
         page.screenshot(path=str(OUT / "g4-prova-tutte.png"))
         page.click("#m-body [data-act=close]")
