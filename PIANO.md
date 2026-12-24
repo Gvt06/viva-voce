@@ -16,7 +16,7 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
 | F | README, licenze, versione | fatta: numero 1.6.0 e storico messi il 24 dicembre |
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | revisione e suite fatte il 24 dicembre; mancano le prove vere con Gaetano |
-| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova del ramo riuscita (run 51612462947), ma **da ripetere**: la revisione ha cambiato il codice. Pubblicazione da fare, **con il sì di Gaetano** |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova della 1.6.0 riuscita su Windows, Mac e Linux (run 51657252010, commit 7b43f5e); da ripetere se il codice cambia. Pubblicazione da fare, **con il sì di Gaetano** |
 
 ## A. Scelta delle domande (fatta)
 
@@ -95,7 +95,7 @@ Codice e sicurezza, solo sulle modifiche dalla 1.5.4: nessun difetto grave. Corr
 - «Domande flash» ripeteva gli stessi punti se erano pochi: ora le altre le sceglie il docente;
 - con schede lunghe Groq veniva saltato a ogni battuta, consumando le domande di Gemini: ora il testo si accorcia subito (`GROQ_CHARS`);
 - un elenco dei modelli illeggibile bloccava anche le altre AI; una pausa inutile prima di un errore certo;
-- su Mac la cartella dei dati è chiusa agli altri utenti (`app_dir`): si collauda solo su Mac e Linux, quindi nella prova su GitHub.
+- su Mac la cartella dei dati è chiusa agli altri utenti (`app_dir`): si collauda solo su Mac e Linux, passato nella prova su GitHub.
 
 Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, può leggere il token dalla pagina e quindi i dati (era così anche prima); un'interrogazione lasciata a metà con la 1.5.4 non segna come «già fatte» le domande vere.
 
@@ -103,7 +103,7 @@ Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, p
 
 1. Chiedi a Gaetano il sì per caricare il ramo `lavoro-in-corso`. Il codice lì è pubblico, ma l'app che si scarica non cambia.
 2. Su GitHub: Actions, `costruisci`, «Run workflow» sul ramo `lavoro-in-corso`. Collauda e costruisce tutto senza pubblicare (`pubblica` parte solo da `main`). I server Windows e Mac hanno Edge: il passo «Voci naturali con Microsoft Edge vero» dice se funziona.
-3. Tutto verde: `VERSION` 1.6.0 in `vv/server.py` e in `packaging/windows/VivaVoce.iss`, storico aggiornato, e **chiedi un secondo sì** prima del push su `main`, che pubblica.
+3. Numero 1.6.0 e storico già messi. Finite le prove vere con Gaetano, **chiedi un secondo sì** prima del push su `main`, che pubblica.
 
 ## Idee proposte, da decidere
 
