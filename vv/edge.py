@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .ai import IS_WIN, NO_WINDOW, AIError
+from .store import app_dir
 
 VOICES = ("isabella", "diego", "elsa", "giuseppe")
 MAX_PARTS, MAX_TEXT = 400, 600
@@ -32,6 +33,9 @@ DOWN = "La voce naturale di Edge non risponde."
 FLAGS = ("--headless=new", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
          "--window-size=420,300", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
          "--disable-backgrounding-occluded-windows")
+if sys.platform == "darwin":  # niente finestre di macOS: Portachiavi e «dispositivi sulla rete locale»
+    FLAGS += ("--use-mock-keychain", "--disable-features=MediaRouter,DialMediaRouteProvider")
+MAC_DIR, MAC_APP = "edge.noindex", "Microsoft Edge.app"  # la copia preparata da vv/edge_mac.py
 
 
 def find() -> list[str] | None:
@@ -51,7 +55,8 @@ def find() -> list[str] | None:
         cands += [str(Path(b) / r"Microsoft\Edge\Application\msedge.exe")
                   for b in map(os.environ.get, ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")) if b]
     elif sys.platform == "darwin":
-        cands = [str(b / "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge") for b in (Path("/"), Path.home())]
+        cands = [str(b / MAC_APP / "Contents/MacOS/Microsoft Edge")
+                 for b in (Path("/Applications"), Path.home() / "Applications", app_dir() / MAC_DIR)]
     else:
         cands = [shutil.which("microsoft-edge") or shutil.which("microsoft-edge-stable") or ""]
     exe = next((c for c in cands if c and Path(c).is_file()), None)

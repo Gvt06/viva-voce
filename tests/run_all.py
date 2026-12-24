@@ -31,6 +31,7 @@ steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("domande vere da file e da link Google (Google finto)", ["test_domande.py"]),
          ("voce offline del docente (archivi e motore finti)", ["test_voce.py"]),
          ("voci naturali di Edge (Edge finto)", ["test_edge.py"]),
+         ("voce naturale che si prepara da sola su Mac (sito Microsoft finto)", ["test_edge_mac.py"]),
          ("voce naturale Azure (Azure finto)", ["test_azure.py"])]
 if "--no-ui" not in sys.argv:
     steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))

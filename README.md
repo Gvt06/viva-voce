@@ -79,7 +79,7 @@ Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 ## La voce del docente
 
-Isabella, Diego, Elsa e Giuseppe sono voci naturali di Microsoft. Le legge Microsoft Edge, che su Windows c'è già: Viva voce lo usa di nascosto, senza aprire finestre, senza account e senza chiavi. La dettatura resta in Chrome. Se Edge manca, le Impostazioni dicono come averlo.
+Isabella, Diego, Elsa e Giuseppe sono voci naturali di Microsoft. Le legge Microsoft Edge, che su Windows c'è già: Viva voce lo usa di nascosto, senza aprire finestre, senza account e senza chiavi. La dettatura resta in Chrome. Sul Mac, se Edge non c'è, Viva voce ne prepara da sola una copia che serve solo per la voce (circa 450 MB, da macOS 13): intanto parla la voce del browser, e se non la vuoi premi «Annulla». Negli altri casi le Impostazioni dicono come averlo.
 
 In alternativa ci sono Sara e Nicola, che si scaricano e parlano anche senza internet, oppure la voce del browser. Chi ha un account Azure può usare la propria chiave.
 

@@ -60,6 +60,41 @@ def safe_parts(name: str) -> list[str] | None:
     return parts[1:]
 
 
+def download(url: str, dest: Path, size: int, sha: str, job: dict, before: int) -> None:
+    """Scarica con curl: riprende da dove era arrivato, si può annullare, controlla byte e SHA256."""
+    curl = shutil.which("curl")
+    if not curl:
+        raise AIError("voce_rete", "Manca curl, che serve per scaricare la voce: aggiorna Windows o macOS.")
+    stuck = 0
+    while stuck < 5:  # GitHub interrompe spesso i download lunghi: si riprende da dove si era arrivati
+        have = dest.stat().st_size if dest.exists() else 0
+        if have >= size:
+            break
+        https = [] if url.startswith("http://127.0.0.1") else ["--proto", "=https", "--proto-redir", "=https"]  # http solo per i collaudi
+        p = subprocess.Popen([curl, *https, "-fsSL", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30", "-C", "-", "-o", str(dest), url],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        while p.poll() is None:
+            if job["cancel"].is_set():
+                p.kill()
+                raise AIError("cancelled", "Download della voce annullato: riprende da qui la prossima volta.")
+            job["i"] = before + (dest.stat().st_size if dest.exists() else 0)
+            time.sleep(0.5)
+        if (dest.stat().st_size if dest.exists() else 0) == have:
+            stuck += 1  # nessun progresso: rete assente o server fermo
+            time.sleep(3)
+        else:
+            stuck = 0
+    if not dest.exists() or dest.stat().st_size < size:  # il pezzo già scaricato resta: si riparte da lì
+        raise AIError("voce_rete", "Non riesco a scaricare la voce: controlla la connessione e riprova. Riprende da dove si è fermata.")
+    h = hashlib.sha256()
+    with open(dest, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    if dest.stat().st_size != size or h.hexdigest() != sha:
+        dest.unlink(missing_ok=True)
+        raise AIError("voce_rete", "Il file della voce scaricato è danneggiato: riprova a scaricarlo.")
+
+
 class Voce:
     def __init__(self, root: Path):
         self.dir = root / "voce"
@@ -83,39 +118,6 @@ class Voce:
                 "mb": round((MODEL[2] + (self.engine[2] if self.engine else 0)) / 1e6)}
 
     # ------------------------------------------------------------ installazione
-    def _download(self, url: str, dest: Path, size: int, sha: str, job: dict, before: int) -> None:
-        curl = shutil.which("curl")
-        if not curl:
-            raise AIError("voce_rete", "Manca curl, che serve per scaricare la voce: aggiorna Windows o macOS.")
-        stuck = 0
-        while stuck < 5:  # GitHub interrompe spesso i download lunghi: si riprende da dove si era arrivati
-            have = dest.stat().st_size if dest.exists() else 0
-            if have >= size:
-                break
-            https = [] if url.startswith("http://127.0.0.1") else ["--proto", "=https", "--proto-redir", "=https"]  # http solo per i collaudi
-            p = subprocess.Popen([curl, *https, "-fsSL", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30", "-C", "-", "-o", str(dest), url],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-            while p.poll() is None:
-                if job["cancel"].is_set():
-                    p.kill()
-                    raise AIError("cancelled", "Download della voce annullato: riprende da qui la prossima volta.")
-                job["i"] = before + (dest.stat().st_size if dest.exists() else 0)
-                time.sleep(0.5)
-            if (dest.stat().st_size if dest.exists() else 0) == have:
-                stuck += 1  # nessun progresso: rete assente o server fermo
-                time.sleep(3)
-            else:
-                stuck = 0
-        if not dest.exists() or dest.stat().st_size < size:  # il pezzo già scaricato resta: si riparte da lì
-            raise AIError("voce_rete", "Non riesco a scaricare la voce: controlla la connessione e riprova. Riprende da dove si è fermata.")
-        h = hashlib.sha256()
-        with open(dest, "rb") as f:
-            while b := f.read(1 << 20):
-                h.update(b)
-        if dest.stat().st_size != size or h.hexdigest() != sha:
-            dest.unlink(missing_ok=True)
-            raise AIError("voce_rete", "Il file della voce scaricato è danneggiato: riprova a scaricarlo.")
-
     def _extract(self, archive: Path, where, dest: Path) -> None:
         """Estrae i file per cui where(percorso) dà dove metterli dentro dest; gli altri si saltano."""
         with tarfile.open(archive, "r:bz2") as tar:
@@ -140,8 +142,8 @@ class Voce:
         dl.mkdir(parents=True, exist_ok=True)
         eng_url, eng_sha, eng_size, lib = self.engine
         job["n"] = eng_size + MODEL[2]
-        self._download(GH + eng_url, dl / "motore.tar.bz2", eng_size, eng_sha, job, 0)
-        self._download(GH + MODEL[0], dl / "kokoro.tar.bz2", MODEL[2], MODEL[1], job, eng_size)
+        download(GH + eng_url, dl / "motore.tar.bz2", eng_size, eng_sha, job, 0)
+        download(GH + MODEL[0], dl / "kokoro.tar.bz2", MODEL[2], MODEL[1], job, eng_size)
         job["message"] = "Preparo la voce del docente…"
         for d in ("motore", "kokoro"):
             shutil.rmtree(self.dir / d, ignore_errors=True)

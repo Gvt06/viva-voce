@@ -150,7 +150,7 @@ try:
             each |= {tuple("1 scelta" in x for x in page.locator("#su-tree .tg > .tr small").all_inner_texts())}
             tops |= {x.split("\n")[0] for x in page.locator("#su-tree .tg ul > li > .tr label span").all_inner_texts() if "1 di" in x or "scelta" in x}
         ok(each == {(True, True, False)} and num() == 3, f"twelve draws: always one for each topic ({each})")  # il terzo ha una scheda sola: è scelto tutto
-        ok(len(tops) >= 4, f"and not always the same sub-topics ({sorted(tops)})")
+        ok(len(tops) >= 3, f"and not always the same sub-topics ({sorted(tops)})")  # Candida e almeno due Gram negativi: pretenderli tutti e tre fallirebbe per caso 6 volte su 100
         page.click("#qt-una")
         ok(num() == 6, f"back from «Le scelgo io» without touching anything: the ticks are as before ({num()})")
 

@@ -265,6 +265,42 @@ try:
         ok(until(lambda: "Non lo trovo ancora" in page.inner_text("#note")), "«L'ho installato» checks again")
         page.click("[data-act=kvPick][data-k=isabella]")
         ok(until(lambda: "Isabella parla con Microsoft Edge, che qui non c'è" in page.inner_text("#m-body")), "Isabella chosen without Edge: explained")
+        page.close()
+
+        print("== Mac: la voce si prepara da sola (risposte del server simulate)")
+        mac = {"ok": False, "can": True, "job": "job-x"}
+        job = {"id": "job-x", "status": "running", "i": 30, "n": 100, "error": None}
+        page = b.new_page(viewport={"width": 1280, "height": 900}); errs = []
+        page.on("pageerror", lambda e: errs.append(str(e)))
+        page.route("**/api/voce", lambda r: r.fulfill(json={"supported": True, "ready": False, "rtf": None, "mb": 375, "job": None, "edge": mac}))
+        page.route("**/api/jobs/job-x", lambda r: r.fulfill(json=job))
+
+        def cancel(r):
+            mac["job"] = None; job["status"] = "cancelled"
+            r.fulfill(json={"ok": True})
+
+        def prepare(r):
+            mac["job"] = "job-x"; job.update(status="running", i=80)
+            r.fulfill(json={"job": "job-x"})
+        page.route("**/api/jobs/job-x/cancel", cancel)
+        page.route("**/api/edge/prepara", prepare)
+
+        def text(sel):  # senza bloccare Playwright: le risposte simulate partono da questo stesso thread
+            page.wait_for_timeout(50)
+            return page.inner_text(sel) if page.locator(sel).count() else ""
+        page.goto(s.url); page.wait_for_selector("#ed-band")
+        ok(until(lambda: "30%" in text("#ed-band")) and "Intanto puoi già usare" in text("#ed-band"), "home: percentage, and one can already start")
+        page.screenshot(path=str(OUT / "ed3-mac-home.png"))
+        page.click("#ed-band [data-act=edCancel]")
+        ok(until(lambda: page.locator("#ed-band").count() == 0 or page.wait_for_timeout(50)), "«Annulla» removes the line")
+        ok(json.loads(urllib.request.urlopen(urllib.request.Request(s.url + "api/state", headers={"X-VV-Token": s.tok})).read())["settings"].get("edgeGet") == "no", "and it is remembered")
+        page.click("nav [data-act=settings]"); page.wait_for_selector("#ed-get [data-act=edGet]")
+        page.click("#ed-get [data-act=edGet]")
+        ok(until(lambda: "80%" in text("#ed-get")), "the settings can start it again")
+        page.screenshot(path=str(OUT / "ed4-mac-impostazioni.png"))
+        mac.update(ok=True, job=None); job["status"] = "done"
+        ok(until(lambda: "La voce naturale è pronta" in text("#note")), "when it is ready the teacher changes voice by itself, with a notice")
+        ok(until(lambda: "già pronte" in text("#ed-line")) and not errs, f"the settings agree, no errors: {errs}")
         b.close()
 finally:
     for x in servers:

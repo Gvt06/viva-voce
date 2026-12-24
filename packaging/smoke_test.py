@@ -11,12 +11,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 exe, pdf = sys.argv[1], Path(sys.argv[2])
 home = Path(tempfile.mkdtemp(prefix="vv-prova-"))
-proc = subprocess.Popen([exe, "--no-browser", "--port", "8797"], env=dict(os.environ, VIVAVOCE_HOME=str(home)))
+proc = subprocess.Popen([exe, "--no-browser", "--port", "8797"], env=dict(os.environ, VIVAVOCE_HOME=str(home), VIVAVOCE_ISOLATO="1"))
 
 
 def fail(msg):
@@ -67,6 +68,15 @@ if not call("GET", "/figure/" + figs[0]["file"]).startswith(b"\x89PNG"):
 prov = json.loads(call("GET", "/api/providers", token=token))
 print("AI:", ", ".join(f"{p['name']}={'pronta' if p['ready'] else 'da collegare'}" for p in prov["providers"]))
 print("voce:", call("GET", "/api/voce", token=token).decode())
+# HTTPS da dentro l'app: con una chiave finta Groq deve dire «non è valida», non «Non riesco a raggiungere»
+call("PUT", "/api/settings", {"groqKey": "gsk_prova_non_valida"}, token=token)
+try:
+    https = call("POST", "/api/providers/test/groq", {}, token=token).decode("utf-8", "replace")
+except urllib.error.HTTPError as e:
+    https = e.read().decode("utf-8", "replace")
+print("HTTPS:", https[:200])
+if "raggiungere" in https:
+    fail("l'app non riesce a fare connessioni HTTPS (certificati?)")
 # il processo della voce parla su stdin e stdout anche nell'app senza console
 try:
     pong = subprocess.run([exe, "--voce-worker", str(home / "voce"), "x", "1"], input=b'{"ping": 1}\n', capture_output=True, timeout=60).stdout

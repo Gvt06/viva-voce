@@ -26,7 +26,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import azure, domande, edge, ingest
+from . import azure, domande, edge, edge_mac, ingest
 from .ai import AIError, Router, parse_json
 from .store import COLLS, ID_RE, Store
 from .voce import Voce
@@ -73,6 +73,18 @@ class App:
 
     def busy(self) -> bool:
         return any(j["status"] == "running" for j in self.jobs.values())
+
+    def running(self, kind: str) -> str | None:
+        return next((j["id"] for j in list(self.jobs.values()) if j["kind"] == kind and j["status"] == "running"), None)
+
+    def stop_downloads(self) -> None:
+        """Il programma si chiude: i download si fermano (curl compreso) e riprendono alla prossima apertura."""
+        for j in list(self.jobs.values()):
+            if j["kind"] in ("voce", "edge"):
+                j["cancel"].set()
+        end = time.time() + 3
+        while time.time() < end and (self.running("voce") or self.running("edge")):
+            time.sleep(0.1)
 
     def start_job(self, kind: str, fn, message: str) -> str:
         """Lavoro lungo in un thread; la pagina lo segue con /api/jobs/<id>."""
@@ -1083,8 +1095,8 @@ def make_handler(app: App):
                 job = next((j for j in app.jobs.values() if j["status"] == "running" and j.get("kind") == "analysis"), None)
                 return self._json({**app.store.snapshot(), "job": {"id": job["id"], "materialId": job["materialId"]} if job else None})
             if path == "/api/voce":
-                job = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)
-                return self._json({**app.voce.status(), "job": job, "edge": app.edge.status()})
+                return self._json({**app.voce.status(), "job": app.running("voce"),
+                                   "edge": {**app.edge.status(), "can": edge_mac.supported(), "job": app.running("edge")}})
             if path == "/api/providers":
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 return self._json(app.router.statuses(refresh=q.get("refresh") == ["1"]))
@@ -1130,11 +1142,13 @@ def make_handler(app: App):
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                                "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth"}  # mai percorsi di programmi dal client
+                               "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet"}  # mai percorsi di programmi dal client
                     for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                         v = patch.get(k)
                         if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
                             return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
+                    if patch.get("edgeGet") not in (None, "", "no"):
+                        return self._err(400, "Scelta non valida.")
                     if patch.get("claudeAuth") not in (None, "", "piano", "chiave"):
                         return self._err(400, "Scelta non valida.")
                     if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser", *edge.VOICES):
@@ -1263,10 +1277,12 @@ def make_handler(app: App):
                     self._body()  # sempre letto fino in fondo: un avanzo finirebbe nella richiesta dopo, sulla stessa connessione
                     app.edge.warm()
                     return self._json({"ok": True})
+                if path == "/api/edge/prepara":  # solo Mac: scarica una copia di Edge per la voce
+                    job = edge_mac.start(app)
+                    return self._json({"job": job}) if job else self._err(400, "Qui la voce naturale non si può preparare da sola: installa Microsoft Edge.")
                 if path == "/api/voce/install":
                     with app.voce.start_lock:  # due clic insieme: un solo download
-                        running = next((j["id"] for j in app.jobs.values() if j["kind"] == "voce" and j["status"] == "running"), None)
-                        return self._json({"job": running or app.start_job("voce", app.voce.install, "Scarico la voce del docente…")})
+                        return self._json({"job": app.running("voce") or app.start_job("voce", app.voce.install, "Scarico la voce del docente…")})
                 if path == "/api/chatgpt/login":  # apre la pagina di OpenAI; il ritorno arriva su 127.0.0.1
                     return self._json({"url": app.router.chatgpt.start_login(open_url)})
                 if path == "/api/chatgpt/logout":

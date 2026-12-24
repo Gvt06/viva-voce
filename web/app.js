@@ -353,7 +353,8 @@ const azMonth = () => { const d = new Date(); return `${d.getFullYear()}-${Strin
 const azUsed = () => S.settings.azureUsage?.month === azMonth() ? S.settings.azureUsage.chars : 0;
 const azUsedLine = () => `Caratteri gratuiti usati a ${new Date().toLocaleDateString('it-IT', {month: 'long'})}: ${azUsed().toLocaleString('it-IT')} su 500.000.`;
 async function kvLoad() {
-  try { const {edge, ...k} = await api('GET', '/api/voce'); Object.assign(kv, k); ed.ok = !!edge?.ok; } catch { return; }
+  try { const {edge, ...k} = await api('GET', '/api/voce'); Object.assign(kv, k); Object.assign(ed, {ok: !!edge?.ok, can: !!edge?.can, job: edge?.job || null}); } catch { return; }
+  if (ed.job) edFollow();
   if (kv.job) kvFollow(kv.job);
   kvShow();
 }
@@ -361,10 +362,31 @@ let kvShown = '';
 function kvShow() {
   const el = $('#kv-dl');
   if (el) { el.hidden = !kv.job; el.textContent = `Preparo la voce del docente: ${kv.pct}%`; }
-  const key = [!!kv.job, kv.ready, kv.err, kv.supported, ed.ok].join('|');
-  if (key !== kvShown) { kvShown = key; S.rerenderSettings?.(); }  // ridisegno solo se cambia lo stato, non a ogni percentuale
+  const key = [!!kv.job, kv.ready, kv.err, kv.supported, ed.ok, !!ed.job, ed.err].join('|');
+  for (const e of $$('.ed-pct')) e.textContent = `${ed.pct || 0}%`;
+  if (key !== kvShown) { kvShown = key; schedule(); S.rerenderSettings?.(); }  // ridisegno solo se cambia lo stato, non a ogni percentuale
   else if ($('#kv-line')) $('#kv-line').textContent = kvLine();
 }
+/* Solo Mac: la copia di Edge che fa parlare Isabella si prepara da sola (vv/edge_mac.py) */
+async function edFollow() {
+  if (ed.following) return;
+  ed.following = true;
+  const had = ed.ok;  // il rinnovo di una copia che c'è già non si annuncia
+  let st = {}, fails = 0;
+  while (fails < 10) {
+    try { st = await api('GET', `/api/jobs/${ed.job}`); fails = 0; } catch { fails++; }
+    ed.pct = st.n ? Math.min(99, Math.floor(st.i * 100 / st.n)) : 0;
+    if (st.status && st.status !== 'running') break;
+    kvShow();
+    await sleep(1000);
+  }
+  ed.following = false; ed.job = null; ed.pct = 0;
+  ed.err = st.status === 'error' ? st.error : '';
+  await kvLoad();
+  if (ed.ok && !had) note(`La voce naturale è pronta: adesso il docente parla con ${nowVoice()}.`);
+}
+const edTerms = '<a href="https://explore.microsoft.com/edge/terms" target="_blank" rel="noopener">Condizioni di Microsoft</a>';
+const edBand = () => ed.job && !ed.ok ? `<section class="band resume" id="ed-band"><div class="wrap"><p><b>Preparo la voce naturale del docente: <span class="ed-pct">${ed.pct || 0}%</span></b> · Intanto puoi già usare Viva voce. Scarico Microsoft Edge, solo per la voce. ${edTerms}</p><div class="row"><button class="btn" type="button" data-act="edCancel">Annulla</button></div></div></section>` : '';
 async function kvInstall() {
   if (kv.job) return;
   kv.err = '';
@@ -1737,7 +1759,7 @@ function kvLine() {  // riquadro «Voce anche senza internet»
 }
 function voiceLine() {  // cosa succede con la voce scelta
   const c = kvChoice(), now = nowVoice(), first = voiceChain()[0];
-  if (EDV[c] && !ed.ok && !(AZV[c] && azOn())) return `${VNAME[c]} parla con Microsoft Edge, che qui non c'è: per ora parla ${now}.`;
+  if (EDV[c] && !ed.ok && !(AZV[c] && azOn())) return `${VNAME[c]} ${ed.job ? 'si sta preparando' : "parla con Microsoft Edge, che qui non c'è"}: per ora parla ${now}.`;
   if (AZV[c] && azOn() && azPaused()) return first?.e === 'edge' ? `${azDown} Intanto ${now} parla con Microsoft Edge.` : `${azDown} Per ora parla ${now}.`;
   if (EDV[c] && first?.v !== c) return `${ed.down} Per ora parla ${now}.`;
   if ((c === 'sara' || c === 'nicola') && !kv.ready) return `Finché non scarichi Sara e Nicola parla ${now}.`;
@@ -1747,11 +1769,14 @@ const vOpt = (k, sub) => `<button type="button" class="ai-opt" data-act="kvPick"
 const EDGE_PAGE = 'https://www.microsoft.com/edge/download';
 function voiceSection(st) {
   const ko = kv.ready ? '✓ anche offline' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare', vl = voiceLine();
-  const nat = k => ed.ok || (AZV[k] && azOn()) ? ((!ed.ok || edPaused()) && !(AZV[k] && azOn() && !azPaused()) ? 'in pausa' : '✓ naturale') : 'serve Edge';
+  const nat = k => ed.ok || (AZV[k] && azOn()) ? ((!ed.ok || edPaused()) && !(AZV[k] && azOn() && !azPaused()) ? 'in pausa' : '✓ naturale') : ed.job ? 'in arrivo' : ed.can ? 'da preparare' : 'serve Edge';
   return `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
   <div class="ai-pick" role="group" aria-label="Voce del docente">${Object.keys(EDV).map(k => vOpt(k, nat(k))).join('')}${kv.supported ? vOpt('sara', ko) + vOpt('nicola', ko) : ''}${vOpt('browser', synth ? 'sempre pronta' : 'non disponibile')}</div>
   ${vl ? `<p class="small mute" role="status">${esc(vl)}</p>` : ''}
   ${ed.ok ? '<p class="small mute" id="ed-line">Isabella, Diego, Elsa e Giuseppe sono già pronte: le legge Microsoft Edge, senza aprire finestre. Gratis, senza account e senza chiavi. Quello che dice il docente passa dai server di Microsoft, le tue risposte no.</p>'
+    : ed.can ? `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
+      <p class="small ${ed.err ? 'err-t' : 'mute'}">${ed.job ? `Preparo la voce naturale: <span class="ed-pct">${ed.pct || 0}%</span>. Intanto puoi usare Viva voce come sempre.` : ed.err ? esc(ed.err) : 'Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge: ne scarico una copia solo per la voce, circa 450 MB. Senza account.'} ${edTerms}</p>
+      <div class="row">${ed.job ? '<button class="btn sm" type="button" data-act="edCancel">Annulla</button>' : '<button class="btn sm pri" type="button" data-act="edGet">Prepara la voce naturale</button>'}</div></div>`
     : `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
       <p class="small mute">Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge. Basta che sia installato: non devi usarlo come browser, né creare un account.</p>
       <div class="row"><a class="btn sm pri" href="${EDGE_PAGE}" target="_blank" rel="noopener">Scarica Microsoft Edge</a><button class="btn sm" type="button" data-act="edCheck">L'ho installato</button></div></div>`}
@@ -2015,7 +2040,7 @@ function renderHome() {
   const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
     : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(S.current.items.filter(i => i.who === 'stu').length, 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
   if (!subs.length) {
-    el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
+    el.innerHTML = `${resumeBand}${edBand()}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
       <p class="lead">Dai a Viva voce le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
       <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}"><b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span></label>
@@ -2038,7 +2063,7 @@ function renderHome() {
   const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
   const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
   const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
-  el.innerHTML = `${resumeBand}<section class="band wine"><div class="wrap hero"><div>
+  el.innerHTML = `${resumeBand}${edBand()}<section class="band wine"><div class="wrap hero"><div>
     <h1>${esc(title)}</h1>
     <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
     <div class="quick">
@@ -2857,9 +2882,16 @@ const ACT = {
     if (EDV[k]) { azDown = ''; Object.assign(ed, {down: '', fails: 0}); }  // sceglierla di nuovo la riprova subito
     stopVoice(); saveSettings({kVoice: k}); S.rerenderSettings?.();
     if (voiceChain()[0]?.v === k || k === 'browser') { kvWarm(); speak(PREVIEW, true); }
-    else if (EDV[k]) $('#ed-get a')?.focus();
+    else if (EDV[k]) $('#ed-get button, #ed-get a')?.focus();
   },
   voiceHelp: async () => { await modalSettings(); ($('#ed-get') || $('#st-tts'))?.scrollIntoView({block: 'center'}); },
+  edGet: async () => {
+    ed.err = '';
+    saveSettings({edgeGet: ''}, true);
+    try { ed.job = (await api('POST', '/api/edge/prepara')).job; edFollow(); } catch (e) { ed.err = e.message; }
+    kvShow();
+  },
+  edCancel: () => { saveSettings({edgeGet: 'no'}, true); if (ed.job) api('POST', `/api/jobs/${ed.job}/cancel`).catch(() => {}); },
   edCheck: async () => {
     await kvLoad(); S.rerenderSettings?.();
     if (ed.ok) { kvWarm(); note('Trovato: adesso il docente parla con ' + nowVoice() + '.'); speak(PREVIEW, true, 'modal'); }

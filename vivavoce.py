@@ -29,6 +29,12 @@ if not getattr(sys, "frozen", False):
 
 from vv.store import app_dir  # noqa: E402
 
+if sys.platform == "darwin":
+    import ssl
+    # L'app costruita cerca i certificati dove stavano sul Mac di costruzione: senza, ogni richiesta HTTPS di urllib fallisce
+    if not ssl.get_default_verify_paths().cafile and os.path.isfile("/etc/ssl/cert.pem"):
+        os.environ["SSL_CERT_FILE"] = "/etc/ssl/cert.pem"
+
 
 def already_running(root: Path) -> int | None:
     info = root / "avvio.json"
@@ -146,6 +152,7 @@ def main() -> None:
         subprocess.Popen([sys.executable, "--server", *sys.argv[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
         return
+    from vv import edge_mac
     from vv.server import serve  # qui e non in cima: il processo della voce non deve caricare PyMuPDF
     httpd, app = serve(root, args.port)
     info = root / "avvio.json"
@@ -154,6 +161,7 @@ def main() -> None:
     print(f"\n  Viva voce è aperto: {url}\n  I tuoi dati sono in: {root}")
     print("  Si chiude da solo quando chiudi la sua finestra (o con Impostazioni > Chiudi Viva voce).\n")
     threading.Thread(target=watchdog, args=(httpd, app, not (args.no_browser or args.resta_aperto)), daemon=True).start()
+    edge_mac.start(app, auto=True)  # su Mac la voce naturale si prepara da sola
     if not args.no_browser:
         threading.Timer(0.7, lambda: open_ui(url, args.browser)).start()
     try:
@@ -161,6 +169,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        app.stop_downloads()
         app.edge.stop()
         httpd.server_close()
         try:
