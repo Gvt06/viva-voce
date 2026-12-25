@@ -26,7 +26,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import azure, browser, domande, edge, edge_mac, ingest
+from . import azure, browser, domande, edge, edge_mac, ingest, lezioni
 from .ai import TURN, AIError, Router, parse_json
 from .store import COLLS, ID_RE, Store
 from .voce import Voce
@@ -67,6 +67,7 @@ class App:
         self.edge = edge.EdgeVoice(root)
         self.token = secrets.token_urlsafe(24)
         self.jobs: dict[str, dict] = {}
+        self.wheres: dict[str, tuple] = {}  # materiale → (inizi delle lezioni, dove sta ogni frase): si rifà se le lezioni cambiano
         self.port = 0
         self.last_seen = time.time()   # ultima richiesta della finestra (battito ogni 15 s)
         self.bye_at: float | None = None  # la finestra ha detto che si sta chiudendo
@@ -167,10 +168,72 @@ class App:
         mat = {"id": mid, "subjectId": subject_id, "name": re.sub(r"\.[^.]+$", "", name)[:120], "kind": ex.kind,
                "chars": len(text), "pages": len(ex.pages) if ex.kind in PAGED else 0, "figures": len(figs),
                "at": now, "analyzedAt": None, "topicCount": 0, "warnings": ex.warnings, "digest": digest}
+        if ex.kind != "immagini":
+            mat["lessons"] = {"list": self._find_lessons(mat, ex.pages, ex.marks)}
         if figs:
             self.store.put_many("figures", figs)
         self.store.put("materials", mat)
         return {"material": mat, "figures": figs, "warnings": ex.warnings}
+
+    # ------------------------------------------------------------ lezioni
+    def _find_lessons(self, mat: dict, pages: list[str], marks: list) -> list[dict]:
+        try:
+            return lezioni.find(pages, marks, mat.get("kind") == "pdf", str(mat.get("name") or ""))
+        except Exception:  # un file strano resta intero: il caricamento non si ferma per questo
+            traceback.print_exc()
+            return []
+
+    def _pages(self, mid: str) -> list[str]:
+        p = self.store.pages_path(mid)
+        return json.loads(p.read_text("utf-8")) if p.exists() else [self.store.text_path(mid).read_text("utf-8")]
+
+    def _look_again(self, mat: dict) -> list[dict]:
+        """Le lezioni di un materiale già caricato, dai file salvati: niente rianalisi e niente AI."""
+        try:
+            src = next((p for x in ("pdf", "docx", "md", "markdown") if (p := self.root / "materiali" / f"{mat['id']}.{x}").exists()), None)
+            return self._find_lessons(mat, self._pages(mat["id"]), ingest.read_marks(src.suffix[1:], src.read_bytes()) if src else [])
+        except Exception:  # file spostato o rovinato
+            traceback.print_exc()
+            return []
+
+    def arrange(self) -> dict:
+        """Le sezioni di ogni materia (lezioni e file interi) e il posto di ogni scheda."""
+        mats, tops, figs = self.store.all("materials"), self.store.all("topics"), {f["id"]: f for f in self.store.all("figures")}
+        sections, places = {}, {}
+        for s in self.store.all("subjects"):
+            sections[s["id"]], mine = lezioni.arrange([m for m in mats if m.get("subjectId") == s["id"]],
+                                                      [t for t in tops if t.get("subjectId") == s["id"]], figs, self._where)
+            places.update(mine)
+        return {"sections": sections, "places": places}
+
+    def _where(self, mat: dict) -> lezioni.Where:
+        ls = lezioni.of(mat)
+        sig = [(x["k"], x["page"], x["at"]) for x in ls]
+        if self.wheres.get(mat["id"], (None,))[0] != sig:
+            self.wheres[mat["id"]] = (sig, lezioni.Where(ls, lambda: self._pages(mat["id"]), _page_norm, _qnorm))
+        return self.wheres[mat["id"]][1]
+
+    def state(self) -> dict:
+        """Tutto quello che la pagina mostra."""
+        with self.store.lock:
+            for m in self.store.all("materials"):  # caricati prima della 1.7.0: le lezioni si cercano adesso, una volta sola
+                if m.get("lessons") is None and m.get("kind") in ("pdf", "docx", "testo"):
+                    self._mark(m["id"], lessons={"list": self._look_again(m)})
+        job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)
+        return {**self.store.snapshot(), **self.arrange(), "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
+
+    def edit_lessons(self, mid: str, op: dict) -> dict:
+        """Una correzione dalla finestra «Controlla». Resta anche dopo «Rianalizza»: da qui in poi decide lo studente."""
+        with self.store.lock:
+            mat = self.store.get("materials", mid)
+            if not mat or mat.get("kind") not in ("pdf", "docx", "testo"):
+                raise ValueError("Questo materiale non si può dividere.")
+            if op.get("op") == "auto":
+                self._mark(mid, lessons={"list": self._look_again(mat)})
+            else:
+                pages = self._pages(mid) if mat["kind"] == "pdf" else [""]
+                self._mark(mid, lessons={"list": lezioni.edit(lezioni.of(mat), op, pages), "hand": True})
+            return {"material": self.store.get("materials", mid), **self.arrange()}
 
     # ------------------------------------------------------------ pacchetti: materie pronte da condividere
     def export_pack(self, sid: str, with_figures: bool = False) -> tuple[str, bytes]:
@@ -187,19 +250,23 @@ class App:
         tpos = {t["id"]: k for k, t in enumerate(tops)}
         groups = subj.get("groups") if isinstance(subj.get("groups"), dict) else {}
         mkey = {m["id"]: f"m{k + 1}" for k, m in enumerate(mats)}
+        lpos = {m["id"] + (f":{x['k']}" if x else ""): [mkey[m["id"]], k] for m in mats for k, x in list(enumerate(lezioni.of(m))) or [(None, None)]}
+        places = self.arrange()["places"]
         fkey = {f["id"]: f"f{k + 1}" for k, f in enumerate(figs)}
         pack = {
             "formato": PACK_FORMAT, "versione": 1, "app": VERSION,
             "materia": {**{k: subj.get(k, "") for k in ("name", "notes", "style")}, "domande_vere": real},
             "collegamenti": _links_out(subj, real, tpos),  # facoltativo: le versioni prima della 1.5.4 lo ignorano
-            "materiali": [{"key": mkey[m["id"]], "name": m.get("name", ""), "chars": m.get("chars", 0)} for m in mats],
+            # lezioni: facoltative come sopra, le versioni prima della 1.7.0 non le guardano
+            "materiali": [{"key": mkey[m["id"]], "name": m.get("name", ""), "chars": m.get("chars", 0), "lezioni": [x["name"] for x in lezioni.of(m)]}
+                          for m in mats],
             "figure": [{"key": fkey[f["id"]], "material": mkey.get(f.get("materialId")), "page": f.get("page", 1), "w": f.get("w", 0),
                         "h": f.get("h", 0), "kind": f.get("kind", ""), "caption": f.get("caption", ""), "context": f.get("context", ""),
                         "useful": f.get("useful"), "title": f.get("title", ""), "desc": f.get("desc", ""), "questions": f.get("questions", [])}
                        for f in figs],
             "argomenti": [{"title": t.get("title", ""), "summary": t.get("summary", ""), "points": t.get("points", []),
                            "questions": t.get("questions", []), "links": t.get("links", []), "src": t.get("src", ""),
-                           "gruppo": str(groups.get(t["id"]) or ""),
+                           "gruppo": str(groups.get(t["id"]) or ""), "lezioni": [lpos[k] for k in places.get(t["id"], []) if k in lpos],
                            "material": mkey.get(t.get("materialId")), "figures": [fkey[x] for x in t.get("figures") or [] if x in fkey]}
                           for t in tops],
         }
@@ -368,6 +435,9 @@ class App:
                 mdocs.append({"id": mid, "subjectId": sid, "name": str(m.get("name") or "Materiale importato")[:120], "kind": "pacchetto",
                               "chars": int(m.get("chars") or 0) if str(m.get("chars") or "0").isdigit() else 0, "pages": 0, "figures": 0,
                               "at": now + k, "analyzedAt": now, "topicCount": 0, "warnings": []})
+                names = [x[:100] for x in _strs(m.get("lezioni"))[:300]]
+                if len(names) > 1:
+                    mdocs[-1]["lessons"] = {"list": [{"k": f"l{i + 1}", "name": x, "page": 0, "at": 0} for i, x in enumerate(names)], "hand": True}
             if not mdocs:
                 mid = rid("m")
                 mdocs.append({"id": mid, "subjectId": sid, "name": f"Pacchetto: {subj['name']}"[:120], "kind": "pacchetto", "chars": 0, "pages": 0,
@@ -396,7 +466,7 @@ class App:
                               "context": str(f.get("context") or "")[:200], "useful": f.get("useful") if isinstance(f.get("useful"), bool) else None,
                               "title": str(f.get("title") or "")[:160], "desc": str(f.get("desc") or "")[:3000],
                               "questions": [q[:300] for q in _strs(f.get("questions"))[:4]], "at": now + k})
-            tdocs, groups = [], {}
+            tdocs, groups, nls = [], {}, {m["id"]: len(lezioni.of(m)) for m in mdocs}
             for k, a in enumerate([a for a in pack.get("argomenti") or [] if isinstance(a, dict)][:5000]):
                 mid = mats.get(str(a.get("material")), default_mid)
                 tdocs.append({"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid],
@@ -406,6 +476,8 @@ class App:
                               "links": [x[:300] for x in _strs(a.get("links"))[:4]],
                               "figures": [figs[x] for x in a.get("figures") or [] if isinstance(x, str) and x in figs],
                               "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": now + k})
+                if at := _places_in(a.get("lezioni"), mats, nls):
+                    tdocs[-1]["places"] = at
                 name = " ".join(str(a.get("gruppo") or "").split())[:60]
                 if name:
                     groups[tdocs[-1]["id"]] = name
@@ -467,8 +539,11 @@ class App:
         threading.Thread(target=self._analyze, args=(job,), daemon=True).start()
         return jid
 
-    def _segments(self, mat: dict, pages: list[str], figs: list[dict]):
-        """Parti da mandare all'AI. La prima è piccola: i primi argomenti arrivano presto e si può già interrogare."""
+    def _segments(self, mat: dict, pages: list[str], figs: list[dict], starts: list | None = None):
+        """Parti da mandare all'AI. La prima è piccola: i primi argomenti arrivano presto e si può già interrogare.
+        starts: dove comincia ogni lezione [pagina, posizione]; se c'è, i tagli cadono lì quando conviene."""
+        if starts:
+            return self._by_lesson(mat, pages, figs, starts)
         if mat.get("kind") not in PAGED:
             text = self.store.text_path(mat["id"]).read_text("utf-8")
             chunks = _split_text(text, 30000)
@@ -490,6 +565,29 @@ class App:
             segs.append((cur, cf))
         return [("\n\n".join(f"[Pagina {i + 1}]\n{pages[i].strip()}" for i in idx), cf[:14]) for idx, cf in segs]
 
+    def _by_lesson(self, mat: dict, pages: list[str], figs: list[dict], starts: list):
+        paged = mat.get("kind") in PAGED
+        texts = pages if paged else [self.store.text_path(mat["id"]).read_text("utf-8")]
+        pieces, new = [], set()  # (pagina, testo, figure): una pagina intera, o divisa dove comincia una lezione
+        for i, text in enumerate(texts):
+            cuts = sorted({a for p, a in starts if p == (i + 1 if paged else 0) and 0 < a < len(text)})
+            for a, b in zip([0, *cuts], [*cuts, len(text)]):
+                if a or [i + 1 if paged else 0, 0] in starts:
+                    new.add(len(pieces))
+                chunks = [text[a:b]] if paged else _split_text(text[a:b], FIRST_PART)
+                pieces += [(i, c, [f for f in figs if f["page"] == i + 1] if b == len(text) else []) for c in chunks]
+        first, most = ((FIRST_PART, FIRST_FIGS), (28000, 10)) if paged else ((FIRST_PART * 1.5, 0), (30000, 0))
+        out = []
+        for idx in lezioni.parts([(len(t), len(pf)) for _, t, pf in pieces], new, first, most):
+            part = [pieces[k] for k in idx]
+            if paged:  # due pezzi della stessa pagina tornano una pagina sola
+                body = "\n\n".join(f"[Pagina {i + 1}]\n{''.join(t for p, t, _ in part if p == i).strip()}" for i in dict.fromkeys(p for p, _, _ in part))
+            else:
+                body = "\n\n".join(t for _, t, _ in part)
+            if body.strip():
+                out.append((body, [f for _, _, pf in part for f in pf][:14]))
+        return out
+
     def _analyze(self, job: dict) -> None:
         """Analizza parte per parte e salva subito ogni parte: si può interrogare prima che finisca.
         Se si annulla o va male a metà, gli argomenti già pronti restano e il materiale si può riprendere."""
@@ -506,21 +604,25 @@ class App:
             if self.store.pages_path(mid).exists():
                 pages = json.loads(self.store.pages_path(mid).read_text("utf-8"))
             figs = sorted([f for f in self.store.all("figures") if f.get("materialId") == mid], key=lambda f: (f["page"], f["at"]))
-            segs = self._segments(mat, pages, figs)
-            job["n"] = len(segs)
-            # impronta delle parti: si riprende solo se sono ancora le stesse (testo, figure e regole di divisione)
-            run["key"] = hashlib.sha1(json.dumps([[t, [f["id"] for f in sf]] for t, sf in segs]).encode("utf-8")).hexdigest()
+            def cut(starts):  # le parti e la loro impronta: si riprende solo se sono ancora le stesse (testo, figure e regole di divisione)
+                segs = self._segments(mat, pages, figs, starts)
+                run.update(starts=starts, key=hashlib.sha1(json.dumps([[t, [f["id"] for f in sf]] for t, sf in segs]).encode("utf-8")).hexdigest())
+                return segs
             try:
                 done = int(mat.get("doneParts") or 0)
             except (TypeError, ValueError):
                 done = 0
-            start = 0
-            if job.get("resume") and mat.get("partial") and mat.get("segKey") == run["key"] and 0 < done < len(segs):
+            start, segs = 0, []
+            if job.get("resume") and mat.get("partial"):  # con i tagli di allora: le lezioni possono essere cambiate, e prima della 1.7.0 non c'erano
+                segs = cut(mat.get("segStarts") or [])
+            if segs and mat.get("segKey") == run["key"] and 0 < done < len(segs):
                 start = done
                 run["seen"] = [x for x in mat.get("seenTopics") or [] if isinstance(x, str)]
                 run["touched"] = set(run["seen"])
                 run["linked"] = {x for x in mat.get("linkedTopics") or [] if isinstance(x, str)}
-            job["topics"] = len(run["seen"])
+            else:
+                segs = cut([[x["page"], x["at"]] for x in lezioni.of(mat)])
+            job["n"], job["topics"] = len(segs), len(run["seen"])
             if not self.router.pick():
                 raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")
             last_call, last_who = 0.0, ""
@@ -560,7 +662,7 @@ class App:
                 if not self.store.get("materials", mid):  # eliminato durante l'analisi: non scrivo più niente
                     raise AIError("cancelled", "Annullato.")
                 self._apply_part(subj, mid, run, new_topics, fig_updates, updates, src_pages)
-                self._mark(mid, partial=True, doneParts=i + 1, segKey=run["key"], seenTopics=run["seen"], linkedTopics=sorted(run["linked"]),
+                self._mark(mid, partial=True, doneParts=i + 1, segKey=run["key"], segStarts=run["starts"], seenTopics=run["seen"], linkedTopics=sorted(run["linked"]),
                            topicCount=len(run["seen"]), linked=len(run["linked"]))
                 job["topics"] = len(run["seen"])
             self._finalize(mid, run)
@@ -715,7 +817,7 @@ class App:
                     self.store.put("topics", dict(t, points=pts, extra=extra, materials=[m for m in t.get("materials") or [] if m != mid],
                                                   sources=_keep_sources(t.get("sources") or {}, pts)))
             self._mark(mid, analyzedAt=int(time.time() * 1000), topicCount=len(keep), linked=len(run["linked"]),
-                       partial=False, doneParts=0, segKey="", seenTopics=[], linkedTopics=[])
+                       partial=False, doneParts=0, segKey="", segStarts=[], seenTopics=[], linkedTopics=[])
 
 
 # ------------------------------------------------------------------ istruzioni per l'analisi
@@ -957,6 +1059,17 @@ def _real_key(q: str) -> str:
     return " ".join(re.sub(r"[^\w<>=+−%]+|_", " ", str(q).lower()).split())
 
 
+def _places_in(x, mats: dict, nls: dict) -> list:
+    """Le sezioni di una scheda importata: [materiale, lezione], senza lezione se il file è intero."""
+    out = []
+    for v in (x if isinstance(x, list) else [])[:20]:
+        mid = mats.get(str(v[0])) if isinstance(v, list) and len(v) == 2 else None
+        n = nls.get(mid, 0)
+        if mid and (v[1] is None and not n or isinstance(v[1], int) and not isinstance(v[1], bool) and 0 <= v[1] < n):
+            out.append([mid, None if v[1] is None else f"l{v[1] + 1}"])
+    return out
+
+
 def _norm_topic(a: dict, sid: str, mid: str, at: int, pages=None) -> dict:
     a = a if isinstance(a, dict) else {}
     pts = _points(a.get("punti"))[:16]
@@ -1098,8 +1211,7 @@ def make_handler(app: App):
             if path == "/api/alive":
                 return self._json({"ok": True, "home": str(app.root)})
             if path == "/api/state":
-                job = next((j for j in app.jobs.values() if j["status"] == "running" and j.get("kind") == "analysis"), None)
-                return self._json({**app.store.snapshot(), "job": {"id": job["id"], "materialId": job["materialId"]} if job else None})
+                return self._json(app.state())
             if path == "/api/voce":
                 return self._json({**app.voce.status(), "job": app.running("voce"),
                                    "edge": {**app.edge.status(), "can": edge_mac.supported(), "job": app.running("edge")}})
@@ -1253,6 +1365,9 @@ def make_handler(app: App):
                 if path == "/api/paste":
                     b = self._jbody() or {}
                     return self._json(app.add_text(str(b.get("subject", "")), str(b.get("name", "")), str(b.get("text", ""))))
+                m = re.match(r"^/api/materials/([\w-]+)/lessons$", path)
+                if m:
+                    return self._json(app.edit_lessons(m.group(1), self._jbody() or {}))
                 m = re.match(r"^/api/materials/([\w-]+)/analyze$", path)
                 if m:
                     if not app.store.get("materials", m.group(1)):

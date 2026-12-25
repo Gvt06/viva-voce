@@ -41,6 +41,7 @@ class Extracted:
     figures: list[Figure] = field(default_factory=list)
     kind: str = "testo"                               # "pdf", "docx", "testo"
     warnings: list[str] = field(default_factory=list)
+    marks: list = field(default_factory=list)         # segnalibri o titoli: (livello, testo, pagina da 1)
 
     @property
     def text(self) -> str:
@@ -214,6 +215,7 @@ def read_pdf(data: bytes, fig_dir: Path, prefix: str, progress=None) -> Extracte
     fig_dir.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(stream=data, filetype="pdf")
     n = doc.page_count
+    ex.marks = _pdf_marks(doc)
     for pno in range(n):
         page = doc[pno]
         txt = clean(page.get_text("text"))
@@ -238,6 +240,37 @@ def read_pdf(data: bytes, fig_dir: Path, prefix: str, progress=None) -> Extracte
     return ex
 
 
+def _pdf_marks(doc) -> list:
+    try:
+        return [(lv, t, p) for lv, t, p in doc.get_toc() if p > 0]
+    except Exception:  # segnalibri rovinati: il PDF si legge lo stesso
+        return []
+
+
+def _docx_marks(d) -> list:
+    out = []
+    for p in d.paragraphs:
+        m = re.match(r"(?:heading|titolo)\s*(\d)", (p.style.name or "") if p.style else "", re.I)
+        if m and p.text.strip():
+            out.append((int(m[1]), clean(p.text), 1))
+    return out
+
+
+def _md_marks(text: str) -> list:
+    return [(len(m[1]), m[0], 1) for m in re.finditer(r"^(#{1,6}) .+$", text, re.M)]
+
+
+def read_marks(ext: str, data: bytes) -> list:
+    """Solo i segnalibri o i titoli di un file già caricato: serve ai materiali delle versioni precedenti."""
+    if ext == "pdf":
+        with fitz.open(stream=data, filetype="pdf") as doc:
+            return _pdf_marks(doc)
+    if ext == "docx":
+        import docx
+        return _docx_marks(docx.Document(io.BytesIO(data)))
+    return read_text(data, ext).marks if ext in ("md", "markdown") else []
+
+
 def read_docx(data: bytes) -> Extracted:
     import docx  # python-docx
     d = docx.Document(io.BytesIO(data))
@@ -250,7 +283,7 @@ def read_docx(data: bytes) -> Extracted:
             cells = [c.text.strip() for c in row.cells]
             if any(cells):
                 parts.append(" | ".join(cells))
-    ex = Extracted(kind="docx", pages=[clean("\n".join(parts))])
+    ex = Extracted(kind="docx", pages=[clean("\n".join(parts))], marks=_docx_marks(d))
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             if any(n.startswith("word/media/") for n in z.namelist()):
@@ -273,7 +306,8 @@ def read_text(data: bytes, ext: str) -> Extracted:
         t = re.sub(r"<[^>]+>", " ", t)
         import html as _h
         t = _h.unescape(t)
-    return Extracted(kind="testo", pages=[clean(t)])
+    t = clean(t)
+    return Extracted(kind="testo", pages=[t], marks=_md_marks(t) if ext in ("md", "markdown") else [])
 
 
 SUPPORTED = ("pdf", "docx", "txt", "md", "markdown", "html", "htm", "srt", "vtt", "csv", "rtf")

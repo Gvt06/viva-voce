@@ -1,11 +1,33 @@
-# Piano: Viva voce 1.6.1
+# Piano: Viva voce 1.7.0, gli argomenti divisi per lezione
 
 Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 
-**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato.
+**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per la 1.7.0 (25 dicembre) c'è il sì **solo per caricare `lavoro-in-corso`** e fare lì la prova generale. `main` non si tocca e non si pubblica.
 
-Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano: le prove con le AI vere si fanno dall'app.
+Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano: le prove con le AI vere si fanno dall'app. Per la 1.7.0 solo AI finte.
+
+Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere. Semplicissimo da usare. Alla fine: app aperta sul portatile e poche righe su cosa provare.
+
+| Fase | Cosa | Stato |
+|---|---|---|
+| M1 | `vv/lezioni.py`: trovare le lezioni dentro un file, senza AI | fatta, collaudata |
+| M2 | Salvarle nel materiale, materie già caricate, correzioni dello studente, taglio dell'analisi, pacchetto | fatta, collaudata |
+| M3 | A quale lezione va ogni scheda (dalle fonti) e ordine naturale delle sezioni | fatta, collaudata |
+| M4 | Pagina della materia: «Per lezione / Per argomento», sezioni chiuse, ricerca, «Interrogami su questa lezione», elenco dei file raccolto, «Controlla» | in corso |
+| M5 | «Scegli le domande» per lezione | da fare |
+| M6 | Collaudi (`test_lezioni.py`, `e2e_lezioni.py`), 400 schede, schermate anche strette | da fare |
+| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | da fare |
+
+## M. Lezioni: come funziona
+
+- **Una lezione** è `{k, name, n, day, page, at}` nell'elenco `lessons.list` del materiale e dura fino alla successiva. `page` è da 1 (0 per Word e testo), `at` è la posizione nel testo della pagina: così una lezione può iniziare a metà pagina. Elenco vuoto: il file è una sezione sola. `lessons.hand`: corretto dallo studente, non si ricalcola mai.
+- **Indizi**, messi tutti in una lista sola e controllati insieme: segnalibri, titoli «Lezione 3», intestazioni ripetute in cui cambia il numero; se i numeri non bastano, i segnalibri senza numero, poi le date. Nel dubbio il file non si divide.
+- **La lezione di una scheda non si salva**: la calcola il server a ogni lettura dei dati, da `sources` (materiale, pagina, frase). Così vale anche per le materie già caricate e cambia da sola quando lo studente corregge le lezioni.
+- **Sezioni e ordine** li decide il server (`lezioni.sections`, `lezioni.places`), la pagina li mostra. «Dal programma» e «Lezione non riconosciuta» stanno in fondo.
+- **Pacchetto**: campi in più, facoltativi, con `versione` ancora 1. Le versioni vecchie li ignorano.
+
+# Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 
 | Fase | Cosa | Stato |
 |---|---|---|
