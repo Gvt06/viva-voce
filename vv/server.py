@@ -28,7 +28,7 @@ from pathlib import Path
 
 from . import azure, browser, domande, edge, edge_mac, ingest, lezioni
 from .ai import TURN, AIError, Router, parse_json
-from .store import COLLS, ID_RE, Store
+from .store import COLLS, ID_RE, Store, atomic_write
 from .voce import Voce
 
 # Nell'eseguibile (PyInstaller) i file dell'interfaccia stanno nella cartella interna del pacchetto.
@@ -174,8 +174,8 @@ class App:
         return {"material": mat, "figures": figs, "warnings": ex.warnings}
 
     def _save_text(self, mid: str, ex) -> str:
-        self.store.text_path(mid).write_text(ex.text, "utf-8")
-        self.store.pages_path(mid).write_text(json.dumps(ex.pages, ensure_ascii=False), "utf-8")
+        atomic_write(self.store.text_path(mid), ex.text)  # può riscrivere un testo già buono: o tutto o niente
+        atomic_write(self.store.pages_path(mid), json.dumps(ex.pages, ensure_ascii=False))
         return ex.text
 
     # ------------------------------------------------------------ lezioni
@@ -227,7 +227,10 @@ class App:
             for m in self.store.all("materials"):  # caricati prima della 1.7.0: le lezioni si cercano adesso, una volta sola
                 # un Word con l'analisi a metà aspetta: per riprenderla serve il testo di allora
                 if m.get("lessons") is None and m.get("kind") in ("pdf", "docx", "testo") and not (m["kind"] == "docx" and m.get("partial")):
-                    self._mark(m["id"], lessons={"list": self._look_again(m)})
+                    try:
+                        self._mark(m["id"], lessons={"list": self._look_again(m)})
+                    except OSError:  # disco pieno: si aprono lo stesso, si salverà con la prossima modifica
+                        traceback.print_exc()
             now = {**self.store.snapshot(), **self.arrange()}  # insieme: ogni scheda ha il suo posto
         job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)
         return {**now, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}

@@ -248,12 +248,9 @@ def _pdf_marks(doc) -> list:
 
 
 def _docx_marks(d) -> list:
-    out = []
-    for p in d.paragraphs:
-        m = re.match(r"(?:heading|titolo)\s*(\d)", (p.style.name or "") if p.style else "", re.I)
-        if m and p.text.strip():
-            out.append((int(m[1]), clean(p.text), 1))
-    return out
+    # gli stili si leggono una volta sola: «p.style» li ricerca da capo a ogni paragrafo, un terzo di secondo per 50 pagine
+    level = {s.style_id: int(m[1]) for s in d.styles if s.style_id and (m := re.match(r"(?:heading|titolo)\s*(\d)", s.name or "", re.I))}
+    return [(level[p._p.style], clean(p.text), 1) for p in d.paragraphs if p._p.style in level and p.text.strip()]
 
 
 def _md_marks(text: str) -> list:

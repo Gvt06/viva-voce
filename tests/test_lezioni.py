@@ -443,6 +443,26 @@ Y = App(Y.root)
 Y.state()
 ok(Y.store.get("materials", y["id"]).get("lessons") is None and Y.store.text_path(y["id"]).read_text("utf-8") == "\n".join(in_fondo), "con l'analisi a metà il testo non si tocca, così si può riprendere")
 Y.store.put("materials", vecchio)
+scrivi = Path.write_text
+
+
+def disco_pieno(p, *a, **k):
+    if not p.name.startswith((y["id"], "dati.json")):
+        return scrivi(p, *a, **k)
+    open(p, "w").close()  # come quello vero: il file si svuota e poi la scrittura fallisce
+    raise OSError("disco pieno")
+
+
+Path.write_text = disco_pieno
+try:
+    st = Y.state()
+except OSError as e:
+    st = {"topics": e}
+finally:
+    Path.write_text = scrivi
+ok(st["topics"] == Y.store.all("topics"), "disco pieno alla prima apertura: i propri dati si aprono lo stesso")
+ok(Y.store.text_path(y["id"]).read_text("utf-8") == "\n".join(in_fondo), "e il testo di prima resta")
+Y.store.put("materials", vecchio)
 ok(dove(Y) == giuste and Y.store.text_path(y["id"]).read_text("utf-8") == nuovo, "finita quella, il testo torna nell'ordine del documento e ogni scheda va al suo posto")
 
 print("materia nata con la 1.6.1")

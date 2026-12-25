@@ -70,6 +70,10 @@ Prove in più sul riconoscimento, con 45 modi di scrivere il titolo, sette Word 
 
 Dati creati con la 1.6.1 pubblicata (il suo codice vero, con l'AI finta) e aperti con la 1.7.0: ogni scheda nella sua lezione, anche quelle nelle tabelle dei Word; progressi, lacune, domanda d'esame collegata, nome e argomento scelti a mano intatti; l'analisi interrotta a metà riprende, senza schede perse o doppie.
 
+Prima apertura dopo l'aggiornamento: 40 file da 50 pagine (metà Word) in 3 secondi, una volta sola; erano 14, perché la libreria dei Word ricercava lo stile a ogni paragrafo. Con il disco pieno i dati si aprono lo stesso e il testo di un Word già caricato non si rovina (`atomic_write`).
+
+Collaudi: su GitHub l'analisi di 600 pagine scadeva sul Mac, ma erano le pause dell'AI finta (6.326 da 3 ms); il programma da solo impiega 0,3 secondi. Ora le risposte lunghe arrivano in una sessantina di pezzi, e la prova può trattenere una domanda («ferma…» nel file del ritardo) invece di contare sulla lentezza.
+
 # Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 
 | Fase | Cosa | Stato |

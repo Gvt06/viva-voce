@@ -33,7 +33,7 @@ def app_dir() -> Path:
     return root
 
 
-def _atomic_write(path: Path, data: str) -> None:
+def atomic_write(path: Path, data: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(data, encoding="utf-8")
     for i in range(20):  # su Windows un antivirus può tenere aperto il file per un attimo
@@ -84,7 +84,7 @@ class Store:
                 self.current = None
 
     def _save(self) -> None:
-        _atomic_write(self.file, json.dumps(self.data, ensure_ascii=False))
+        atomic_write(self.file, json.dumps(self.data, ensure_ascii=False))
         day = time.strftime("%Y-%m-%d")
         bk = self.root / "backup" / f"dati-{day}.json"
         if not bk.exists():
@@ -162,7 +162,7 @@ class Store:
             raise ValueError("sessione senza id valido")
         with self.lock:
             self.sessions[obj["id"]] = obj
-            _atomic_write(self.root / "sessioni" / f"{obj['id']}.json", json.dumps(obj, ensure_ascii=False))
+            atomic_write(self.root / "sessioni" / f"{obj['id']}.json", json.dumps(obj, ensure_ascii=False))
         return obj
 
     # ------------------------------------------------------------ impostazioni e sessione in corso
@@ -187,7 +187,7 @@ class Store:
             if obj is None:
                 path.unlink(missing_ok=True)
             else:
-                _atomic_write(path, json.dumps(obj, ensure_ascii=False))
+                atomic_write(path, json.dumps(obj, ensure_ascii=False))
 
     # ------------------------------------------------------------ testo dei materiali
     def text_path(self, mid: str) -> Path:
