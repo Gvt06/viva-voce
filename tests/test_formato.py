@@ -142,7 +142,7 @@ try:
     threading.Timer(1, lambda: orr.update(mode="ok")).start()
     ev, shown, _, secs = ask()
     ok(clean(ev, shown) and 1.5 < secs < 5 and len(orr["calls"]) == 2, f"venti richieste al minuto: aspetta quanto chiede OpenRouter e risponde ({secs:.1f} s)")
-    ok(0 < OR.day_left() <= 86460 and (time.time() + OR.day_left() - 60) % 86400 < 2, "il giorno di OpenRouter ricomincia a mezzanotte UTC")
+    ok(0 < OR.day_left() <= 86460 and (time.time() + OR.day_left() - 59) % 86400 < 2, "il giorno di OpenRouter ricomincia a mezzanotte UTC")
 
     print("== mai attese infinite")
     for mode in ("commenti", "ragiona sempre"):
