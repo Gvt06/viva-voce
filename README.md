@@ -68,14 +68,16 @@ Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e 
 ## Come si usa
 
 1. **Crea una materia.** Se scrivi come interroga il tuo professore, il docente lo imita.
-2. **Aggiungi il materiale.** Puoi caricare PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. I grafici dei PDF vengono ritagliati da soli.
+2. **Aggiungi il materiale.** Puoi caricare PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. I grafici dei PDF vengono ritagliati da soli. Se un file contiene più lezioni, Viva voce le riconosce da sola e te lo dice: con «Controlla» puoi cambiare i nomi, unirle, dividerle a una pagina o scegliere «Non dividere».
 3. **Ricava argomenti e grafici.** L'AI divide il materiale in argomenti d'esame, con i punti attesi. Poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «fonte non trovata», e conviene controllare il punto sulle slide.
-4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Con «Scegli le domande» le vedi tutte, divise per argomento e sottoargomento: puoi farne una a caso per argomento o per sottoargomento, tutte, solo quelle di un argomento, oppure sceglierle a mano. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
+4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Con «Interrogami su questa lezione» ripassi una lezione sola. Con «Scegli le domande» le vedi tutte: puoi farne una a caso per lezione, per argomento o per sottoargomento, tutte, solo quelle di una lezione, oppure sceglierle a mano. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
 5. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
 
 **Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. Viva voce le collega da sola agli argomenti e il docente le usa per prime. Con «Copia le domande» le mandi agli amici, anche senza le slide. Con «Aggiungi da file» le prendi da un PDF, un Word, un Excel, un file di testo o una foto, oppure da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato.
 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».
+
+**Tanto materiale.** Con tanti PDF, o con uno molto grosso, gli argomenti sono divisi per lezione. Le lezioni partono chiuse, con la tua padronanza e quante cose ci sono da ripassare: apri quella che ti serve, oppure cerca una parola. Se preferisci, scegli «Per argomento».
 
 **Grafici da altri programmi**, come pagine web o app interattive: fai gli screenshot e caricali come immagini. Se li scegli insieme diventano un solo materiale. In alternativa apri la pagina, premi Ctrl+P e salvala come PDF.
 

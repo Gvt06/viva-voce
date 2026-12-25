@@ -162,6 +162,8 @@ try:
         until(lambda: pronte("f"), "analisi finita", 90)
         page.wait_for_selector("#sj-mats .busybar", state="detached", timeout=20000)
         ok(len(schede("f")) == 401, f"four hundred sheets ({len(schede('f'))})")
+        t0 = time.time(); state(); t0 = time.time() - t0
+        ok(t0 < 1.5, f"the server puts them all in their lesson in {t0 * 1000:.0f} ms")
 
         print("== quattrocento schede, sezioni chiuse")
         apri("f")

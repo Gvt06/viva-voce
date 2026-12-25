@@ -187,6 +187,8 @@ try:
         page.wait_for_selector(f"{k} .tb", timeout=5000)
         box = page.locator(f"{k} .tb").bounding_box()
         ok(0 < box["y"] < 900, f"back from the explanation on the same sheet, not at the top ({box['y']:.0f})")
+        page.click(".top nav >> text=Materie"); page.click("#v-home .card [data-act=open][data-id=v]"); page.wait_for_selector("#v-subject .sec")
+        ok(page.evaluate("scrollY") == 0, "from the home instead it starts from the top")
 
         print("== correggere le lezioni")
         tre = [[f"Lezione {k}", f"Tema {k}", *([scheda(f"Tema {k}: parte {j}")] if j < 2 else []), *testo(k * 10 + j)] if not j else [*([scheda(f"Tema {k}: parte {j}")] if j < 2 else []), *testo(k * 10 + j)] for k in (1, 2, 3) for j in range(4)]

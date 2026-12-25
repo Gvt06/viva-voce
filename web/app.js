@@ -1813,7 +1813,7 @@ function drawLessons() {
     return `<section class="les"><h3>${esc(m.name)}</h3>
     <p class="small mute">${ls.length ? plural(ls.length, 'lezione', 'lezioni') : 'Il file è una lezione sola'}${m.pages ? ` · ${plural(m.pages, 'pagina', 'pagine')}` : ''}</p>
     ${ls.length ? `<ol>${ls.map((x, i) => `<li><input type="text" data-ls="${id}" data-k="${esc(x.k)}" value="${esc(x.name)}" maxlength="100" autocomplete="off" aria-label="Nome della lezione ${i + 1}">${x.page ? `<span class="small mute">${pages(x, i)}</span>` : ''}${i ? `<button class="linkbtn" type="button" data-act="lsMerge" data-id="${id}" data-k="${esc(x.k)}" aria-label="Unisci «${esc(x.name)}» alla lezione precedente">Unisci alla precedente</button>` : ''}</li>`).join('')}</ol>` : ''}
-    <div class="row">${m.kind === 'pdf' ? `<label class="les-p">Una lezione comincia a pagina <input type="number" min="2" max="${m.pages}" data-cut="${id}"></label><button class="btn sm" type="button" data-act="lsSplit" data-id="${id}">Dividi qui</button>` : ''}${ls.length ? `<button class="btn sm" type="button" data-act="lsReset" data-id="${id}" data-k="whole">Non dividere</button>` : ''}${m.lessons?.hand ? `<button class="btn sm" type="button" data-act="lsReset" data-id="${id}" data-k="auto">Cerca le lezioni da capo</button>` : ''}</div></section>`;
+    <div class="row">${m.kind === 'pdf' && m.pages > 1 ? `<label class="les-p">Una lezione comincia a pagina <input type="number" min="2" max="${m.pages}" data-cut="${id}"></label><button class="btn sm" type="button" data-act="lsSplit" data-id="${id}">Dividi qui</button>` : ''}${ls.length ? `<button class="btn sm" type="button" data-act="lsReset" data-id="${id}" data-k="whole">Non dividere</button>` : ''}${m.lessons?.hand ? `<button class="btn sm" type="button" data-act="lsReset" data-id="${id}" data-k="auto">Cerca le lezioni da capo</button>` : ''}</div></section>`;
   }).join('');
 }
 async function lessonOp(mid, op, b) {
@@ -2123,10 +2123,9 @@ function renderAll() {
 }
 function go(v, arg) {
   if (v === 'setup' && S.sess) v = 'session';
-  const back = v === 'subject' && S.view === 'explain' && (!arg || arg === S.subj);  // dalla spiegazione si torna dove si era
-  if (S.view === 'subject' && v !== 'subject') S.subjY = scrollY;
-  if (v !== S.view) refold();
-  if (v === 'subject' && !back) { S.find = ''; S.matsOpen = null; $('#v-subject').dataset.sid = ''; }
+  const y = S.subjY, back = v === 'subject' && S.view === 'explain' && y != null && (!arg || arg === S.subj);  // dalla spiegazione aperta qui si torna dove si era
+  if (v !== 'explain') S.subjY = null; else if (S.view !== 'explain') S.subjY = S.view === 'subject' ? scrollY : null;
+  if (v === 'subject' && !back) { refold(); S.find = ''; S.matsOpen = null; $('#v-subject').dataset.sid = ''; }
   // si lascia questo punto: la voce si ferma (non se si ridisegna la stessa schermata, né quando il verbale arriva da solo)
   if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (listening) micStop(false); }
   if (v === 'subject' && arg) S.subj = arg;
@@ -2136,7 +2135,7 @@ function go(v, arg) {
   const el = $('#v-' + v);
   if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el.enterT); el.enterT = setTimeout(() => el.classList.remove('enter'), 600); }
   if (v === 'setup') { updNav(); renderSetup(true); } else if (v !== 'explain') renderAll(); else updNav();
-  window.scrollTo(0, back ? S.subjY : 0);
+  window.scrollTo(0, back ? y : 0);
 }
 function ring(p, size) {
   const r = 26, c = 2 * Math.PI * r, v = clamp(Math.round(p || 0), 0, 100);
@@ -2437,7 +2436,7 @@ function matsHTML(s, all) {
   const now = mats.filter(m => m.id === S.job?.materialId), todo = mats.filter(m => !now.includes(m) && toRead(m)), line = todo.filter(m => m.queued && S.job), left = todo.filter(m => !line.includes(m));
   const many = mats.length > MANY_MATS, open = !many || S.matsOpen === s.id, ready = mats.length - now.length - todo.length;
   const sum = [ready && `${ready} ${ready === 1 ? 'pronto' : 'pronti'}`, now.length && '1 in analisi', line.length && `${line.length} in coda`, left.length && `${left.length} da analizzare`].filter(Boolean).join(', ');
-  const rows = open ? mats : [...now, ...(S.job ? [] : left.slice(0, 2))];
+  const rows = open ? mats : [...now, ...left.slice(0, 2)];
   return `${head}${many || left.length > 1 ? `<div class="row msum">${many ? `<p><b>${mats.length} file</b>: ${ready === mats.length ? 'tutti pronti' : sum}.</p><button class="linkbtn" type="button" data-act="matsAll" aria-expanded="${open}">${open ? 'Nascondi i file' : 'Vedi tutti i file'}</button>` : ''}
     ${left.length > 1 ? `<button class="btn sm pri" type="button" data-act="analyzeAll"${aiReady() ? '' : ' disabled'}>Ricava gli argomenti da tutti (${left.length})</button>` : ''}</div>` : ''}
   ${rows.length ? `<ul class="mats">${rows.map(m => matRow(m, all)).join('')}</ul>` : ''}`;
@@ -2518,7 +2517,7 @@ function setupCfg() {
   if (p.key !== key) { c.items = []; c.tops = null; c.find = ''; if (c.qty === 'mie') c.auto = true; }  // altra materia, o dalle domande alle lacune: si riparte con tutto spuntato
   return c;
 }
-const setCfg = fields => { S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, auto: undefined, find: '', ...fields}; };
+const setCfg = fields => { refold(); S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, auto: undefined, find: '', ...fields}; };
 /* dalla scelta automatica a quella a mano: si parte dalle domande che sarebbero uscite adesso */
 function toHand(c, b) { if (c.qty === 'mie') return; c.items = planOf(c, b).map(x => x.id + '|' + x.item); c.qty = 'mie'; c.auto = false; }
 const named = (r, g, f) => plain([r.t.title, g.name, groupOf(r.t)].join(' ')).includes(f);

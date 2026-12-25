@@ -14,18 +14,40 @@ Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infi
 | M1 | `vv/lezioni.py`: trovare le lezioni dentro un file, senza AI | fatta, collaudata |
 | M2 | Salvarle nel materiale, materie già caricate, correzioni dello studente, taglio dell'analisi, pacchetto | fatta, collaudata |
 | M3 | A quale lezione va ogni scheda (dalle fonti) e ordine naturale delle sezioni | fatta, collaudata |
-| M4 | Pagina della materia: «Per lezione / Per argomento», sezioni chiuse, ricerca, «Interrogami su questa lezione», elenco dei file raccolto, «Controlla» | in corso |
-| M5 | «Scegli le domande» per lezione | da fare |
-| M6 | Collaudi (`test_lezioni.py`, `e2e_lezioni.py`), 400 schede, schermate anche strette | da fare |
-| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | da fare |
+| M4 | Pagina della materia: «Per lezione / Per argomento», sezioni chiuse, ricerca, «Interrogami su questa lezione», elenco dei file raccolto, «Controlla» | fatta, collaudata |
+| M5 | «Scegli le domande» per lezione | fatta, collaudata |
+| M6 | Collaudi (`test_lezioni.py`, `e2e_lezioni.py`, `e2e_tanti_file.py`), 400 schede, schermate anche strette | fatta |
+| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | in corso |
 
 ## M. Lezioni: come funziona
 
-- **Una lezione** è `{k, name, n, day, page, at}` nell'elenco `lessons.list` del materiale e dura fino alla successiva. `page` è da 1 (0 per Word e testo), `at` è la posizione nel testo della pagina: così una lezione può iniziare a metà pagina. Elenco vuoto: il file è una sezione sola. `lessons.hand`: corretto dallo studente, non si ricalcola mai.
+- **Una lezione** è `{k, name, page, at}` nell'elenco `lessons.list` del materiale e dura fino alla successiva. `page` è da 1 (0 per Word e testo), `at` è la posizione nel testo della pagina: così una lezione può iniziare a metà pagina. Elenco vuoto: il file è una sezione sola. `lessons.hand`: corretto dallo studente, non si ricalcola mai.
 - **Indizi**, messi tutti in una lista sola e controllati insieme: segnalibri, titoli «Lezione 3», intestazioni ripetute in cui cambia il numero; se i numeri non bastano, i segnalibri senza numero, poi le date. Nel dubbio il file non si divide.
 - **La lezione di una scheda non si salva**: la calcola il server a ogni lettura dei dati, da `sources` (materiale, pagina, frase). Così vale anche per le materie già caricate e cambia da sola quando lo studente corregge le lezioni.
-- **Sezioni e ordine** li decide il server (`lezioni.sections`, `lezioni.places`), la pagina li mostra. «Dal programma» e «Lezione non riconosciuta» stanno in fondo.
-- **Pacchetto**: campi in più, facoltativi, con `versione` ancora 1. Le versioni vecchie li ignorano.
+- **Sezioni e ordine** li decide il server (`lezioni.arrange`, `lezioni.place`), la pagina li mostra (`divided`, `byLesson`). «Lezione non riconosciuta» e «Dal programma» stanno in fondo.
+- **Pacchetto**: campi in più, facoltativi, con `versione` ancora 1. Le versioni vecchie li ignorano: provato con il codice vero della 1.6.1.
+
+Scelte fatte senza chiedere, sul riconoscimento:
+
+- Un file si divide solo se la sequenza ha senso: almeno 6 numeri su 10 al posto giusto (`TRUST`) e almeno 3 indizi su 4 spiegati (`PROOF`). Le date valgono se tra una e l'altra passano al massimo 120 giorni.
+- I segnalibri senza numero valgono come lezioni solo se i capitoli sono lunghi: di solito almeno 6 pagine e 9.000 caratteri. Altrimenti un manuale diventerebbe cento «lezioni».
+- Quello che viene prima della prima lezione diventa «Parte iniziale» solo se è lungo (6.000 caratteri).
+- Una scheda «Dal programma» resta lì, a meno che la maggior parte dei suoi punti venga da una lezione.
+- Senza una frase ritrovata nel file si guarda la pagina scritta dall'AI, poi quella dei grafici. Se manca tutto: «Lezione non riconosciuta».
+- I tagli dell'analisi seguono le lezioni solo se le richieste all'AI aumentano al massimo di un quarto.
+- Si spezza a una pagina solo un PDF: Word e testo non hanno pagine. Immagini e materie importate non hanno «Lezioni».
+
+Scelte fatte senza chiedere, sull'interfaccia:
+
+- «Per lezione / Per argomento» si vede solo con almeno due sezioni; un file ancora da analizzare conta già.
+- Con più di 14 schede le sezioni partono chiuse. Un pulsante solo, che diventa «Apri tutte» o «Chiudi tutte». Durante un'analisi le sezioni già viste restano come sono.
+- Con più di 4 file si vede una riga («20 file: 17 pronti, 1 in analisi, 2 in coda») e solo quelli che contano: quello in analisi e i primi due che aspettano. In più «Ricava gli argomenti da tutti».
+- «Interrogami su questa lezione» è un Esame con le domande consigliate di quella lezione. In «Dal programma» e «Lezione non riconosciuta» si chiama «Interrogami su questi».
+- Dalla spiegazione di una scheda si torna allo stesso punto dell'elenco.
+- «Sposta in un altro argomento» e «Rinomina» ci sono solo nella vista per argomento; le lezioni si correggono da «Lezioni», accanto al file.
+- «Non dividere» e «Cerca le lezioni da capo» chiedono conferma solo se ci sono correzioni da perdere.
+
+Tempi con 400 schede e un PDF da 600 pagine, sul PC: 24 ms il server, meno di 50 ms per aprire, chiudere o cercare.
 
 # Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 

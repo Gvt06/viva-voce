@@ -14,6 +14,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 - **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
   - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`), un Edge finto (`tests/fake_edge.py`), Groq e OpenRouter finti (`tests/fake_openai.py`, con i modi che riproducono i difetti veri: ragionamento nel testo, risposta muta, server pieni…) e un installer finto (`tests/fake_installer.py`).
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
+  - `tests/test_lezioni.py`, `tests/e2e_lezioni.py` (600 pagine, 400 schede) e `tests/e2e_tanti_file.py` (venti file, correzioni, pacchetto) controllano le lezioni. Nei testi finti la riga `§L titolo :: punto; punto` diventa una scheda con pagina e frase (`tests/fake_brain.py`).
   - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC.
@@ -34,6 +35,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra (Chrome, poi Edge, poi il browser predefinito). Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
 | `vv/browser.py` | Trova Chrome o Edge, apre la finestra dell'app e, con `open_private`, una pagina in incognito (serve per la chiave di Groq: `POST /api/keypage/<nome>`) |
 | `vv/ingest.py` | Lettura dei materiali. `find_figures` ritaglia grafici raster, vettoriali (cluster_drawings), tabelle e pagine scansionate, poi aggiunge le etichette vicine e la didascalia. `read_images` gestisce le immagini sciolte |
+| `vv/lezioni.py` | Le lezioni dentro un file, trovate senza AI (`find`): segnalibri, titoli, intestazioni, date; nel dubbio non divide. `edit` applica le correzioni dello studente, `arrange` e `place` mettono in ordine le sezioni e dicono dove sta ogni scheda, `parts` sceglie i tagli dell'analisi |
 | `vv/store.py` | Archivio JSON in `~/VivaVoce`: `dati.json`, `figure/`, `materiali/`, `sessioni/`, `backup/` con 7 giorni di copie, e `registro.txt` |
 | `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Router` sceglie: auto o un'AI precisa (Claude, ChatGPT, Gemini, Groq, OpenRouter), con un ordine per le domande (`QUICK`) e uno per analisi e voto (`ORDER`). L'AI scelta è solo la prima: se non risponde, `complete()` continua con le altre pronte e la pagina lo dice (evento `switch` con `why`); a Claude con la chiave a consumo non si passa mai da soli. `Shape` controlla la forma della risposta (`TURN` per le battute, `JSON`): se manca, un richiamo e poi l'AI successiva. Ogni chiamata ha un tempo massimo (`_limit`, `SPEND`). `ask()` fa la domanda vera di «Prova» |
 | `vv/gratuite.py` | Gemini, Groq e OpenRouter con chiave gratuita (`FreeAI`): se un modello è pieno passa al successivo con la stessa chiave; quelli ritirati o rifiutati stanno fuori dalla fila (`_gone`). `no_think` toglie i ragionamenti scritti nel testo. OpenRouter chiede solo fornitori che non si addestrano sui testi (`data_collection: deny`; chi li conserva soltanto passa: Google, per Gemma, 55 giorni): è la scelta di partenza e non va tolta, l'app lo promette allo studente. Diventa `allow` solo se lui accende «Più modelli gratuiti» (`openrouterMore`): allora il terzo posto di ogni richiesta è di un Nemotron di Nvidia (`group`), e se il suo account li vieta (`blocked`, letto da `GET /key`) la scheda porta alla pagina Privacy del sito. `too_large` se il testo non entra nel limite di Groq: chi chiede accorcia o divide. OpenRouter si collega con un clic (OAuth PKCE ufficiale per le app, ritorno su `/openrouter/ritorno/<codice>`) |
@@ -62,7 +64,12 @@ Campi da conoscere:
 - materia: `groups` {scheda: nome dell'argomento}. Nell'interfaccia una scheda (`topic`) è un «sottoargomento» e `groups` dice in quale argomento sta. Lo scrive `groupSync` dai soli titoli; lo studente può cambiarlo. Nel pacchetto è `gruppo` in ogni argomento;
 - argomento: `asked` {id della domanda: quando il docente l'ha fatta}, per le domande della lezione e dei grafici;
 - argomento: `extra` {materiale: [punti aggiunti]} quando più lezioni parlano dello stesso argomento, `newPoints` i punti mai chiesti;
-- materiale: `digest` (lo stesso file non entra due volte), `queued` (in coda per l'analisi).
+- materiale: `digest` (lo stesso file non entra due volte), `queued` (in coda per l'analisi), `lessons` {list: [{k, name, page, at}], hand: corrette dallo studente}, `segStarts` (dove ha tagliato un'analisi interrotta, per riprenderla uguale);
+- materia: `view` ('lezione' o 'argomento'), come lo studente guarda l'elenco.
+
+Le sezioni non si salvano: `GET /api/state` le ricava ogni volta in `sections` {materia: [{key, name, mat, file}]} e `places` {scheda: [sezione principale, altre…]}. Le chiavi sono `materiale`, `materiale:lezione`, `?` (non riconosciuta) e `programma`. Le correzioni passano da `POST /api/materials/<id>/lessons` (`op`: `rename`, `merge`, `split`, `whole`, `auto`). Nel pacchetto: `lezioni` nei materiali (i nomi) e negli argomenti (le posizioni).
+
+La pagina della materia si riscrive a pezzi (`fill`, solo quelli cambiati) dentro `steady`, che tiene fermo il punto che si guarda. Usali per ogni elenco lungo.
 
 Una domanda diventa «già fatta» solo quando il docente la fa davvero (`markAsked`), non quando la si sceglie.
 
@@ -76,7 +83,7 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato
 
-Versione pubblicata: **1.6.1**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
+Versione pubblicata: **1.6.1**; sul ramo `lavoro-in-corso` c'è la **1.7.0**, da pubblicare. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
@@ -86,6 +93,7 @@ Versione pubblicata: **1.6.1**. Lo storico di tutte le versioni (cosa è cambiat
 - AI gratuite vere: l'accesso a Groq dalla finestra in incognito, «Prova tutte le AI», OpenRouter con un account che vieta i modelli che si addestrano (la frase con il link; il nome esatto della voce sul sito non è verificato, serve l'accesso).
 - Domande vere: il PDF vero dell'appello (75 voci); elenchi veri in Word, Excel e foto; link Google veri, condivisi e privati, anche lenti, con «Annulla»; collegamento agli argomenti con un'analisi vera e con Gemini.
 - Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
+- Lezioni: PDF veri di un corso (sbobine in un file solo, un file per lezione): quante lezioni trova e se le schede finiscono in quella giusta.
 
 **Come si lavora**
 

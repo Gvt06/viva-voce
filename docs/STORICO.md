@@ -2,6 +2,22 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
+## Versione 1.7.0 (non ancora pubblicata)
+
+Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.
+
+- Vista «Per lezione», nella materia e in «Scegli le domande», accanto a quella «Per argomento». È la prima scelta se ci sono almeno due sezioni; ogni materia ricorda la sua (`view`).
+  - Una sezione è una lezione, oppure il file intero. Sempre due livelli. In fondo «Lezione non riconosciuta» e «Dal programma».
+  - Con tante schede le sezioni partono chiuse: nome, quante schede, padronanza, quante da ripassare. «Apri tutte / Chiudi tutte», ricerca, «Interrogami su questa lezione», «Una per lezione».
+  - Aprendo, chiudendo o durante un'analisi la pagina non salta: si riscrivono solo i pezzi cambiati (`fill`) e resta fermo quello che si guarda (`steady`).
+  - Con più di quattro file l'elenco «Materiale» si raccoglie in una riga.
+- Lezioni dentro un file (`vv/lezioni.py`), trovate sul computer e senza AI: segnalibri, titoli, intestazioni che cambiano numero, date. Indice, citazioni, data di stampa e date di studi non contano. Nel dubbio il file non si divide.
+  - Dopo il caricamento una riga: «Ho trovato 12 lezioni», con «Controlla». Lì si rinomina, si unisce, si divide a una pagina o si sceglie «Non dividere». Le correzioni restano dopo «Rianalizza».
+- La lezione di una scheda viene dalle fonti dei suoi punti. Le materie già caricate si dividono da sole, senza rianalizzare e senza AI: progressi, lacune, domande collegate e argomenti spostati a mano non cambiano.
+- L'analisi taglia al confine tra le lezioni quando conviene, con al massimo un quarto di richieste in più. Un'analisi interrotta con la 1.6.1 riprende con i tagli di allora.
+- Pacchetto `.vivavoce`: le lezioni viaggiano in campi facoltativi. La 1.6.1 vera apre un pacchetto nuovo, e i pacchetti vecchi si aprono come prima.
+- Collaudi nuovi: `test_lezioni.py`, `e2e_lezioni.py` (600 pagine, 25 lezioni, 400 schede), `e2e_tanti_file.py` (venti file, correzioni, Word, materia della 1.6.1, pacchetto).
+
 ## Versione 1.6.1 (25 dicembre 2026)
 
 - OpenRouter, «Più modelli gratuiti» (`openrouterMore`): un interruttore nella sua scheda, spento all'inizio, con la riga «alcuni fornitori possono conservare i testi o usarli per addestrare l'AI».
