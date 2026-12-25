@@ -7,7 +7,7 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.
 
 - Vista «Per lezione», nella materia e in «Scegli le domande», accanto a quella «Per argomento». È la prima scelta se ci sono almeno due sezioni; ogni materia ricorda la sua (`view`).
-  - Una sezione è una lezione, oppure il file intero. Sempre due livelli. In fondo «Lezione non riconosciuta» e «Dal programma».
+  - Una sezione è una lezione, oppure il file intero. Sempre due livelli, in ordine naturale; i file vanno in fila per il numero della loro prima lezione. In fondo «Lezione non riconosciuta» e «Dal programma».
   - Con tante schede le sezioni partono chiuse: nome, quante schede, padronanza, quante da ripassare. «Apri tutte / Chiudi tutte», ricerca, «Interrogami su questa lezione», «Una per lezione».
   - Aprendo, chiudendo o durante un'analisi la pagina non salta: si riscrivono solo i pezzi cambiati (`fill`) e resta fermo quello che si guarda (`steady`).
   - Con più di quattro file l'elenco «Materiale» si raccoglie in una riga.

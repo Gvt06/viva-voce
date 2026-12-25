@@ -630,10 +630,18 @@ def order(name: str) -> list:
     return [int(x) if i % 2 else x.strip() for i, x in enumerate(re.split(r"(\d+)", re.sub(r"[\W_]+", " ", s).strip()))]
 
 
+def _file_order(m: dict) -> tuple:
+    """I file vanno in fila per numero (o data) della loro prima lezione: «Appunti» con le lezioni 13-15 viene dopo «Sbobine» con le 1-12.
+    Due corsi che cominciano tutti e due da 1 restano uno dopo l'altro, per nome."""
+    name = order(m.get("name") or "")
+    first = next((o[:2] for x in of(m) if len(o := order(x["name"])) > 1 and not o[0]), name[:2])
+    return first, name, m.get("at") or 0
+
+
 def arrange(mats: list[dict], topics: list[dict], figs: dict, where) -> tuple[list[dict], dict]:
     """Le sezioni di una materia nell'ordine giusto e, per ogni scheda, le sue. where(materiale) restituisce il suo Where."""
     out = []
-    for m in sorted(mats, key=lambda m: (order(m.get("name") or ""), m.get("at") or 0)):
+    for m in sorted(mats, key=_file_order):
         base = {"mat": m["id"], "file": m.get("name") or ""}
         out += [{"key": f"{m['id']}:{x['k']}", "name": x["name"], **base} for x in of(m)] or [{"key": m["id"], "name": base["file"], **base, "file": ""}]
     out += [{"key": k, "name": x, "mat": None, "file": ""} for k, x in ((UNKNOWN, "Lezione non riconosciuta"), (PROGRAM, "Dal programma"))]

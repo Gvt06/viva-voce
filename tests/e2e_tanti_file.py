@@ -186,13 +186,23 @@ try:
         k = "#v-subject .sec:nth-child(17)"
         page.click(f"{k} [data-act=sec]")
         page.click(f"{k} .topics > li:nth-child(2) .th")
+        alto = lambda: page.evaluate("s => document.querySelector(s).getBoundingClientRect().top", f"{k} .tb")  # in un colpo solo: intanto la pagina può ridisegnarsi
+        page.emulate_media(reduced_motion="reduce")  # l'animazione d'ingresso parte 8 punti più in basso: qui conta la posizione vera
+        DELAY.write_text("2", "utf-8")
         page.click(f"{k} [data-act=explain]")
-        page.wait_for_selector("#v-explain:not([hidden])")
+        page.click("#v-explain [data-act=open]")
+        page.wait_for_selector(f"{k} .tb", timeout=5000)
+        y0 = alto()
+        ok(0 < y0 < 900 and page.inner_text(f"{k} [data-act=explain]") == "Spiegamelo", f"back before the explanation is ready: on the same sheet, not at the top ({y0:.0f})")
+        page.wait_for_selector(f"{k} .tb >> text=Rivedi la spiegazione", timeout=20000)
+        ok(abs(alto() - y0) < 2, f"then it is ready: the button changes, the page does not move ({alto():.0f})")
+        DELAY.write_text("0", "utf-8")
+        page.click(f"{k} [data-act=explain]")
         page.wait_for_selector("#v-explain .ex-body p", timeout=20000)
         page.click("#v-explain [data-act=open]")
         page.wait_for_selector(f"{k} .tb", timeout=5000)
-        box = page.locator(f"{k} .tb").bounding_box()
-        ok(0 < box["y"] < 900, f"back from the explanation on the same sheet, not at the top ({box['y']:.0f})")
+        ok(abs(alto() - y0) < 2, f"back again after reading it: still there ({alto():.0f})")
+        page.emulate_media(reduced_motion="no-preference")
         page.click(".top nav >> text=Materie"); page.click("#v-home .card [data-act=open][data-id=v]"); page.wait_for_selector("#v-subject .sec")
         ok(page.evaluate("scrollY") == 0, "from the home instead it starts from the top")
 

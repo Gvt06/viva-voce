@@ -270,6 +270,13 @@ ok(sorted(file, key=lezioni.order) == ["1. Introduzione", "Lezione 2", "lez_03 c
 file = ["2-11-2026 rene", "Lezione_15_10_2026", "12-10-2026 cuore", "14 ottobre 2026", "2026-10-13"]
 ok(sorted(file, key=lezioni.order) == ["12-10-2026 cuore", "2026-10-13", "14 ottobre 2026", "Lezione_15_10_2026", "2-11-2026 rene"], "i nomi con una data vanno per data")
 
+mat = lambda name, *ls: {"id": name, "name": name, "at": 1, "lessons": {"list": [{"k": f"l{i}", "name": x, "page": 0, "at": i} for i, x in enumerate(ls)]}}
+fila = lambda *mats: [(x["name"], x["file"]) for x in lezioni.arrange(list(mats), [], {}, None)[0][:-2]]
+ok([x for x, _ in fila(mat("Appunti", "Lezione 13", "Lezione 14: Sinapsi"), mat("Slide extra"), mat("Lezione 12 - Linfa"), mat("Sbobine 2026", "Parte iniziale", "Lezione 1", "Lezione 2"))]
+   == ["Parte iniziale", "Lezione 1", "Lezione 2", "Lezione 12 - Linfa", "Lezione 13", "Lezione 14: Sinapsi", "Slide extra"], "più file dello stesso corso: conta il numero delle lezioni, non il nome del file")
+ok([f for _, f in fila(mat("Polmone", "Lezione 1", "Lezione 2"), mat("Cuore", "Lezione 1", "Lezione 2"))] == ["Cuore", "Cuore", "Polmone", "Polmone"], "due corsi che partono da 1 non si mescolano")
+ok([f for _, f in fila(mat("B", "Lezione del 9 gennaio 2027"), mat("A", "Lezione del 16 gennaio 2027"), mat("C", "Lezione del 2 ottobre 2026"))] == ["C", "B", "A"], "e con le date vale la data")
+
 # ---------------------------------------------------------------- dentro l'app, con un'AI finta che risponde dalle righe «TEMA»
 import re as _re  # noqa: E402
 import unicodedata  # noqa: E402
