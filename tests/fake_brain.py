@@ -71,13 +71,19 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         body = text.split("<<<INIZIO FILE>>>")[-1].split("<<<FINE FILE>>>")[0]
         found = [m.strip() for line in body.splitlines() for m in re.findall(r"[^.!?|]*\?", line) if len(m.strip()) > 10]
         return json.dumps({"domande": found + ["Mi parli della pompa sodio-potassio nel tessuto osseo inventata?"]}, ensure_ascii=False)
-    if "Costruisci le schede degli argomenti" in text and "§T " in text:  # corso simulato: «§T titolo :: punto; punto», una riga per argomento
+    if "Costruisci le schede degli argomenti" in text and re.search(r"^§[TL] ", text, re.M):
+        # corso simulato: «§T titolo :: punto; punto», una riga per argomento; con «§L» ogni punto dice anche pagina e frase, come fa un'AI vera
         head, body = text.split("MATERIALE «", 1)
         existing = re.findall(r"^\[(T\d+)\] (.*)$", head, re.M)
-        tops, agg = [], []
-        for line in re.findall(r"^§T (.*)$", body, re.M):
+        tops, agg, page = [], [], None
+        for number, kind, line in re.findall(r"^(?:\[Pagina (\d+)\]|§([TL]) (.*))$", body, re.M):
+            if number:
+                page = int(number)
+                continue
             title, _, pts = line.partition("::")
             title, pts = title.strip(), [x.strip() for x in pts.split(";") if x.strip()]
+            if kind == "L":
+                pts = [{"testo": x, "pagina": page, "frase": x} for x in pts]
             code = next((c for c, t in existing if t.strip().lower() == title.lower()), None)
             if code:
                 agg.append({"argomento": code, "punti_nuovi": pts, "figure": []})

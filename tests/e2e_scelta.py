@@ -130,7 +130,7 @@ try:
         until(lambda: len(state()["subjects"][0].get("groups") or {}) == 6, "l'AI ha raggruppato le schede")
         ok(len(calls("Organizzi le schede")) == 1 and "Fattori di virulenza" not in calls("Organizzi le schede")[0]["text"], "one light call: only the titles")
         page.wait_for_selector("#v-subject .gh:has-text('Batteri Gram negativi')")
-        ok([x.split(" (")[0] for x in page.locator("#v-subject .gh h3").all_inner_texts()] == ["Batteri Gram negativi", "Micologia", "Parassitologia"], "subject page: sheets under their topic")
+        ok([x.split("\n")[0] for x in page.locator("#v-subject .gt b").all_inner_texts()] == ["Batteri Gram negativi", "Micologia", "Parassitologia"], "subject page: sheets under their topic")
         page.click(".sh [data-act=custom]")
         page.wait_for_selector("#su-tree .tree")
         ok(num() == 6 and page.locator("#qt-una[aria-pressed=true]").count() == 1, f"starts with one per sub-topic ({num()})")
@@ -324,11 +324,8 @@ try:
         page.select_option("#gr-sel", "Miceti")
         page.click("#gr-ok")
         until(lambda: sorted(set(next(x for x in state()["subjects"] if x["id"] == "m")["groups"].values())) == ["Batteri Gram negativi", "Miceti"], "spostata e rinominata")
-        for _ in range(30):
-            if "Miceti (3)" in page.inner_text("#v-subject"):
-                break
-            time.sleep(0.1)
-        ok("Miceti (3)" in page.inner_text("#v-subject"), "sheet moved, topic renamed")
+        mic = until(lambda: next((x for x in page.locator("#v-subject .gt").all_inner_texts() if "Miceti" in x and "3 sottoargomenti" in x), ""), "tre schede in Miceti")
+        ok("Miceti" in mic, f"sheet moved, topic renamed ({mic!r})")
         choose("g")
         page.fill("#su-find", "esame 7 b")
         ok(page.locator("#su-tree [data-top]").count() == 1 and page.evaluate("document.activeElement.id") == "su-find" and "Domanda d'esame 7 b" in page.inner_text("#su-tree"), "search finds a question and keeps the cursor")

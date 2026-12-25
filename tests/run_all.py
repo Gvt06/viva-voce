@@ -24,6 +24,7 @@ samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
          ("sequenze di un corso: lezioni una alla volta, rianalisi, eliminazioni, condivisione", ["test_sequenze.py"]),
+         ("lezioni dentro i file: PDF, date, segnalibri, Word, pacchetti", ["test_lezioni.py"]),
          ("via gratuita Gemini finta", ["test_gemini.py", samples]),
          ("AI gratuite con ripiego, aggiornamento dalla 1.3.0", ["test_free.py", samples]),
          ("AI gratuite piene: altri modelli, pause, testi lunghi, OpenRouter con un clic", ["test_rotazione.py"]),
@@ -49,6 +50,8 @@ if "--no-ui" not in sys.argv:
     steps.append(("domande vere collegate agli argomenti", ["e2e_collegate.py", shots]))
     steps.append(("scelta delle domande per argomento e sottoargomento", ["e2e_scelta.py", shots]))
     steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
+    steps.append(("argomenti per lezione: 600 pagine, 400 schede", ["e2e_lezioni.py", shots]))
+    steps.append(("tanti file, correzioni delle lezioni, pacchetto", ["e2e_tanti_file.py", shots]))
 solo = [a for i, a in enumerate(sys.argv[1:], 1) if sys.argv[i - 1] == "--solo"]
 if solo:
     picked = [st for st in steps if any(n.lower() in st[1][0].lower() for n in solo)]

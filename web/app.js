@@ -58,7 +58,7 @@ const ART = (() => {
 /* ================================================================ stato */
 const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new Map(), figures: new Map(), sessions: new Map(),
   settings: {...DEF}, current: null, prov: null, home: '', view: 'home', subj: null, sess: null, rep: null, job: null, cfg: null,
-  homeQ: {mode: 'esame', sid: null}, open: new Set(), tf: 'all', explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
+  homeQ: {mode: 'esame', sid: null}, open: new Set(), tf: 'all', find: '', secs: {}, found: {}, auto: {}, matsOpen: null, sections: {}, places: {}, explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
 
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
@@ -79,6 +79,7 @@ async function loadState(dataOnly) {
   await Promise.allSettled([...qs.values()]);  // prima finiscono i salvataggi in corso: altrimenti rileggerei la versione di prima
   const st = await api('GET', '/api/state');
   for (const c of ['subjects', 'materials', 'topics', 'figures', 'sessions']) S[c] = new Map((st[c] || []).map(o => [o.id, o]));
+  S.sections = st.sections || {}; S.places = st.places || {};  // le lezioni di ogni materia e il posto di ogni scheda
   // durante un'analisi ricarico solo i dati: l'interrogazione e le impostazioni appena cambiate restano quelle della pagina
   if (dataOnly) return;
   S.current = st.current || null;
@@ -170,15 +171,16 @@ let noteT = 0;
    - conferme e informazioni: messaggio breve fisso in basso, che sparisce da solo;
    - errori: finestra al centro (o dentro la finestra già aperta, mai due sovrapposte), letti dai lettori di schermo;
    - durante l'interrogazione l'errore resta in basso: non sposta il cursore, non ferma la voce, non tocca la risposta. */
-function note(msg, warn) {
-  if (warn && msg) { fail({text: msg}); return; }
-  toast(msg, false);
+function note(msg, warn, go) {  // go: {label, act}, un pulsante facoltativo accanto all'avviso
+  if (warn && msg) { fail({text: msg, actions: go ? [go] : []}); return; }
+  toast(msg, false, go);
 }
-function toast(msg, isErr) {
+function toast(msg, isErr, go) {
   const n = $('#note'); clearTimeout(noteT);
-  n.textContent = msg || ''; n.className = 'note' + (isErr ? ' warn' : ''); n.hidden = !msg;
+  n.textContent = msg || ''; if (go) n.insertAdjacentHTML('beforeend', ` <button class="linkbtn" type="button" data-act="${go.act}">${esc(go.label)}</button>`);
+  n.className = 'note' + (isErr ? ' warn' : ''); n.hidden = !msg;
   n.setAttribute('role', isErr ? 'alert' : 'status');
-  if (msg) noteT = setTimeout(() => { n.hidden = true; }, Math.min(15000, 4000 + msg.length * 60));
+  if (msg) noteT = setTimeout(() => { n.hidden = true; }, go ? 15000 : Math.min(15000, 4000 + msg.length * 60));
 }
 let errBack = null;  // dove era il cursore prima dell'errore
 function fail({title = 'Non è andata', text = '', html = '', actions = [], stay = 'Chiudi'}) {
@@ -818,6 +820,29 @@ function grouped(tops) {
   for (const t of tops) { const g = groupOf(t); by.has(g) ? by.get(g).push(t) : by.set(g, [t]); }
   return [...by].map(([name, ts]) => ({name, ts}));
 }
+/* L'altro modo di dividere l'elenco: per lezione. Le sezioni (una lezione, o il file intero) e il posto di ogni scheda li decide il server,
+   già in ordine (vv/lezioni.py). Quale dei due si guarda sta in subj.view; finché lo studente non sceglie, per lezione. */
+const sectionOf = t => S.places[t.id]?.[0] || (t.src === 'programma' ? 'programma' : '?');  // scritta adesso: il server non l'ha ancora vista
+function byLesson(sid) {  // {can: ci sono almeno due sezioni, on: si guarda per lezione}
+  const used = new Set(topicsOf(sid).map(sectionOf)), coming = m => m && !m.analyzedAt && m.kind !== 'immagini';  // un file da analizzare conta già
+  const can = (S.sections[sid] || []).filter(x => used.has(x.key) || coming(S.materials.get(x.mat))).length > 1;
+  return {can, on: can && S.subjects.get(sid)?.view !== 'argomento'};
+}
+function divided(sid, tops) {  // [{key, name, file, ts}], nel modo scelto
+  if (!byLesson(sid).on) return grouped(tops).map(g => ({key: g.name, ...g}));
+  const secs = S.sections[sid], known = new Set(secs.map(x => x.key)), by = new Map();
+  for (const t of tops) { const k = sectionOf(t), key = known.has(k) ? k : '?'; by.has(key) ? by.get(key).push(t) : by.set(key, [t]); }
+  return secs.filter(x => by.has(x.key)).map(x => ({...x, ts: by.get(x.key)}));
+}
+function alsoIn(t) {  // «anche nella lezione 5»: le altre lezioni che parlano di questa scheda
+  const secs = S.sections[t.subjectId] || [], [main, ...more] = (S.places[t.id] || []).map(k => secs.find(x => x.key === k)), xs = more.filter(Boolean);
+  const say = x => {
+    const name = x.name.split(':')[0], kind = /^(?:lezione|sbobina)\b/i.test(name) ? 'nella ' : /^lezioni\b/i.test(name) ? 'nelle ' : '';
+    return (kind ? kind + name[0].toLowerCase() + name.slice(1) : `in «${x.name}»`) + (x.file && x.mat !== main?.mat ? ` di «${x.file}»` : '');
+  };
+  return xs.length ? 'anche ' + xs.slice(0, 3).map(say).join(', ') + (xs.length > 3 ? ` e in altre ${xs.length - 3}` : '') : '';
+}
+const viewSeg = v => v.can ? `<div class="vsw" role="group" aria-label="Come dividere l'elenco">${[['lezione', v.on], ['argomento', !v.on]].map(([k, on]) => `<button type="button" data-act="view" data-k="${k}" aria-pressed="${on}">Per ${k}</button>`).join('')}</div>` : '';
 const GROUP_SYSTEM = "Organizzi le schede di un corso di Medicina in argomenti, come l'indice di un manuale. Rispondi solo con il JSON richiesto, senza testo prima o dopo.";
 function promptGroups(subj, tops, have) {
   return `Materia: «${subj.name}».
@@ -875,12 +900,12 @@ function itemsOf(t, real, gaps) {
   for (const q of arr(t.questions)) add('d:', 'lezione', q);
   return out;
 }
-function bank(sid, mode) {  // {groups: [{name, rows: [{t, items}]}], rows, gaps, nReal}
+function bank(sid, mode) {  // {groups: [{key, name, file, rows: [{t, items}]}], rows, gaps, nReal, view}
   const subj = S.subjects.get(sid), all = topicsOf(sid), L = realLinksOf(subj), real = new Map(), linked = new Set();
   for (const q of realOf(subj)) { const l = L[realKey(q)]; for (const id of l?.t || []) { if (!S.topics.has(id)) continue; linked.add(q); real.has(id) ? real.get(id).push({q, l}) : real.set(id, [{q, l}]); } }
   const gaps = mode === 'lacune' && all.some(t => t.gaps?.length);
-  const groups = grouped(gaps ? all.filter(t => t.gaps?.length) : all).map(g => ({name: g.name, rows: g.ts.map(t => ({t, items: itemsOf(t, real.get(t.id) || [], gaps)}))}));
-  return {groups, rows: groups.flatMap(g => g.rows), gaps, nReal: gaps ? 0 : linked.size};
+  const groups = divided(sid, gaps ? all.filter(t => t.gaps?.length) : all).map(({ts, ...g}) => ({...g, rows: ts.map(t => ({t, items: itemsOf(t, real.get(t.id) || [], gaps)}))}));
+  return {groups, rows: groups.flatMap(g => g.rows), gaps, nReal: gaps ? 0 : linked.size, view: byLesson(sid)};
 }
 // le domande utilizzabili di una scheda; se non ce n'è di pronte, una la inventa il docente
 const usable = (r, c) => c.only ? r.items.filter(x => x.k === 'vera') : r.items.length ? r.items : [{id: 'p:', k: 'docente', q: '', asked: 0}];
@@ -896,7 +921,7 @@ function planOf(c, b) {
   const put = (r, x) => { if (seen.has(key(r, x))) return; seen.add(key(r, x)); out.push({id: r.t.id, k: x.k, q: x.q, item: x.id, ...(x.fig ? {fig: x.fig} : {}), ...(x.cov === false ? {cov: false} : {})}); };
   if (c.qty === 'mie') { const on = new Set(c.items); for (const r of b.rows) for (const x of usable(r, c)) if (on.has(pickKey(r, x))) put(r, x); return out; }
   const left1 = r => usable(r, c).filter(x => !seen.has(key(r, x)));
-  if (c.qty === 'gruppo') {  // una per argomento: pesca tra tutti i suoi sottoargomenti spuntati
+  if (c.qty === 'gruppo') {  // una per lezione, o per argomento: pesca tra tutti i suoi sottoargomenti spuntati
     const on = new Set(chosenRows(c, b));
     for (const g of b.groups) { const xs = g.rows.filter(r => on.has(r)).flatMap(r => left1(r).map(x => ({...x, r}))); if (xs.length) { const x = pickOne(xs); put(x.r, x); } }
     return out;
@@ -1117,10 +1142,10 @@ function normTopic(a, sid, k) {
     summary: String(a?.sintesi || '').trim().slice(0, 700), points: arr(a?.punti).slice(0, 16), questions: arr(a?.domande).slice(0, 5),
     links: arr(a?.collegamenti).slice(0, 4), figures: [], mastery: 0, attempts: 0, last: null, lastAt: null, due: null, interval: 0, gaps: [], hist: [], at: Date.now() + (k || 0)};
 }
+const isDue = t => !!(t.attempts && t.due && t.due <= today());
+const tally = ts => ({mastery: ts.length ? Math.round(ts.reduce((a, t) => a + (t.attempts ? t.mastery || 0 : 0), 0) / ts.length) : 0, due: ts.filter(isDue).length});
 function subjStats(id) {
-  const ts = topicsOf(id), t0 = today();
-  const mastery = ts.length ? Math.round(ts.reduce((a, t) => a + (t.attempts ? t.mastery || 0 : 0), 0) / ts.length) : 0;
-  const due = ts.filter(t => t.attempts && t.due && t.due <= t0).length;
+  const ts = topicsOf(id), t0 = today(), {mastery, due} = tally(ts);
   const fresh = ts.filter(t => !t.attempts).length;
   const gaps = ts.filter(t => t.gaps?.length).length;
   const figs = [...S.figures.values()].filter(f => f.subjectId === id && f.useful !== false && f.desc).length;
@@ -1150,8 +1175,8 @@ function status(t) {
   return d < 0 ? `Ripasso in ritardo di ${-d} ${-d === 1 ? 'giorno' : 'giorni'}` : d === 0 ? 'Da ripassare oggi' : `Ripasso tra ${d} ${d === 1 ? 'giorno' : 'giorni'}`;
 }
 /* Le k schede che conviene fare adesso: deboli, in scadenza, con lacune, con domande d'esame; con un po' di caso, così cambiano. */
-function recommend(sid, mode, k) {
-  let pool = topicsOf(sid);
+function recommend(sid, mode, k, only) {  // only: le schede di una lezione
+  let pool = topicsOf(sid).filter(t => !only || only.includes(t.id));
   if (mode === 'lacune') { const g = pool.filter(t => t.gaps?.length); if (g.length) pool = g; }
   const t0 = today(), subj = S.subjects.get(sid), nReal = new Map(pool.map(t => [t.id, 0]));
   for (const q of realOf(subj)) for (const id of realLinksOf(subj)[realKey(q)]?.t || []) if (nReal.has(id)) nReal.set(id, nReal.get(id) + 1);
@@ -1662,11 +1687,15 @@ async function addMaterials(subj, files, pasted, title, say) {
   return {made, warns, fails};
 }
 async function afterAdd({made, warns, fails}, auto) {
+  try { await loadState(true); } catch {}  // le lezioni dei file nuovi
   schedule();
+  const cut = made.filter(m => lessonsOf(m).length), found = cut.reduce((a, m) => a + lessonsOf(m).length, 0);
+  S.fresh = cut.map(m => m.id);
   const figs = made.reduce((a, m) => a + (m.figures || 0), 0);
   const noAI = auto && !aiReady() ? "Per ricavare gli argomenti collega un'AI (dalla home o da Impostazioni), poi premi «Ricava argomenti e grafici»." : '';
   const wait = auto && aiReady() && S.job ? `${made.length === 1 ? 'È' : 'Sono'} in coda: ${made.length === 1 ? 'lo' : 'li'} analizzo da solo appena finisco «${S.materials.get(S.job.materialId)?.name || 'quello in corso'}».` : '';
-  note([`${plural(made.length, 'materiale aggiunto', 'materiali aggiunti')}${figs ? `, ${plural(figs, 'grafico trovato', 'grafici trovati')}` : ''}.`, wait, ...fails, ...warns, noAI].filter(Boolean).join(' '), !!fails.length || !!noAI);
+  note([`${plural(made.length, 'materiale aggiunto', 'materiali aggiunti')}${figs ? `, ${plural(figs, 'grafico trovato', 'grafici trovati')}` : ''}.`, wait, ...fails, ...warns, noAI, found && `Ho trovato ${found} lezioni${cut.length > 1 ? ` in ${cut.length} file` : ''}.`].filter(Boolean).join(' '),
+    !!fails.length || !!noAI, found ? {label: 'Controlla', act: 'lessonsNew'} : null);
   if (!auto || !aiReady()) return;
   for (const [k, m] of made.entries()) await patch('materials', m.id, {queued: Date.now() + k});
   if (!S.job) runQueue();
@@ -1764,6 +1793,37 @@ function modalGroup(title, cur, ts, pick) {
     closeModal(); await patch('subjects', S.subj, {groups: Object.fromEntries(ts.map(t => [t.id, name]))}); renderSubject();
   };
   $('#gr-ok').onclick = save; $('#gr-name').onkeydown = e => { if (e.key === 'Enter') save(); };
+}
+/* «Controlla»: le lezioni trovate in uno o più file. Ogni correzione si salva subito e resta anche dopo «Rianalizza». */
+const lessonsOf = m => m?.lessons?.list || [];
+const canCut = m => m.kind === 'pdf' && m.pages > 1 || m.kind !== 'pacchetto' && (lessonsOf(m).length > 0 || !!m.lessons?.hand);
+function modalLessons(ids) {
+  openModal(`<h2 id="m-title" tabindex="-1">Lezioni</h2>
+  <p class="small mute">Puoi cambiare i nomi, unire due lezioni o farne cominciare una a un'altra pagina. Si salva da solo e resta così anche dopo «Rianalizza».</p>
+  <div id="ls-body"></div><p class="fmsg" id="f-msg" role="status"></p>
+  <div class="row end"><button class="btn pri" type="button" data-act="close">Fatto</button></div>`);
+  $('#ls-body').dataset.ids = ids.join(' ');
+  S.guard = () => { document.activeElement?.blur(); return null; };  // un nome appena scritto si salva uscendo dal campo
+  drawLessons(); $('#m-title').focus();
+}
+function drawLessons() {
+  const box = $('#ls-body'); if (!box) return;
+  box.innerHTML = box.dataset.ids.split(' ').map(id => S.materials.get(id)).filter(Boolean).map(m => {
+    const ls = lessonsOf(m), id = esc(m.id), pages = (x, i) => { const n = ls[i + 1], end = !n ? m.pages : n.at ? n.page : Math.max(x.page, n.page - 1); return end > x.page ? `pagine ${x.page}-${end}` : `pagina ${x.page}`; };
+    return `<section class="les"><h3>${esc(m.name)}</h3>
+    <p class="small mute">${ls.length ? plural(ls.length, 'lezione', 'lezioni') : 'Il file è una lezione sola'}${m.pages ? ` · ${plural(m.pages, 'pagina', 'pagine')}` : ''}</p>
+    ${ls.length ? `<ol>${ls.map((x, i) => `<li><input type="text" data-ls="${id}" data-k="${esc(x.k)}" value="${esc(x.name)}" maxlength="100" autocomplete="off" aria-label="Nome della lezione ${i + 1}">${x.page ? `<span class="small mute">${pages(x, i)}</span>` : ''}${i ? `<button class="linkbtn" type="button" data-act="lsMerge" data-id="${id}" data-k="${esc(x.k)}" aria-label="Unisci «${esc(x.name)}» alla lezione precedente">Unisci alla precedente</button>` : ''}</li>`).join('')}</ol>` : ''}
+    <div class="row">${m.kind === 'pdf' ? `<label class="les-p">Una lezione comincia a pagina <input type="number" min="2" max="${m.pages}" data-cut="${id}"></label><button class="btn sm" type="button" data-act="lsSplit" data-id="${id}">Dividi qui</button>` : ''}${ls.length ? `<button class="btn sm" type="button" data-act="lsReset" data-id="${id}" data-k="whole">Non dividere</button>` : ''}${m.lessons?.hand ? `<button class="btn sm" type="button" data-act="lsReset" data-id="${id}" data-k="auto">Cerca le lezioni da capo</button>` : ''}</div></section>`;
+  }).join('');
+}
+async function lessonOp(mid, op, b) {
+  if (b) b.disabled = true; msg('');
+  try {
+    const r = await chain('lezioni/' + mid, () => api('POST', `/api/materials/${encodeURIComponent(mid)}/lessons`, op)), m = S.materials.get(mid);
+    if (m) S.materials.set(mid, {...m, lessons: r.material.lessons});
+    S.sections = r.sections; S.places = r.places; schedule();
+    return true;
+  } catch (e) { msg(e.message); if (b) b.disabled = false; return false; }
 }
 function modalFigures(mid) {
   const m = S.materials.get(mid); if (!m) return;
@@ -2035,6 +2095,23 @@ const updNav = () => {
   $('#sess-chip').hidden = !S.sess || S.view === 'session';  // da qualsiasi pagina si torna all'interrogazione in corso
 };
 function busyField(v) { const a = document.activeElement; return !!(a && $('#v-' + v)?.contains(a) && a.matches('select,input,textarea')) || !!$(`#v-${v} details.more[open]`); }
+/* Riscrive un pezzo di pagina solo se è cambiato, e mai mentre ci si scrive dentro o con «Altro» aperto. */
+function fill(el, html) {
+  const a = document.activeElement;
+  if (el.drawn === html || el.contains(a) && a.matches('select,input,textarea') || el.querySelector('details.more[open]')) return;
+  el.innerHTML = el.drawn = html;
+}
+/* Ridisegna senza far perdere il punto: quello che si sta usando, o la prima cosa che si vede, resta alla stessa altezza, e il cursore torna dov'era. */
+function steady(el, draw) {
+  const top = x => x.getBoundingClientRect().top, a = el.contains(document.activeElement) ? document.activeElement : null;
+  const sel = x => x.id ? '#' + CSS.escape(x.id) : ['act', 'id', 'k'].filter(k => x.dataset[k]).map(k => `[data-${k}="${CSS.escape(x.dataset[k])}"]`).join('') || x.localName;
+  const mark = x => { const q = sel(x), all = [...el.querySelectorAll(q)]; return {x, q, i: all.indexOf(x), n: all.length, y: top(x)}; };
+  const find = m => { if (m.x.isConnected) return m.x; const all = el.querySelectorAll(m.q); return all.length === m.n ? all[m.i] : null; };
+  const seen = [a, ...el.querySelectorAll('[data-act]')].filter(x => x && top(x) > 0 && top(x) < innerHeight).slice(0, 12).map(mark), had = a && mark(a);
+  draw();
+  if (had && !had.x.isConnected) find(had)?.focus({preventScroll: true});
+  const m = seen.find(find); if (m) window.scrollBy(0, Math.round(top(find(m)) - m.y));
+}
 function renderAll() {
   updNav();
   if (S.view === 'home') renderHome();
@@ -2046,6 +2123,10 @@ function renderAll() {
 }
 function go(v, arg) {
   if (v === 'setup' && S.sess) v = 'session';
+  const back = v === 'subject' && S.view === 'explain' && (!arg || arg === S.subj);  // dalla spiegazione si torna dove si era
+  if (S.view === 'subject' && v !== 'subject') S.subjY = scrollY;
+  if (v !== S.view) refold();
+  if (v === 'subject' && !back) { S.find = ''; S.matsOpen = null; $('#v-subject').dataset.sid = ''; }
   // si lascia questo punto: la voce si ferma (non se si ridisegna la stessa schermata, né quando il verbale arriva da solo)
   if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (listening) micStop(false); }
   if (v === 'subject' && arg) S.subj = arg;
@@ -2055,7 +2136,7 @@ function go(v, arg) {
   const el = $('#v-' + v);
   if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el.enterT); el.enterT = setTimeout(() => el.classList.remove('enter'), 600); }
   if (v === 'setup') { updNav(); renderSetup(true); } else if (v !== 'explain') renderAll(); else updNav();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, back ? S.subjY : 0);
 }
 function ring(p, size) {
   const r = 26, c = 2 * Math.PI * r, v = clamp(Math.round(p || 0), 0, 100);
@@ -2315,22 +2396,26 @@ function modalRealEdit() {
   S.guard = () => $('#rq') && !same($('#rq').value) ? {title: 'Hai modifiche non salvate', text: 'Vuoi salvarle prima di chiudere?',
     actions: [{label: 'Salva le domande', act: 'realSave', pri: true}, {label: 'Chiudi senza salvare', act: 'drop'}]} : null;
 }
+const FEW_TOPS = 14, MANY_MATS = 4;  // fino a qui le sezioni partono aperte e si vedono tutti i file
+const TF = {all: ['Tutti', () => true], due: ['Da ripassare', isDue], fresh: ['Mai interrogati', t => !t.attempts], gaps: ['Con lacune', t => t.gaps?.length], figs: ['Con grafici', t => topicFigs(t).length]};
+const plain = x => x.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();  // «attivita» trova «Attività»
+const sheetWord = s => Object.keys(s.groups || {}).length ? ['sottoargomento', 'sottoargomenti'] : ['argomento', 'argomenti'];
 function renderSubject() {
-  if (busyField('subject')) return;  // «Altro» aperto: non lo chiudo con un nuovo disegno
   const el = $('#v-subject'), s = S.subjects.get(S.subj);
-  // il disegno si ripete durante l'analisi: rimetto il focus sullo stesso pulsante, così la tastiera resta utilizzabile
-  const fa = el.contains(document.activeElement) ? document.activeElement.dataset : null;
   queueMicrotask(async () => { const id = S.subj; await groupSync(id); realSync(id); });
-  // anche data-k: in un argomento ci sono più «Non c'entra», uno per domanda, e Invio deve agire su quella scelta
-  queueMicrotask(() => { if (fa?.act) el.querySelector(['act', 'id', 'k'].filter(k => fa[k]).map(k => `[data-${k}="${CSS.escape(fa[k])}"]`).join(''))?.focus(); });
-  if (!s) { el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
-  const st = subjStats(s.id), t0 = today();
-  const mats = [...S.materials.values()].filter(m => m.subjectId === s.id).sort((a, b) => a.at - b.at);
+  if (!s) { el.dataset.sid = ''; el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
+  if (el.dataset.sid !== s.id) {
+    el.dataset.sid = s.id;
+    el.innerHTML = `<section class="band wine" id="sj-top"></section><section class="band"><div class="wrap" id="sj-mats"></div></section>
+    <section class="band" style="padding-top:0"><div class="wrap"><div id="sj-real"></div><div id="sj-bar"></div><div id="sj-list"></div>
+    <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p></div></section>`;
+  }
   const all = topicsOf(s.id);
-  const F = {all: ['Tutti', () => true], due: ['Da ripassare', t => t.attempts && t.due && t.due <= t0], fresh: ['Mai interrogati', t => !t.attempts], gaps: ['Con lacune', t => t.gaps?.length], figs: ['Con grafici', t => topicFigs(t).length]};
-  const tops = all.filter((F[S.tf] || F.all)[1]);
-  const matName = id => S.materials.get(id)?.name;
-  el.innerHTML = `<section class="band wine"><div class="wrap sh"><div>
+  steady(el, () => { fill($('#sj-top'), topHTML(s, all)); fill($('#sj-mats'), matsHTML(s, all)); fill($('#sj-real'), realBox(s)); fill($('#sj-bar'), barsHTML(s, all)); fill($('#sj-list'), listHTML(s, all)); });
+}
+function topHTML(s, all) {
+  const st = subjStats(s.id), ng = grouped(all).length;
+  return `<div class="wrap sh"><div>
     <button class="back" type="button" data-go="home">← Materie</button>
     <h1>${esc(s.name)}</h1>
     ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
@@ -2341,31 +2426,76 @@ function renderSubject() {
         <button type="button" data-act="exportPack">Esporta per gli amici</button>
       </div></details></div>
     ${st.n ? `<p class="small hint">«Interrogami» parte subito con ${MODES.esame.n} domande consigliate. Con «Scegli le domande» decidi tu quali e quante.</p>` : ''}
-  </div><div class="kpi">${ring(st.mastery, 112)}<p>${Object.keys(s.groups || {}).length ? `<b>${grouped(all).length}</b> ${grouped(all).length === 1 ? 'argomento' : 'argomenti'}<br><b>${st.n}</b> ${st.n === 1 ? 'sottoargomento' : 'sottoargomenti'}` : `<b>${st.n}</b> ${st.n === 1 ? 'argomento' : 'argomenti'}`}<br><b>${st.figs}</b> ${st.figs === 1 ? 'grafico descritto' : 'grafici descritti'}<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai ${st.fresh === 1 ? 'interrogato' : 'interrogati'}<br><b>${st.gaps}</b> con lacune</p></div></div></section>
-  <section class="band"><div class="wrap">
-    <div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>
-    ${mats.length ? `<ul class="mats">${mats.map(m => { const job = S.job?.materialId === m.id; const nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length;
-      if (m.kind === 'pacchetto') return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">materia pronta importata · ${plural(m.topicCount || 0, 'argomento', 'argomenti')}${nf ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''}</span></div>
+  </div><div class="kpi">${ring(st.mastery, 112)}<p>${sheetWord(s)[0] === 'sottoargomento' ? `<b>${ng}</b> ${ng === 1 ? 'argomento' : 'argomenti'}<br>` : ''}<b>${st.n}</b> ${sheetWord(s)[st.n === 1 ? 0 : 1]}<br><b>${st.figs}</b> ${st.figs === 1 ? 'grafico descritto' : 'grafici descritti'}<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai ${st.fresh === 1 ? 'interrogato' : 'interrogati'}<br><b>${st.gaps}</b> con lacune</p></div></div>`;
+}
+/* Il materiale. Con tanti file si vedono solo quello in analisi e quelli che aspettano te: gli altri sono raccolti in una riga. */
+function matsHTML(s, all) {
+  const pos = new Map((S.sections[s.id] || []).map((x, i) => [x.mat, i])), at = m => pos.get(m.id) ?? 1e9;  // lo stesso ordine delle sezioni
+  const mats = [...S.materials.values()].filter(m => m.subjectId === s.id).sort((a, b) => at(a) - at(b) || a.at - b.at);
+  const head = '<div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>';
+  if (!mats.length) return head + '<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c\'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>';
+  const now = mats.filter(m => m.id === S.job?.materialId), todo = mats.filter(m => !now.includes(m) && toRead(m)), line = todo.filter(m => m.queued && S.job), left = todo.filter(m => !line.includes(m));
+  const many = mats.length > MANY_MATS, open = !many || S.matsOpen === s.id, ready = mats.length - now.length - todo.length;
+  const sum = [ready && `${ready} ${ready === 1 ? 'pronto' : 'pronti'}`, now.length && '1 in analisi', line.length && `${line.length} in coda`, left.length && `${left.length} da analizzare`].filter(Boolean).join(', ');
+  const rows = open ? mats : [...now, ...(S.job ? [] : left.slice(0, 2))];
+  return `${head}${many || left.length > 1 ? `<div class="row msum">${many ? `<p><b>${mats.length} file</b>: ${ready === mats.length ? 'tutti pronti' : sum}.</p><button class="linkbtn" type="button" data-act="matsAll" aria-expanded="${open}">${open ? 'Nascondi i file' : 'Vedi tutti i file'}</button>` : ''}
+    ${left.length > 1 ? `<button class="btn sm pri" type="button" data-act="analyzeAll"${aiReady() ? '' : ' disabled'}>Ricava gli argomenti da tutti (${left.length})</button>` : ''}</div>` : ''}
+  ${rows.length ? `<ul class="mats">${rows.map(m => matRow(m, all)).join('')}</ul>` : ''}`;
+}
+const toRead = m => m.kind !== 'pacchetto' && (m.partial || !m.analyzedAt);
+function matRow(m, all) {
+  const job = S.job?.materialId === m.id, nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length, nl = lessonsOf(m).length;
+  const cut = nl ? ` · ${plural(nl, 'lezione', 'lezioni')}` : '';
+  if (m.kind === 'pacchetto') return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">materia pronta importata${cut} · ${plural(m.topicCount || 0, 'argomento', 'argomenti')}${nf ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''}</span></div>
       <div class="row">${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button></div></li>`;
-      const ready = job ? S.job.topics || 0 : 0, mine = all.filter(t => t.materialId === m.id).length, wait = !job && m.queued;  // contati adesso: eliminandone uno il numero resta giusto
-      const stat = job ? esc(S.job.message || 'Analisi in corso…') + (ready ? ` · ${plural(ready, 'argomento pronto', 'argomenti pronti')}` : '')
-        : wait ? (S.job ? "in coda: parte da sola quando finisce l'analisi in corso" : "in attesa: premi «Ricava argomenti e grafici»")
-        : m.partial ? `analisi interrotta · ${plural(mine, 'argomento pronto', 'argomenti pronti')}`
-        : m.analyzedAt ? `${plural(mine, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati';
-      const again = m.partial
-        ? `<button class="btn sm pri" type="button" data-act="analyzeResume" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>Riprendi l'analisi</button>`
-        : `<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && (!S.job || !m.analyzedAt) ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button>`;
-      return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + plural(Math.max(1, Math.round(m.chars / 1800)), 'pagina', 'pagine')}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${stat}</span></div>
-      <div class="row">${job ? `${ready && aiReady() ? `<button class="btn sm pri" type="button" data-act="quick" data-id="${esc(s.id)}">Interrogami già</button>` : ''}<button class="btn sm" type="button" data-act="cancelJob">Ferma</button>` : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}${wait && S.job ? `<button class="btn sm" type="button" data-act="unqueue" data-id="${esc(m.id)}">Togli dalla coda</button>` : again}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
-      ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`; }).join('')}</ul>` : `<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>`}
-  </div></section>
-  <section class="band" style="padding-top:0"><div class="wrap">
-    ${realBox(s)}
-    <div class="head"><h2>Argomenti</h2><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>
-    ${all.length ? `${groupNote(s.id)}<div class="tf" role="group" aria-label="Filtro">${Object.entries(F).map(([k, v]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${v[0]} (${all.filter(v[1]).length})</button>`).join('')}</div>
-    ${(gs => gs.map((g, i) => `${gs.length > 1 || s.groups?.[g.ts[0].id] ? `<div class="gh"><h3>${esc(g.name)} <small>(${g.ts.length})</small></h3>${s.groups?.[g.ts[0].id] ? `<button class="linkbtn" type="button" data-act="grpName" data-id="${i}" data-k="${esc(g.name)}" aria-label="Rinomina ${esc(g.name)}">Rinomina</button>` : ''}</div>` : ''}
-    <ul class="topics">${g.ts.map(t => { const open = S.open.has(t.id), figs = topicFigs(t); return `<li>
-      <button class="th" type="button" data-act="toggle" data-id="${esc(t.id)}" aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${esc(status(t))}${t.last != null ? ` · ultima volta ${t.last}/100` : ''}${figs.length ? ` · ${plural(figs.length, 'grafico', 'grafici')}` : ''}${t.gaps?.length ? ` · ${t.gaps.length} lacune` : ''}</small></span>${barHTML(t.attempts ? t.mastery : 0)}<span class="pc">${t.attempts ? (t.mastery || 0) + '%' : '—'}</span></button>
+  const ready = job ? S.job.topics || 0 : 0, mine = all.filter(t => t.materialId === m.id).length, wait = !job && m.queued;  // contati adesso: eliminandone uno il numero resta giusto
+  const stat = job ? esc(S.job.message || 'Analisi in corso…') + (ready ? ` · ${plural(ready, 'argomento pronto', 'argomenti pronti')}` : '')
+    : wait ? (S.job ? "in coda: parte da sola quando finisce l'analisi in corso" : "in attesa: premi «Ricava argomenti e grafici»")
+    : m.partial ? `analisi interrotta · ${plural(mine, 'argomento pronto', 'argomenti pronti')}`
+    : m.analyzedAt ? `${plural(mine, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati';
+  const again = m.partial
+    ? `<button class="btn sm pri" type="button" data-act="analyzeResume" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>Riprendi l'analisi</button>`
+    : `<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && (!S.job || !m.analyzedAt) ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button>`;
+  return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + plural(Math.max(1, Math.round(m.chars / 1800)), 'pagina', 'pagine')}${cut}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${stat}</span></div>
+      <div class="row">${canCut(m) ? `<button class="btn sm" type="button" data-act="lessons" data-id="${esc(m.id)}">Lezioni</button>` : ''}${job ? `${ready && aiReady() ? `<button class="btn sm pri" type="button" data-act="quick" data-id="${esc(m.subjectId)}">Interrogami già</button>` : ''}<button class="btn sm" type="button" data-act="cancelJob">Ferma</button>` : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}${wait && S.job ? `<button class="btn sm" type="button" data-act="unqueue" data-id="${esc(m.id)}">Togli dalla coda</button>` : again}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
+      ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`;
+}
+/* L'elenco: come dividerlo, ricerca e filtri; poi le sezioni con le loro schede. */
+function barsHTML(s, all) {
+  const v = byLesson(s.id), find = all.length > 10;
+  return `<div class="head"><h2>Argomenti</h2><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>
+    ${!all.length ? '' : `${v.can || find ? `<div class="tools">${viewSeg(v)}${find ? `<label class="sr" for="sj-find">Cerca tra gli argomenti</label><input type="text" id="sj-find" class="find" autocomplete="off" placeholder="Cerca un argomento…" value="${esc(S.find)}">` : ''}</div>` : ''}
+    <div class="tf" role="group" aria-label="Filtro">${Object.entries(TF).map(([k, x]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${x[0]} (${all.filter(x[1]).length})</button>`).join('')}</div>`}`;
+}
+function sections(s, all) {  // le sezioni da mostrare, con le schede che passano filtro e ricerca, e se sono aperte
+  const f = plain(S.find.trim()), hit = (t, name) => !f || plain([t.title, name, groupOf(t), ...(t.points || [])].join(' ')).includes(f);
+  const gs = divided(s.id, all).map(g => ({...g, all: g.ts, ts: g.ts.filter((TF[S.tf] || TF.all)[1]).filter(t => hit(t, g.name))})).filter(g => g.ts.length);
+  const hand = f ? S.found : S.secs[s.id] ||= {}, few = !!f || gs.length < 2 || gs.reduce((a, g) => a + g.ts.length, 0) <= FEW_TOPS;
+  return gs.map(g => ({...g, open: hand[g.key] ?? (S.auto[g.key] ??= few)}));
+}
+/* Come partono lo decide la prima volta che si vedono (S.auto): mentre un'analisi aggiunge schede nessuna si chiude sotto gli occhi. */
+const refold = () => { S.found = {}; S.auto = {}; };
+const folds = () => S.view === 'setup' ? S.cfg.find.trim() ? S.found : S.tree[S.cfg.subjectId].g : S.find.trim() ? S.found : S.secs[S.subj] ||= {};  // aperte o chiuse a mano; mentre si cerca, fino alla prossima lettera
+const foldBtn = gs => gs.length > 1 ? `<button class="linkbtn fold" type="button" data-act="fold" data-k="${gs.some(g => g.open) ? 0 : 1}">${gs.some(g => g.open) ? 'Chiudi tutte' : 'Apri tutte'}</button>` : '';
+function listHTML(s, all) {
+  if (!all.length) return `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`;
+  const les = byLesson(s.id).on, gs = sections(s, all), word = sheetWord(s);
+  const own = g => !les && s.groups?.[g.all[0].id], bare = gs.length === 1 && !les && !own(gs[0]);  // una sezione sola senza un nome suo: niente titolo
+  return `${les ? '' : groupNote(s.id)}${foldBtn(gs) ? `<p class="folds">${foldBtn(gs)}</p>` : ''}
+  <div class="secs">${gs.map((g, i) => {
+    const {mastery, due} = tally(g.all), n = g.ts.length, k = esc(g.key), rows = `<ul class="topics">${g.ts.map(t => sheetHTML(t, all, les)).join('')}</ul>`;
+    if (bare) return rows;
+    return `<section class="sec"><div class="gh"><h3><button class="gt" type="button" data-act="sec" data-k="${k}" aria-expanded="${g.open}"><span><b>${esc(g.name)}</b>${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}
+      <small>${n < g.all.length ? `${n} di ` : ''}${plural(g.all.length, ...word)}${due ? ` · ${due} da ripassare` : ''}</small></span>${barHTML(mastery)}<span class="pc">${g.all.some(t => t.attempts) ? mastery + '%' : '—'}</span></button></h3>
+      ${les ? `<button class="btn sm line" type="button" data-act="quickSec" data-k="${k}"${aiReady() ? '' : ' disabled'}>Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>` : own(g) ? `<button class="linkbtn" type="button" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>
+      ${g.open ? rows : ''}</section>`;
+  }).join('')}</div>
+  ${gs.length ? '' : `<p class="mute">Nessun argomento ${S.find.trim() ? 'con queste parole' : 'in questo filtro'}.</p>`}`;
+}
+function sheetHTML(t, all, les) {
+  const open = S.open.has(t.id), figs = topicFigs(t), matName = id => S.materials.get(id)?.name, also = les ? alsoIn(t) : '';
+  return `<li>
+      <button class="th" type="button" data-act="toggle" data-id="${esc(t.id)}" aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${esc(status(t))}${t.last != null ? ` · ultima volta ${t.last}/100` : ''}${figs.length ? ` · ${plural(figs.length, 'grafico', 'grafici')}` : ''}${t.gaps?.length ? ` · ${t.gaps.length} lacune` : ''}${also ? ` · ${esc(also)}` : ''}</small></span>${barHTML(t.attempts ? t.mastery : 0)}<span class="pc">${t.attempts ? (t.mastery || 0) + '%' : '—'}</span></button>
       ${open ? `<div class="tb">
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
         ${figs.length ? `<div><h4>Grafici</h4>${figGrid(figs)}</div>` : ''}
@@ -2374,11 +2504,8 @@ function renderSubject() {
         ${topicReal(t)}
         ${t.questions?.length ? `<div><h4>Domande tipo</h4><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
         <p class="small mute">${t.src === 'programma' ? (t.materials || []).some(matName) ? `Scheda costruita dai manuali e arricchita da «${esc(matName(t.materials.find(matName)))}».` : 'Scheda costruita dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
-        <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button>${all.length >= GROUP_MIN ? `<button class="btn sm" type="button" data-act="grpMove" data-id="${esc(t.id)}">Sposta in un altro argomento</button>` : ''}</div>
-      </div>` : ''}</li>`; }).join('')}</ul>`).join(''))(grouped(tops))}
-    ${tops.length ? '' : '<p class="mute">Nessun argomento in questo filtro.</p>'}` : `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`}
-    <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p>
-  </div></section>`;
+        <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button>${!les && all.length >= GROUP_MIN ? `<button class="btn sm" type="button" data-act="grpMove" data-id="${esc(t.id)}">Sposta in un altro argomento</button>` : ''}</div>
+      </div>` : ''}</li>`;
 }
 /* ================================================================ preparazione: quali domande */
 const MANY_TOPS = 20, REC_TOPS = 8, QTYS = ['gruppo', 'una', 'tutte', 'mie'];  // con più schede si parte da una domanda per argomento: sessanta al primo clic sarebbero troppe
@@ -2394,8 +2521,11 @@ function setupCfg() {
 const setCfg = fields => { S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, auto: undefined, find: '', ...fields}; };
 /* dalla scelta automatica a quella a mano: si parte dalle domande che sarebbero uscite adesso */
 function toHand(c, b) { if (c.qty === 'mie') return; c.items = planOf(c, b).map(x => x.id + '|' + x.item); c.qty = 'mie'; c.auto = false; }
-const matches = (r, f) => !f || (r.t.title + ' ' + groupOf(r.t)).toLowerCase().includes(f) || r.items.some(x => x.q.toLowerCase().includes(f));
-const shown = (c, b) => { const f = c.find.trim().toLowerCase(); return b.groups.map(g => ({...g, rows: g.rows.filter(r => matches(r, f))})).filter(g => g.rows.length); };
+const named = (r, g, f) => plain([r.t.title, g.name, groupOf(r.t)].join(' ')).includes(f);
+const shown = (c, b) => {
+  const f = plain(c.find.trim()), st = S.tree[c.subjectId] ||= {g: {}, t: {}}, hand = f ? S.found : st.g;
+  return b.groups.map(g => ({...g, open: hand[g.key] ?? (S.auto[g.key] ??= !!f || b.rows.length <= FEW_TOPS), rows: g.rows.filter(r => !f || named(r, g, f) || r.items.some(x => plain(x.q).includes(f)))})).filter(g => g.rows.length);
+};
 function rowState(r, c, on) {  // [scelte, disponibili] di una scheda
   const xs = c.mode === 'flash' ? [1] : usable(r, c), n = xs.length;
   if (c.qty === 'mie' && c.mode !== 'flash') return [xs.filter(x => on.has(pickKey(r, x))).length, n];
@@ -2404,15 +2534,15 @@ function rowState(r, c, on) {  // [scelte, disponibili] di una scheda
 function treeHTML(c, b) {
   const hand = c.qty === 'mie' && c.mode !== 'flash', on = new Set(hand ? c.items : c.tops || []), gs = shown(c, b), flat = b.groups.length < 2;
   const total = rows => rows.map(r => rowState(r, c, on)).reduce((a, x) => [a[0] + x[0], a[1] + x[1]], [0, 0]), nOn = rows => rows.filter(r => rowState(r, c, on)[0]).length;
-  const st = S.tree[c.subjectId] ||= {g: {}, t: {}}, f = c.find.trim().toLowerCase(), few = b.rows.length <= 14;
+  const st = S.tree[c.subjectId], f = plain(c.find.trim()), les = b.view.on;
   if (!gs.length) return '<p class="mute">Nessuna domanda con queste parole.</p>';
   const what = b.gaps ? ['lacuna', 'lacune'] : ['domanda', 'domande'];
   const box = (id, data, [k, n]) => `<input type="checkbox" id="${id}" ${data}${k && k === n ? ' checked' : ''}${k && k < n ? ' data-ind' : ''}${n ? '' : ' disabled'}>`;
-  const row = r => {
-    const s = rowState(r, c, on), id = esc(r.t.id), open = c.mode !== 'flash' && r.items.length > 0 && (st.t[r.t.id] ?? !!(f && !(r.t.title + ' ' + groupOf(r.t)).toLowerCase().includes(f)));
+  const row = (r, g) => {
+    const s = rowState(r, c, on), id = esc(r.t.id), open = c.mode !== 'flash' && r.items.length > 0 && (st.t[r.t.id] ?? !!(f && !named(r, g, f)));
     const xs = c.only ? r.items.filter(x => x.k === 'vera') : r.items, nv = r.items.filter(x => x.k === 'vera').length;
     const sub = c.mode === 'flash' ? '' : !r.items.length ? 'la domanda la sceglie il docente' : c.only && !nv ? "nessuna domanda d'esame" : (hand && s[0] ? `<b>${s[0]} di ${xs.length} ${s[0] === 1 ? 'scelta' : 'scelte'}</b>` : plural(xs.length, ...what)) + (nv && !c.only ? ` · ${nv} d'esame` : '');
-    return `<li><div class="tr"><label for="t-${id}">${box('t-' + id, `data-top="${id}"`, s)}<span>${esc(r.t.title)}<small>${[sub, r.t.attempts ? (r.t.mastery || 0) + '%' : 'mai interrogato'].filter(Boolean).join(' · ')}</small></span></label>
+    return `<li><div class="tr"><label for="t-${id}">${box('t-' + id, `data-top="${id}"`, s)}<span>${esc(r.t.title)}<small>${[sub, r.t.attempts ? (r.t.mastery || 0) + '%' : 'mai interrogato', les && esc(alsoIn(r.t))].filter(Boolean).join(' · ')}</small></span></label>
       ${s[1] ? `<button class="linkbtn" type="button" id="so-${id}" data-act="soloT" data-id="${id}" aria-label="Solo ${esc(r.t.title)}">Solo questo</button>` : ''}
       ${c.mode !== 'flash' && xs.length ? `<button class="exp" type="button" id="ex-${id}" data-act="expT" data-id="${id}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Vedi'} le domande di ${esc(r.t.title)}"></button>` : ''}</div>
       ${open && xs.length ? `<ul class="tq">${xs.map((x, i) => {
@@ -2422,15 +2552,15 @@ function treeHTML(c, b) {
       }).join('')}</ul>` : ''}</li>`;
   };
   const every = gs.flatMap(g => g.rows), sumAll = total(every);
-  return `<div class="tr all"><label for="su-all">${box('su-all', '', sumAll)}<span>${f ? 'Tutti quelli trovati' : 'Tutti'}<small>${hand ? `${sumAll[0]} di ${plural(sumAll[1], ...what)}` : `${nOn(every)} di ${plural(every.length, 'sottoargomento', 'sottoargomenti')}`}</small></span></label></div>
+  return `<div class="tr all"><label for="su-all">${box('su-all', '', sumAll)}<span>${f ? 'Tutti quelli trovati' : 'Tutti'}<small>${hand ? `${sumAll[0]} di ${plural(sumAll[1], ...what)}` : `${nOn(every)} di ${plural(every.length, 'sottoargomento', 'sottoargomenti')}`}</small></span></label>${foldBtn(gs)}</div>
   <ul class="tree">${gs.map((g, i) => {
-    const rows = `<ul>${g.rows.map(row).join('')}</ul>`; if (flat) return `<li class="flat">${rows}</li>`;
-    const sum = total(g.rows), open = f ? true : st.g[g.name] ?? few, nq = g.rows.reduce((a, r) => a + (c.only ? r.items.filter(x => x.k === 'vera') : r.items).length, 0);
+    const rows = `<ul>${g.rows.map(r => row(r, g)).join('')}</ul>`; if (flat) return `<li class="flat">${rows}</li>`;
+    const sum = total(g.rows), {open} = g, k = esc(g.key), nq = g.rows.reduce((a, r) => a + (c.only ? r.items.filter(x => x.k === 'vera') : r.items).length, 0);
     const on1 = nOn(g.rows);
-    return `<li class="tg"><div class="tr"><label for="g-${i}">${box('g-' + i, `data-grp="${esc(g.name)}"`, sum)}<span><em class="lv">Argomento</em><b>${esc(g.name)}</b><small>${plural(g.rows.length, 'sottoargomento', 'sottoargomenti')}${c.mode === 'flash' ? '' : ' · ' + plural(nq, ...what)}${sum[0] && sum[0] < sum[1] ? ` · ${hand ? plural(sum[0], 'scelta', 'scelte') : `${on1} ${on1 === 1 ? 'spuntato' : 'spuntati'}`}` : ''}</small></span></label>
-      ${hand ? `<button class="linkbtn" type="button" id="u1-${i}" data-act="oneG" data-k="${esc(g.name)}" aria-label="Una a caso per ogni sottoargomento di ${esc(g.name)}">Una per ognuno</button>` : ''}
-      <button class="linkbtn" type="button" id="sg-${i}" data-act="soloG" data-k="${esc(g.name)}" aria-label="Solo ${esc(g.name)}">Solo questo</button>
-      <button class="exp" type="button" id="eg-${i}" data-act="expG" data-k="${esc(g.name)}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Apri'} ${esc(g.name)}"></button></div>${open ? rows : ''}</li>`;
+    return `<li class="tg"><div class="tr"><label for="g-${i}">${box('g-' + i, `data-grp="${k}"`, sum)}<span>${les ? '' : '<em class="lv">Argomento</em>'}<b>${esc(g.name)}${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}</b><small>${plural(g.rows.length, 'sottoargomento', 'sottoargomenti')}${c.mode === 'flash' ? '' : ' · ' + plural(nq, ...what)}${sum[0] && sum[0] < sum[1] ? ` · ${hand ? plural(sum[0], 'scelta', 'scelte') : `${on1} ${on1 === 1 ? 'spuntato' : 'spuntati'}`}` : ''}</small></span></label>
+      ${hand ? `<button class="linkbtn" type="button" id="u1-${i}" data-act="oneG" data-k="${k}" aria-label="Una a caso per ogni sottoargomento di ${esc(g.name)}">Una per ognuno</button>` : ''}
+      <button class="linkbtn" type="button" id="sg-${i}" data-act="soloG" data-k="${k}" aria-label="Solo ${esc(g.name)}">Solo questo</button>
+      <button class="exp" type="button" id="eg-${i}" data-act="expG" data-k="${k}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Apri'} ${esc(g.name)}"></button></div>${open ? rows : ''}</li>`;
   }).join('')}</ul>`;
 }
 function sumHTML(c, b) {
@@ -2446,32 +2576,32 @@ function sumHTML(c, b) {
     ${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}${aiReady() ? '' : '<p class="small">Collega prima un\'AI dalle Impostazioni.</p>'}
     <dl><dt>Modalità</dt><dd>${esc(m.name)}</dd>${flash || b.gaps ? '' : `<dt>Domande d'esame</dt><dd id="su-real">${nv ? `${nv} su ${plan.length}` : 'nessuna'}</dd>`}<dt>Sottoargomenti</dt><dd id="su-tops">${tops.length}${nfig ? ` (${plural(nfig, 'grafico', 'grafici')})` : ''}</dd><dt>Docente</dt><dd>${esc((STYLES[c.style] || STYLES.equilibrato)[0])}</dd><dt>AI</dt><dd>${aiReady() ? esc(aiName()) : 'non collegata'}</dd><dt>Voce</dt><dd>${S.settings.tts && (synth || voiceChain().length) ? (voiceChain().length ? esc(nowVoice()) : 'quella del browser <button class="linkbtn" type="button" data-act="voiceHelp">Metti una voce naturale</button>') : 'solo testo'}</dd><dt>Risposte</dt><dd>${SR ? 'a voce o scritte' : 'scritte (dettatura: usa Chrome)'}</dd></dl>`;
 }
-function drawSetup() {  // elenco e riepilogo: si ridisegnano da soli mentre si cerca, senza perdere il cursore
+const drawSetup = () => steady($('#v-setup'), fillSetup);
+function fillSetup() {  // elenco e riepilogo: si ridisegnano da soli mentre si cerca, senza perdere il cursore
   const c = S.cfg, b = bank(c.subjectId, c.mode);
-  $('#su-tree').innerHTML = b.rows.length ? groupNote(c.subjectId) + treeHTML(c, b) : '<p class="mute">Questa materia non ha ancora argomenti: aggiungi materiale o il programma.</p>';
+  $('#su-tree').innerHTML = b.rows.length ? (b.view.on ? '' : groupNote(c.subjectId)) + treeHTML(c, b) : '<p class="mute">Questa materia non ha ancora argomenti: aggiungi materiale o il programma.</p>';
   $$('#su-tree [data-ind]').forEach(x => { x.indeterminate = true; });
   $('#su-sum').innerHTML = sumHTML(c, b);
 }
 function renderSetup(force) {
   const el = $('#v-setup');
   if (!force && busyField('setup')) return;
-  const fid = document.activeElement?.id;
   if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico…</p></div></div>'; return; }
   const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
   if (!subs.length) { el.innerHTML = '<div class="band"><div class="wrap"><h1>Nuova interrogazione</h1><p style="margin:12px 0 18px">Prima crea una materia e aggiungi il materiale.</p><button class="btn pri" type="button" data-go="home">Vai alle materie</button></div></div>'; return; }
-  const c = setupCfg(), b = bank(c.subjectId, c.mode), many = b.groups.length > 1;
+  const c = setupCfg(), b = bank(c.subjectId, c.mode), many = b.groups.length > 1, grp = b.view.on ? 'lezione' : 'argomento';
   queueMicrotask(() => groupSync(c.subjectId));
   if (c.auto) c.qty = many && b.rows.length > MANY_TOPS ? 'gruppo' : 'una'; else if (c.qty === 'gruppo' && !many) c.qty = 'una';
   if (!b.nReal) c.only = false;  // qui la casella «Solo domande d'esame» non c'è: accesa da prima lascerebbe l'elenco vuoto
   const flash = c.mode === 'flash', nAll = planOf({...c, qty: 'tutte', tops: null}, b).length;
-  const noGaps = c.mode === 'lacune' && !b.gaps, one = `Una ${b.gaps ? 'lacuna' : 'domanda'} a caso per ogni ${c.qty === 'gruppo' ? 'argomento' : 'sottoargomento'}`;
+  const noGaps = c.mode === 'lacune' && !b.gaps, one = `Una ${b.gaps ? 'lacuna' : 'domanda'} a caso per ogni ${c.qty === 'gruppo' ? grp : 'sottoargomento'}`;
   // le regole di pickOne, planOf, planFlash e mix: se cambiano quelle, cambia anche qui
   const rule = flash ? ['Domande brevi a caso, dai punti e dai grafici dei sottoargomenti spuntati.', '']
     : c.qty === 'tutte' ? [`Tutte le ${b.gaps ? 'lacune' : 'domande'} dei sottoargomenti spuntati, una volta sola.`, c.mode === 'esame' ? 'In Esame arrivano in ordine sparso.' : '']
     : c.qty === 'mie' ? [`Solo le ${b.gaps ? 'lacune' : 'domande'} che spunti tu.`, `Apri un sottoargomento per vederle.`]
     : b.gaps ? [one + '.', ''] : [one + ', prima quelle mai fatte.', `${b.nReal && !c.only ? "Tra le mai fatte, per prime quelle d'esame. " : ''}Se le hai già fatte tutte, torna quella fatta da più tempo.`];
   const seg = (label, act, cur, xs) => `<div class="seg2" role="group" aria-label="${label}">${xs.map(([k, v, id]) => `<button type="button" id="${id}" data-act="${act}" data-k="${k}" aria-pressed="${String(cur) === String(k)}">${v}</button>`).join('')}</div>`;
-  el.innerHTML = `<section class="band"><div class="wrap setup"><div>
+  steady(el, () => { el.innerHTML = `<section class="band"><div class="wrap setup"><div>
     <h1>Nuova interrogazione</h1>
     <label class="lbl" for="su-subj">Materia</label>
     <select id="su-subj">${subs.map(s => `<option value="${esc(s.id)}"${s.id === c.subjectId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -2480,9 +2610,9 @@ function renderSetup(force) {
     ${noGaps ? "<p class=\"small mute\" style=\"margin-top:8px\">Nessuna lacuna registrata in questa materia: prima fai un'interrogazione. Intanto scegli tra le domande normali.</p>" : ''}
     <h2 class="lbl qh">${b.gaps ? 'Lacune da riprendere' : 'Domande'}</h2>
     ${flash ? seg('Numero di domande', 'nq', c.n, [8, 12, 16, 20, 30, 40].map(n => [n, n, 'nn-' + n]))
-      : seg('Quali domande', 'qty', c.qty, [...(many ? [['gruppo', 'Una per argomento', 'qt-gruppo']] : []), ['una', 'Una per sottoargomento', 'qt-una'], ['tutte', `Tutte (${nAll})`, 'qt-tutte'], ['mie', 'Le scelgo io', 'qt-mie']])}
+      : seg('Quali domande', 'qty', c.qty, [...(many ? [['gruppo', 'Una per ' + grp, 'qt-gruppo']] : []), ['una', 'Una per sottoargomento', 'qt-una'], ['tutte', `Tutte (${nAll})`, 'qt-tutte'], ['mie', 'Le scelgo io', 'qt-mie']])}
     <p class="rule" id="su-why"><b>${rule[0]}</b> ${rule[1]}</p>
-    ${b.rows.length ? `<div class="tools">${b.gaps ? '' : `<button class="btn sm" type="button" id="tl-rec" data-act="topsRec">Consigliati oggi</button>`}
+    ${b.rows.length ? `<div class="tools">${viewSeg(b.view)}${b.gaps ? '' : `<button class="btn sm" type="button" id="tl-rec" data-act="topsRec">Consigliati oggi</button>`}
       ${!flash && b.nReal ? `<label class="check"><input type="checkbox" id="su-only"${c.only ? ' checked' : ''}> Solo domande d'esame (${b.nReal})</label>` : ''}
       ${b.rows.length > 10 ? `<label class="sr" for="su-find">Cerca tra argomenti e domande</label><input type="text" id="su-find" class="find" autocomplete="off" placeholder="Cerca…" value="${esc(c.find)}">` : ''}</div>` : ''}
     <div id="su-tree"></div>
@@ -2490,11 +2620,9 @@ function renderSetup(force) {
     <p class="lbl">Docente</p>${seg('Docente', 'style', c.style, Object.entries(STYLES).map(([k, v]) => [k, v[0], 'sy-' + k]))}
     <p class="lbl">Ritmo</p>${seg('Ritmo', 'tier', c.tier === 'default' ? 'default' : 'quick', [['quick', 'Rapido', 'ti-quick'], ['default', 'Accurato', 'ti-default']])}
     <p class="small mute" style="margin-top:8px">Rapido risponde subito, come una conversazione. Accurato ragiona prima di ogni battuta: più lento, giudizi più fini.</p>
-  </div><aside class="ssum wine" id="su-sum" aria-label="Riepilogo"></aside></div></section>`;
-  drawSetup();
-  if (fid) document.getElementById(fid)?.focus();
+  </div><aside class="ssum wine" id="su-sum" aria-label="Riepilogo"></aside></div></section>`; fillSetup(); });
 }
-/* spunta o toglie una scheda, un argomento o una domanda */
+/* spunta o toglie una scheda, una lezione, un argomento o una domanda */
 function tick(rows, on) {
   const c = S.cfg, b = bank(c.subjectId, c.mode), ids = new Set(rows.map(r => r.t.id)); c.auto = false;
   if (c.qty === 'mie' && c.mode !== 'flash') { const keys = b.rows.filter(r => ids.has(r.t.id)).flatMap(r => usable(r, c).map(x => pickKey(r, x))), has = new Set(c.items); keys.forEach(k => on ? has.add(k) : has.delete(k)); c.items = [...has]; }
@@ -2506,7 +2634,7 @@ function solo(rows) {
   if (c.qty === 'mie' && c.mode !== 'flash') c.items = []; else { c.tops = []; if (rows.length === 1 && c.qty !== 'mie') c.qty = 'tutte'; }  // una scheda sola: si vogliono le sue domande, non una a caso
   tick(rows, true);
 }
-const grpRows = k => { const c = S.cfg; return shown(c, bank(c.subjectId, c.mode)).find(g => g.name === k)?.rows || []; };
+const grpRows = k => { const c = S.cfg; return shown(c, bank(c.subjectId, c.mode)).find(g => g.key === k)?.rows || []; };
 function setLine(text, streaming) { const p = $('#ss-line'); p.textContent = text || ''; p.classList.toggle('typing', !!streaming); }
 function showFig(fid) {
   const f = fid && S.figures.get(fid), box = $('#ss-fig');
@@ -2678,10 +2806,10 @@ async function copyReport(d) {
 }
 
 /* ================================================================ azioni */
-function quick(sid, mode, ids) {
+function quick(sid, mode, ids, only) {
   const subj = S.subjects.get(sid); if (!subj) return;
   const m = MODES[mode] ? mode : 'esame', c = {subjectId: sid, mode: m, qty: 'una', only: false, items: [], n: MODES[m].n, style: subj.style || 'equilibrato', tier: S.settings.tier};
-  c.tops = ids || recommend(sid, m, m === 'flash' ? 6 : MODES[m].n);
+  c.tops = ids || recommend(sid, m, m === 'flash' ? 6 : MODES[m].n, only);
   if (m === 'lacune') { c.qty = 'tutte'; if (c.tops.length > 1) c.cap = 8; }
   else if (ids && m !== 'flash') { c.qty = 'tutte'; c.only = bank(sid, m).rows.some(r => ids.includes(r.t.id) && r.items.filter(x => x.k === 'vera').length > 1); c.fill = 2; }  // su una scheda sola: tutte le vere, o quelle pronte
   else if (m !== 'flash') { c.fill = MODES[m].n; if (c.tops.length < c.fill) { c.qty = 'tutte'; c.cap = c.fill; } }
@@ -2898,8 +3026,42 @@ const ACT = {
     if (!await ask(`Eliminare «${m.name}» e i suoi grafici?${lost ? ` ${lost === 1 ? 'Va via 1 argomento' : `Vanno via ${lost} argomenti`}${done ? `, ${done === 1 ? 'uno già studiato' : `${done} già studiati`}` : ''}.` : ''}${shared.length ? ` ${shared.length === 1 ? `«${shared[0].title}» resta, perché ne parla` : `${shared.length} argomenti restano, perché ne parla`} anche altro materiale.` : ''}`, 'Elimina')) return;
     await del('materials', id); await loadState(); schedule();
   },
-  toggle: (b, id) => { S.open.has(id) ? S.open.delete(id) : S.open.add(id); renderSubject(); document.querySelector(`[data-act=toggle][data-id="${CSS.escape(id)}"]`)?.focus(); },
-  tf: b => { S.tf = b.dataset.k; renderSubject(); },
+  toggle: (b, id) => { S.open.has(id) ? S.open.delete(id) : S.open.add(id); b.focus(); renderSubject(); },  // Safari non mette il cursore sul pulsante premuto
+  // sezioni: aprirne una, tutte, interrogare su una lezione, cambiare il modo di dividere
+  sec: b => { b.focus(); folds()[b.dataset.k] = b.getAttribute('aria-expanded') !== 'true'; renderSubject(); },
+  fold: b => {
+    const c = S.cfg, setup = S.view === 'setup', s = S.subjects.get(S.subj), hand = folds();
+    for (const g of setup ? shown(c, bank(c.subjectId, c.mode)) : sections(s, topicsOf(s.id))) hand[g.key] = b.dataset.k === '1';
+    b.focus(); setup ? drawSetup() : renderSubject();
+  },
+  quickSec: b => quick(S.subj, 'esame', null, divided(S.subj, topicsOf(S.subj)).find(g => g.key === b.dataset.k)?.ts.map(t => t.id) || []),
+  view: b => { const setup = S.view === 'setup'; b.focus(); refold(); patch('subjects', setup ? S.cfg.subjectId : S.subj, {view: b.dataset.k}); setup ? renderSetup(true) : renderSubject(); },
+  matsAll: b => { S.matsOpen = S.matsOpen === S.subj ? null : S.subj; b.focus(); renderSubject(); },
+  analyzeAll: async () => {
+    const todo = [...S.materials.values()].filter(m => m.subjectId === S.subj && m.id !== S.job?.materialId && toRead(m) && !(m.queued && S.job)), pos = (S.sections[S.subj] || []).map(x => x.mat);
+    for (const [k, m] of todo.sort((a, b) => pos.indexOf(a.id) - pos.indexOf(b.id)).entries()) await patch('materials', m.id, {queued: Date.now() + k});
+    if (!S.job) runQueue();
+  },
+  lessons: (b, id) => modalLessons([id]),
+  lessonsNew: () => { toast(''); modalLessons(S.fresh); },
+  lsMerge: async (b, id) => {
+    const ls = lessonsOf(S.materials.get(id)), prev = ls[ls.findIndex(x => x.k === b.dataset.k) - 1];
+    if (await lessonOp(id, {op: 'merge', k: b.dataset.k}, b)) { drawLessons(); $(`#ls-body [data-ls="${id}"][data-k="${prev?.k}"]`)?.focus({preventScroll: true}); }
+  },
+  lsSplit: async (b, id) => {
+    const page = Number($(`#ls-body [data-cut="${id}"]`).value);
+    if (!await lessonOp(id, {op: 'split', page}, b)) return;
+    drawLessons();
+    const x = lessonsOf(S.materials.get(id)).find(x => x.page === page && !x.at), i = x && $(`#ls-body [data-ls="${id}"][data-k="${x.k}"]`);
+    if (i) { i.focus(); i.select(); }  // il nome della lezione nuova si scrive subito
+  },
+  lsReset: async (b, id) => {  // «Non dividere» e «Cerca le lezioni da capo» buttano via le correzioni: allora chiedono prima
+    const op = b.dataset.k, ids = $('#ls-body').dataset.ids.split(' '), m = S.materials.get(id), lose = m?.lessons?.hand && lessonsOf(m).length;
+    if (lose && !await ask('In questo file hai corretto le lezioni a mano: nomi e divisioni si perdono.', b.textContent)) { modalLessons(ids); return; }
+    if (lose) modalLessons(ids);
+    if (await lessonOp(id, {op}, lose ? null : b)) drawLessons();
+  },
+  tf: b => { S.tf = b.dataset.k; refold(); renderSubject(); },
   // argomenti: rinominare quello che contiene più schede, o spostare una scheda
   grpName: b => modalGroup(`Rinomina «${b.dataset.k}»`, b.dataset.k, topicsOf(S.subj).filter(t => groupOf(t) === b.dataset.k), false),
   grpMove: (b, id) => { const t = S.topics.get(id); if (t) modalGroup(`In quale argomento va «${t.title}»?`, groupOf(t), [t], true); },
@@ -2920,8 +3082,8 @@ const ACT = {
   soloT: (b, id) => { const r = bank(S.cfg.subjectId, S.cfg.mode).rows.find(x => x.t.id === id); if (r) solo([r]); },
   soloG: b => solo(grpRows(b.dataset.k)),
   oneG: b => { const c = S.cfg, rows = grpRows(b.dataset.k), ids = new Set(rows.map(r => r.t.id)); c.items = c.items.filter(k => !ids.has(k.split('|')[0])).concat(rows.filter(r => usable(r, c).length).map(r => pickKey(r, pickOne(usable(r, c))))); renderSetup(true); },
-  expT: (b, id) => { S.tree[S.cfg.subjectId].t[id] = b.getAttribute('aria-expanded') !== 'true'; drawSetup(); $('#' + CSS.escape(b.id))?.focus(); },
-  expG: b => { S.tree[S.cfg.subjectId].g[b.dataset.k] = b.getAttribute('aria-expanded') !== 'true'; drawSetup(); $('#' + CSS.escape(b.id))?.focus(); },
+  expT: (b, id) => { S.tree[S.cfg.subjectId].t[id] = b.getAttribute('aria-expanded') !== 'true'; b.focus(); drawSetup(); },
+  expG: b => { folds()[b.dataset.k] = b.getAttribute('aria-expanded') !== 'true'; b.focus(); drawSetup(); },
   nq: b => { S.cfg.n = +b.dataset.k; renderSetup(true); },
   free: b => { S.cfg.free = b.dataset.k === '1'; renderSetup(true); },
   style: b => { S.cfg.style = b.dataset.k; renderSetup(true); },
@@ -3084,6 +3246,7 @@ document.addEventListener('change', e => {
   else if (t.id === 'h-files') { const fs = [...t.files]; t.value = ''; if (fs.length) startFiles(fs); }
   else if (t.id === 'rq-files') { const fs = [...t.files]; t.value = ''; if (fs.length) realFiles(fs); }
   else if (t.dataset.rp !== undefined && t.type === 'checkbox') realCount();
+  else if (t.dataset.ls) { const x = lessonsOf(S.materials.get(t.dataset.ls)).find(x => x.k === t.dataset.k), name = t.value.trim(); if (x && !name) t.value = x.name; else if (x && name !== x.name) lessonOp(t.dataset.ls, {op: 'rename', k: x.k, name}); }
   else if (t.id === 'su-only') { S.cfg.only = t.checked; renderSetup(true); }
   else if (t.id === 'su-all') tick(shown(S.cfg, bank(S.cfg.subjectId, S.cfg.mode)).flatMap(g => g.rows), t.checked);
   else if (t.dataset.top) { const r = bank(S.cfg.subjectId, S.cfg.mode).rows.find(x => x.t.id === t.dataset.top); if (r) tick([r], t.checked); }
@@ -3125,8 +3288,17 @@ $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
 $('#m-body').addEventListener('input', e => { if (e.target.classList.contains('rp-t')) realCount(); });
-$('#v-setup').addEventListener('input', e => { if (e.target.id === 'su-find') { S.cfg.find = e.target.value; drawSetup(); } });
-$('#modal').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'rq-url') { e.preventDefault(); ACT.realLink(); } });
+$('#v-setup').addEventListener('input', e => { if (e.target.id === 'su-find') { S.cfg.find = e.target.value; refold(); drawSetup(); } });
+$('#v-subject').addEventListener('input', e => {
+  if (e.target.id !== 'sj-find') return;
+  S.find = e.target.value; refold();
+  const s = S.subjects.get(S.subj); if (s) steady($('#v-subject'), () => fill($('#sj-list'), listHTML(s, topicsOf(s.id))));
+});
+$('#modal').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'rq-url') { e.preventDefault(); ACT.realLink(); }
+  if (e.target.dataset.cut) { e.preventDefault(); $(`#ls-body [data-act=lsSplit][data-id="${e.target.dataset.cut}"]`).click(); }
+});
 $('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
 $('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? La fascia di voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });

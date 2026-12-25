@@ -31,7 +31,7 @@ input,progress{accent-color:var(--violet)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .row.end{justify-content:flex-end}
-input[type=text],input[type=password],input[type=url],input:not([type]),textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
+input[type=text],input[type=password],input[type=url],input[type=number],input:not([type]),textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
 textarea{resize:vertical;line-height:1.5}
 code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-size:14px}
 .code{display:block;padding:10px 12px;border-radius:10px;background:var(--pink);overflow-x:auto;white-space:pre}
@@ -48,6 +48,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .sess-chip{font-size:13px;font-weight:800;min-height:32px;padding:5px 12px;border-radius:999px;border:0;background:var(--hot);color:var(--on-hot)}
 @media(max-width:620px){.top nav{margin-left:0;width:100%;justify-content:space-between}.top nav button{padding:8px 7px}}
 .note{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;width:max-content;max-width:min(92vw,640px);padding:10px 16px;border:2px solid var(--ink);border-radius:12px;background:var(--pink);box-shadow:var(--sh);font-size:15px;pointer-events:none}
+.note .linkbtn{pointer-events:auto;color:inherit}
 .note.warn{background:var(--hot);color:var(--on-hot)}
 #alert{z-index:70}
 .errbox{border:2px solid var(--hot);border-radius:14px;padding:12px 14px;margin-bottom:14px;background:var(--card)}#a-body .errbox{border:0;padding:0;margin:0;background:none}
@@ -127,6 +128,28 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .tf button{min-height:38px;padding:6px 13px;border-radius:999px;border:1.5px solid var(--line);background:none;font-weight:700;font-size:14px}
 .tf button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .topics{list-style:none;display:grid;gap:6px}
+/* come dividere l'elenco: per lezione o per argomento */
+.vsw{display:inline-flex;border:2px solid var(--edge);border-radius:999px;overflow:clip}
+.vsw button{min-height:38px;padding:6px 16px;border:0;background:none;font-weight:800;font-size:15px}
+.vsw button[aria-pressed=true]{background:var(--wine);color:#fff}
+.vsw button:focus-visible{outline-offset:-4px;border-radius:999px}
+/* sezioni (lezioni o argomenti): una fascia che si apre sulle sue schede */
+.secs{display:grid;gap:8px}
+.sec{border:2px solid var(--fascia);border-radius:16px;overflow:clip;background:var(--card)}
+.sec .topics{padding:8px}
+.gh{--hot:#ff7a52;--mid:#ffb25a;--ok:#3ee0a0;display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;padding-right:12px;background:var(--fascia);color:#fff}
+.gh .bar{background:rgba(255,255,255,.22)}.gh .btn{min-width:228px}
+.gh h3{flex:1 1 320px;font:inherit;letter-spacing:0}
+.gh .linkbtn{color:inherit;font-size:14px;min-height:36px}
+.gt{width:100%;min-height:58px;display:grid;grid-template-columns:auto minmax(0,1fr) 110px 46px;gap:4px 14px;align-items:center;padding:8px 0 8px 14px;border:0;background:none;color:inherit;text-align:left}
+.gt b{font:800 19px/1.25 Bricolage,"Segoe UI",system-ui,sans-serif}
+.gt small{font-size:13px}.gt span>small:last-child{display:block}
+.gt .pc{font-weight:800;text-align:right}
+.gt:focus-visible,.gh .btn:focus-visible,.gh .linkbtn:focus-visible{outline-color:#fff;outline-offset:-3px;border-radius:14px}
+.gf,.tr b .gf{display:inline-block;font:500 13px/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;opacity:.9}
+.folds{text-align:right;margin-bottom:6px}
+.msum{margin-bottom:10px}.msum p{margin:0}
+#v-subject,#v-setup{overflow-anchor:none}
 .th{width:100%;display:grid;grid-template-columns:minmax(0,1fr) 150px 52px;gap:8px 14px;align-items:center;text-align:left;padding:12px 14px;border:0;border-radius:14px;background:var(--pink)}
 .th b{display:block}
 .th small{display:block;color:var(--mute);font-size:13px}
@@ -143,6 +166,8 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .fig.off{opacity:.5}
 .empty{padding:22px;border:2px dashed var(--line);border-radius:18px;display:grid;gap:12px;justify-items:start}
 @media(max-width:620px){.sh{grid-template-columns:1fr}.th{grid-template-columns:minmax(0,1fr) 52px}.th .bar{grid-column:1/-1;order:3}}
+
+@media(max-width:620px){.gt{grid-template-columns:auto minmax(0,1fr) 46px;min-height:0}.gt .bar{display:none}.gh .btn{min-width:0;min-height:32px;padding:3px 12px}.gh .btn,.gh .linkbtn{margin:0 0 10px 38px}}
 
 /* preparazione */
 .setup{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
@@ -175,15 +200,14 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .tree ul ul,.tg>ul,.flat>ul{gap:0}.tg>ul{margin:8px 8px 10px 26px;border-left:4px solid var(--fascia);padding-left:6px}
 .tree ul>li>.tr{font-weight:700}.tree ul>li+li>.tr{border-top:1px solid var(--line)}.tree ul>li>.tr label:hover span{text-decoration:underline;text-decoration-thickness:1px}
 .exp{width:38px;height:38px;flex:none;border:0;border-radius:50%;background:none;color:inherit;display:grid;place-items:center}
-.exp::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s}
-.exp[aria-expanded=true]::before{transform:rotate(-135deg) translate(-2px,-2px)}
+.exp::before,.gt::before{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s}
+.exp[aria-expanded=true]::before,.gt[aria-expanded=true]::before{transform:rotate(-135deg) translate(-2px,-2px)}
 .exp:hover{background:var(--line)}
 .tree .tq{margin:0 0 10px 34px;padding-left:10px;border-left:2px dashed var(--mute);gap:0}
 @media(max-width:560px){.tg>ul{margin-left:12px}.tree .tq{margin-left:18px}.tr label{flex-basis:calc(100% - 52px);padding-left:8px}.tr .linkbtn{order:1;margin-left:40px}}
 .tq label{min-height:42px;padding-block:5px;font-size:15px}.ql{position:relative;padding:5px 4px 5px 32px;font-size:15px}.ql::before{content:"";position:absolute;left:14px;top:14px;width:6px;height:6px;border-radius:50%;background:var(--mute)}
 .tq em{font-style:normal;font-size:12px;white-space:nowrap}
 .pill.vera{background:var(--hot);color:var(--on-hot)}
-.gh{display:flex;gap:12px;align-items:baseline;margin:22px 0 8px}.gh h3{font-size:20px}.gh small{font-weight:500;color:var(--mute);font-size:15px}.gh .linkbtn{font-size:13px}
 .su-big{display:flex;align-items:center;gap:14px}.su-big b{font:800 64px/1 Bricolage,"Segoe UI",system-ui,sans-serif}.su-big span{font-weight:800;font-size:19px;line-height:1.25}.su-big small{display:block;font-weight:500;font-size:15px;opacity:.9}
 .ssum{border-radius:24px;padding:24px;position:sticky;top:76px;display:grid;gap:16px}
 .ssum h2{font-size:30px}
@@ -304,6 +328,10 @@ th{font-size:14px;color:var(--mute)}
 .sheet details.opt{display:grid;gap:10px}
 .sheet details.opt summary{cursor:pointer;font-weight:700;min-height:32px}
 .sheet details.opt[open]>*+*{margin-top:10px}
+.les{display:grid;gap:8px;padding:12px 0;border-top:1.5px solid var(--line)}.les ol{list-style:none;padding:0;display:grid;gap:6px}
+.les li{display:grid;grid-template-columns:minmax(0,1fr) 116px 150px;gap:4px 12px;align-items:center}.les li .linkbtn{grid-column:3;font-size:13px;min-height:36px;text-align:left}
+.sheet .les-p{display:flex;align-items:center;gap:8px;font-weight:500}.les-p input{width:90px;min-height:38px;padding:6px 10px}
+@media(max-width:620px){.les li{grid-template-columns:auto minmax(0,1fr)}.les li input{grid-column:1/-1}.les li .linkbtn{grid-column:2;text-align:right}}
 .flist{list-style:none;display:grid;gap:4px;font-size:14px}
 .presets{display:flex;flex-wrap:wrap;gap:8px}
 .fmsg{min-height:1.4em;color:var(--mute);font-size:14px}
