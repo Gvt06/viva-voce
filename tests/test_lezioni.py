@@ -164,6 +164,11 @@ libro.sort(key=lambda m: (m[2], m[0]))
 ok(nomi(cerca([[righe]] * 300, libro)) == [f"Capitolo {k}" for k in range(1, 21)], "un manuale in due parti enormi si divide nei suoi capitoli")
 ok(nomi(cerca([[righe]] * 120, [m for m in libro if m[2] <= 120 and m[0] > 1])) == [f"Capitolo {k}" for k in range(1, 9)], "e non nei paragrafi")
 
+punti = "." * 150
+voci = [[f"{x} {punti} {4 * k}" for x in (f"Lezione {k} – Tema {k}", "Introduzione", "Anatomia", "Fisiologia", "Clinica", "Terapia")] for k in range(1, 11)]
+ls = cerca([["Sbobine di Fisiologia"], sum(voci[:6], []), sum(voci[6:], []), *[x for k in range(1, 11) for x in ([f"Lezione {k} – Tema {k}", righe], [righe], [righe], [righe])]])
+ok(nomi(ls) == [f"Lezione {k}: Tema {k}" for k in range(1, 11)], f"il sommario automatico di Word, pieno di puntini, non è una «Parte iniziale»: {nomi(ls)[:2]}")
+
 print("altri casi difficili")
 ls = cerca([x for k in range(1, 5) for x in ([f"Lezione {k}", "Cardiologia"], ["Programma", *[f"Lezione {j}: tema {j}" for j in range(1, 5)]], [righe], [righe])])
 ok(pagine(ls) == [1, 5, 9, 13], f"il programma ripetuto all'inizio di ogni lezione: {pagine(ls)}")
@@ -538,7 +543,7 @@ try:
 finally:
     lezioni.arrange = sano
 ok(len(st["materials"]) == 9 and st["sections"] == {} and not K.arrange()["places"], "se le lezioni non si calcolano, i dati si aprono lo stesso")
-t0 = time.time()
+t0 = time.process_time()  # non l'orologio: con il PC carico la prova falliva senza motivo
 puntini = "a" + ". " * 20000 + "x"
 giorno = datetime.date(1990, 1, 1)
 lezioni.find([RIGA] * 5, [[1, puntini, 1], [1, puntini, 3]], True)
@@ -547,7 +552,7 @@ lezioni.find(["\n".join(f"Titolo {k}\n{RIGA}" for k in range(3000))], [[1, f"Tit
 for x in ("data", "Lezione", "Lezione n", "caso", "Fisiologia - Lezione", "12 ottobre", "(", "V"):
     lezioni.find(["\n".join(f"{x}{c * 100000}x" for c in (" ", ".", ": ", "# "))], [(1, x + " " * 100000 + "x", 0)], False)
 lezioni.find([("Lezione 1\n" + "x " * 200 + "\nLezione 2\n" + "x " * 200 + "\n") * 4000], [], False)
-dt = time.time() - t0
+dt = time.process_time() - t0
 ok(dt < 6, f"puntini, date, titoli e numeri a migliaia: {dt:.1f} s")
 w = K.ingest("s", "Appunti.docx", word(["Lezione 1", tema("Alfa", "il primo punto della prima lezione"), *[RIGA] * 30, "Lezione 2", tema("Beta", "il primo punto della seconda lezione"), *[RIGA] * 30]))["material"]
 analizza(K, w["id"])

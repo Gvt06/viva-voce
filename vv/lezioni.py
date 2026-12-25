@@ -279,7 +279,7 @@ def _marks(marks, pages: list[str], paged: bool) -> list[tuple[int, str, int, in
 class _Text:
     """Il testo intero come una riga sola: serve a misurare quanto c'è tra un indizio e l'altro."""
     def __init__(self, pages: list[str], paged: bool):
-        self.paged, self.start, tot = paged, [], 0
+        self.pages, self.paged, self.start, tot = pages, paged, [], 0
         for p in pages:
             self.start.append(tot)
             tot += len(p)
@@ -482,7 +482,8 @@ def find(pages: list[str], marks=(), paged: bool = True, name: str = "") -> list
 def _build(seq: list[Cue], index: list[Cue], text: _Text) -> list[dict]:
     first = seq[0]
     listed = {c.page for c in index} if text.paged else set()  # l'indice non è testo della lezione
-    intro = text.pos(first) - sum(text.start[p + 1] - text.start[p] for p in listed if p < first.page)
+    before = [text.pages[p] for p in range(first.page) if p not in listed] + [text.pages[first.page][:first.at]]
+    intro = sum(len(re.sub(r"[.…·_\s]{4,}", " ", x)) for x in before)  # i puntini di un sommario non sono testo
     if intro >= INTRO:
         # se l'indice parla della lezione prima della prima trovata, il pezzo iniziale è quella
         known = next((c for c in index if c.key == first.key - 1 and text.pos(c) < text.pos(first)), None)

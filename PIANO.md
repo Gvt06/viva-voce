@@ -61,11 +61,14 @@ Revisione ECC (motore, interfaccia, sicurezza), tutto corretto e con un collaudo
 - La ricerca spariva scendendo sotto le undici schede, con il filtro ancora acceso; rinominando un argomento si chiudeva quello che si leggeva; «Apri tutte» perdeva il cursore della tastiera; nel mezzo di una scheda lunga la pagina saltava quando arrivava una lezione nuova.
 - «Profilassi…», «Dotti biliari» e «Materia grigia» sotto «Lezione 3» erano scambiati per il nome di un docente.
 
-Prove in più sul riconoscimento, con 45 modi di scrivere il titolo, sette Word e tredici PDF veri (fatti con un browser: indice, segnalibri, intestazioni, tabelle, due colonne, slide):
+Prove in più sul riconoscimento, con 45 modi di scrivere il titolo, sette Word e tredici PDF fatti con un browser (indice, segnalibri, intestazioni, tabelle, due colonne, slide), poi sei sbobine finte salvate da Word vero, in Word e in PDF:
 
 - le tabelle dei Word finivano nell'ultima lezione (corretto, vedi sopra);
 - una riga di testo che comincia con «nella lezione 2, …» in fondo a più pagine passava per un'intestazione e il file non si divideva più (corretto);
-- riconosciute anche le tabelline in testa alla lezione, in colonna o in orizzontale.
+- riconosciute anche le tabelline in testa alla lezione, in colonna o in orizzontale;
+- il sommario automatico di Word, pieno di puntini, diventava una «Parte iniziale» e le lezioni trovate erano una di troppo (corretto).
+
+Dati creati con la 1.6.1 pubblicata (il suo codice vero, con l'AI finta) e aperti con la 1.7.0: ogni scheda nella sua lezione, anche quelle nelle tabelle dei Word; progressi, lacune, domanda d'esame collegata, nome e argomento scelti a mano intatti; l'analisi interrotta a metà riprende, senza schede perse o doppie.
 
 # Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 
