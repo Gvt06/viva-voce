@@ -55,11 +55,13 @@ Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo 
 
 **Senza abbonamento** (gratis)
 
-Ne basta una, ma con due non resti mai fermo: se una è piena, Viva voce passa da sola all'altra.
+Ne basta una, ma conviene averne due: se una è piena o non risponde, Viva voce continua da sola con l'altra, dallo stesso punto dell'interrogazione, e te lo dice in una riga.
 
-- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Circa 50 domande al giorno.
-- **Groq:** in Impostazioni premi «Prendi la chiave gratis», crea la chiave e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito.
-- **Gemini:** come Groq, con la chiave gratuita di Google AI Studio. Va bene per analizzare slide con molti grafici. I server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti, perché Google non permette di usarlo in altre app.
+- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. I suoi modelli gratuiti sono spesso pieni.
+- **Gemini:** in Impostazioni premi «Prendi la chiave gratis», crea la chiave in Google AI Studio e copiala, poi premi «Incolla e prova». Va bene per analizzare slide con molti grafici. I server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti, perché Google non permette di usarlo in altre app.
+- **Groq** (facoltativa): come Gemini, con la chiave gratuita di Groq. È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà.
+
+I limiti di OpenRouter e Groq sono quelli pubblicati sui loro siti, controllati il 25 dicembre 2026: possono cambiare.
 
 Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e in quanto tempo.
 
@@ -76,6 +78,21 @@ Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 **Grafici da altri programmi**, come pagine web o app interattive: fai gli screenshot e caricali come immagini. Se li scegli insieme diventano un solo materiale. In alternativa apri la pagina, premi Ctrl+P e salvala come PDF.
+
+## Arrivi da Astra AI?
+
+Astra AI è un'app di studio molto apprezzata: 4,6 su 5, con circa 20.000 valutazioni sull'App Store italiano. Questi sono i limiti che alcuni utenti segnalano, e come funziona invece Viva voce.
+
+| Con Astra AI | Con Viva voce |
+|---|---|
+| **Il costo.** Il piano Plus è a 24 € al mese o 119,99 € all'anno, i crediti in più da 15 a 52 € ([App Store](https://apps.apple.com/it/app/astra-ai-studio-esami/id6751030141)). | Gratis e open source, senza account e senza acquisti. Usi il piano Claude o ChatGPT che hai già, oppure un'AI gratuita. |
+| **Il limite che ti ferma prima dell'esame.** Un utente racconta che quello gratuito è finito il giorno prima di un test ([App Store USA](https://apps.apple.com/us/app/astra-ai-study-exam-prep/id6751030141)); un altro, abbonato, che il limite del mese si scopre solo quando è finito ([App Store](https://apps.apple.com/it/app/astra-ai-studio-esami/id6751030141)). | Viva voce non mette limiti. Quelli delle AI gratuite li leggi prima di collegarle. Se un'AI finisce le richieste e ne hai collegata un'altra, l'interrogazione continua con quella, dallo stesso punto. |
+| **La voce si paga.** Secondo il [sito di Astra](https://astra-ai.co/it/) la modalità vocale fa parte del piano Plus. | L'interrogazione a voce è gratis per tutti: il docente parla, tu rispondi a voce, e alla fine hai il verbale e, in Esame, una fascia di voto in trentesimi. |
+| **Domande troppo facili o fuori programma.** È un rischio segnalato da una [recensione](https://aiera.blog/astra-ai/). | Puoi dare al docente le domande degli appelli veri: le fa per prime. Sotto ogni punto da sapere vedi la pagina e la frase delle tue slide da cui viene. |
+
+Anche in Viva voce risponde un'AI, e può sbagliare: i punti importanti controllali sulle slide. Funziona su Windows e Mac, non sul telefono.
+
+Prezzi, valutazioni e recensioni sono stati letti il 25 dicembre 2026 e possono cambiare. Viva voce non ha legami con Astra AI.
 
 ## La voce del docente
 
@@ -96,7 +113,7 @@ I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un bac
 
 ## Cosa esce dal computer
 
-- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con i piani gratuiti, Google e altri possono usarli per migliorare i propri servizi.
+- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con la chiave gratuita di Gemini, Google può usarli per addestrare i suoi modelli: non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non conservano i testi e non li usano per addestrare.
 - **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
 - **Il testo che il docente legge ad alta voce**: a Microsoft con le voci naturali (Edge o Azure); con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
 - **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
@@ -110,7 +127,8 @@ Il programma scarica anche la voce offline (da GitHub e Hugging Face) solo quand
   - Windows: tasto Windows + H;
   - Mac: premi due volte il tasto fn.
 - **Compare «Viva voce non risponde».** Il programma si è chiuso: riaprilo dalla sua icona.
-- **I server gratuiti di Gemini sono pieni, o le domande di oggi sono finite.** Collega anche Groq o OpenRouter: Viva voce passa da sola a quella libera. Se avevi scelto Gemini a mano, premi «Continua con…» oppure rimetti «Automatica» nelle Impostazioni.
+- **Un'AI gratuita è piena, o le richieste di oggi sono finite.** Collegane un'altra: Viva voce passa da sola a quella libera, anche se ne avevi scelta una a mano.
+- **Groq scrive «Invalid session token».** È un problema del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter o Gemini.
 - **Il docente non si sente.** Nel mixer del volume di Windows controlla che Microsoft Edge non sia silenziato, poi nelle Impostazioni scegli di nuovo la voce.
 - **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.
 

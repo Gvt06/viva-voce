@@ -2,7 +2,7 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
-## Versione 1.6.0 (preparata il 24 dicembre 2026, non ancora pubblicata)
+## Versione 1.6.0 (preparata il 24 e 25 dicembre 2026, non ancora pubblicata)
 
 - Scelta delle domande:
   - schede raccolte in argomenti (`groups`, li propone l'AI dai soli titoli, si rinominano e si spostano); domande da scegliere per argomento, per sottoargomento, tutte o a mano, con ricerca e «Solo domande d'esame»;
@@ -10,10 +10,17 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - AI gratuite (`vv/gratuite.py`): se un modello è pieno si passa a un altro con la stessa chiave, poi a un'altra AI; testi divisi o accorciati per Groq; OpenRouter con un clic; «Prova» fa una domanda vera.
 - Voci naturali di Microsoft Edge (`vv/edge.py`): Isabella, Diego, Elsa e Giuseppe senza chiavi né account. Su Mac, se Edge manca, l'app ne prepara una copia sua (`vv/edge_mac.py`).
 - Mac: certificati HTTPS di sistema nell'app costruita; cartella dei dati chiusa agli altri utenti del computer.
+- Corretto dopo la prova di Gaetano (25 dicembre):
+  - scelta delle domande: ogni modo spunta tutto da solo, una casella «Tutti» al posto di «Spunta tutto» e «Togli tutto», riquadro con la regola del modo scelto, argomenti con fascia piena ed etichetta, sottoargomenti rientrati su sfondo diverso;
+  - OpenRouter mostrava e leggeva il suo ragionamento, o restava muto: ragionamento escluso, si legge solo quello che sta dopo «DOCENTE:», un richiamo se il formato manca, poi il modello o l'AI successiva;
+  - ogni attesa ha un tempo massimo e un avviso; se l'AI scelta non risponde continua la prossima pronta, dallo stesso punto, e una riga lo dice;
+  - Groq facoltativa, con la pagina della chiave in incognito; limiti gratuiti presi dai siti ufficiali;
+  - README e Release: sezione «Arrivi da Astra AI?», con fonti e date.
 - Revisione finale di codice e sicurezza: nessun difetto grave, sette corretti (elenco in `PIANO.md`, parte G).
-- Verificato: suite completa su Windows; voce di Edge vera sentita sul PC di Gaetano, fuori da un'interrogazione; copia di Edge preparata e usata su un Mac di GitHub, senza che nessuno la ascoltasse.
-- Da provare a mano: voce naturale durante un'interrogazione, «Prova tutte le AI» e «Collega OpenRouter» con account veri, voce su un Mac con le casse.
-- Collaudi nuovi: `test_rotazione.py`, `test_edge.py`, `test_edge_mac.py`, `e2e_scelta.py`, `e2e_gratis.py`, `e2e_edge.py`; con Edge vero, fuori dalla suite, `edge_vero.py`.
+- Verificato: suite completa su Windows; voce di Edge vera sentita sul PC di Gaetano, poi anche nelle interrogazioni («la voce va bene»); copia di Edge preparata e usata su un Mac di GitHub, senza che nessuno la ascoltasse.
+- Prove vere con OpenRouter (15 richieste, 25 dicembre): con il filtro sulla privacy tutti i modelli gratuiti erano pieni in tre momenti diversi; dopo circa 6 secondi l'app è passata a Claude e l'interrogazione è andata avanti. Senza filtro, una sola prova: Nemotron ha risposto nel formato giusto dopo 20 secondi. Idea scartata: togliere il filtro per avere più modelli, perché i testi dello studente potrebbero essere conservati.
+- Da provare a mano: una risposta vera di OpenRouter quando non è pieno, l'accesso a Groq, «Prova tutte le AI», voce su un Mac con le casse.
+- Collaudi nuovi: `test_formato.py`, `e2e_cambio.py`, `test_rotazione.py`, `test_edge.py`, `test_edge_mac.py`, `e2e_scelta.py`, `e2e_gratis.py`, `e2e_edge.py`; con Edge vero, fuori dalla suite, `edge_vero.py`.
 
 ## Versione 1.5.4 (23 dicembre 2026)
 

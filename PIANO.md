@@ -10,19 +10,20 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | Fase | Cosa | Stato |
 |---|---|---|
 | A | Scelta delle domande per argomento e sottoargomento, al posto dei tasti 2-8 | fatta, collaudata |
-| B | AI gratuite che funzionano quando Gemini è pieno; Groq; OpenRouter con un clic | fatta con AI finte; **da provare con quelle vere** |
-| C | Voci naturali di Edge pronte da sole su Windows | fatta con un Edge finto; provata con Edge vero il 24 dicembre: Gaetano ha sentito Isabella, nessuna finestra; manca la prova durante un'interrogazione |
+| B | AI gratuite che funzionano quando Gemini è pieno; Groq; OpenRouter con un clic | corretta il 25 dicembre dopo la prova di Gaetano (parte I); manca una risposta vera di OpenRouter (server pieni) e l'accesso a Groq |
+| C | Voci naturali di Edge pronte da sole su Windows | fatta; Gaetano l'ha sentita anche nelle interrogazioni: va bene, **non toccarla** |
 | D | Mac: la voce naturale si prepara da sola | fatta; provata su un Mac di GitHub il 24 dicembre |
 | E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
 | F | README, licenze, versione | fatta: numero 1.6.0 e storico messi il 24 dicembre |
-| G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | revisione e suite fatte il 24 dicembre; mancano le prove vere con Gaetano |
-| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova della 1.6.0 riuscita su Windows, Mac e Linux (run 51657252010, commit 7b43f5e); da ripetere se il codice cambia. Pubblicazione da fare, **con il sì di Gaetano** |
+| G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | fatta il 24 dicembre, e di nuovo il 25 sulle correzioni della parte I |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova della 1.6.0 riuscita su Windows, Mac e Linux (run 51657252010, commit 7b43f5e); da rifare sul codice della parte I. Pubblicazione da fare, **con il sì di Gaetano** |
+| I | Correzioni dopo la prova di Gaetano del 25 dicembre | fatta e collaudata sul PC |
 
 ## A. Scelta delle domande (fatta)
 
 - Una scheda (`topic`) è un **sottoargomento**; l'**argomento** che la contiene sta in `subj.groups {scheda: nome}`. Lo decide l'AI dai soli titoli (`groupSync`), lo studente può rinominarlo o spostare una scheda. Finché manca vale il nome del materiale.
 - `bank()` raccoglie le domande di ogni scheda (`itemsOf`): vere degli esami, sui grafici, ricavate dalla lezione; in «Ripasso lacune», le lacune.
-- Quante (`cfg.qty`): `gruppo` (una per argomento), `una` (una per sottoargomento), `tutte`, `mie` (a mano). In più: «Solo questo», «Spunta tutto», «Togli tutto», «Consigliati oggi», «Solo domande d'esame», ricerca.
+- Quante (`cfg.qty`): `gruppo` (una per argomento), `una` (una per sottoargomento), `tutte`, `mie` (a mano). Cambiando modo si spunta tutto da capo; la casella «Tutti» in cima è piena, vuota o a metà. In più: «Solo questo», «Consigliati oggi», «Solo domande d'esame», ricerca.
 - **Le domande principali le decide il programma, non l'AI** (`makePlan` in `cfg.plan`): escono tutte, una volta sola, anche sessanta. A ogni battuta `nowBlock()` aggiunge alle istruzioni la parte ADESSO (domanda in corso, prossima, schede) e `winTurns()` manda solo le ultime battute.
 - Se l'AI saluta troppo presto il programma la richiama (`s.nudge`, due volte per domanda).
 - Collaudo: `tests/e2e_scelta.py`.
@@ -34,12 +35,12 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 - `too_large`: Groq gratuito accetta circa 8.000 token al minuto, quindi una richiesta oltre `MAX_CHARS` non parte. Chi chiede deve accorciare o dividere: `_read_part` (analisi), `_real_ai` (domande da file), `profTurn` (`tight`), `askReport`, `realSync` (`LINK`).
 - OpenRouter con un clic: OAuth PKCE ufficiale per le app (`start_login`, `finish_login`), ritorno su `/openrouter/ritorno/<codice>`.
 - «Prova» e «Prova tutte le AI» fanno una domanda vera, piccola (`Router.ask`, `/api/providers/ask/<nome>`).
-- Durante l'interrogazione, se l'AI non va: «Continua con Groq» oppure «Collega un'altra AI» (`otherAI`).
+- Se l'AI scelta non risponde, l'app continua da sola con la prossima pronta e lo dice in una riga (evento `switch`). Se nessuna risponde: errore visibile, «Riprova» e «Collega un'altra AI» (`otherAI`).
 - Collaudi: `tests/test_rotazione.py`, `tests/e2e_gratis.py`.
 
 Fatti verificati il 24 dicembre 2026:
 - Groq gratuito, per ogni modello: 8.000 token al minuto, 200.000 al giorno (gpt-oss-120b, qwen3.8-27b, gpt-oss-20b). `reasoning_effort`: low, medium, high per gpt-oss; anche none per Qwen. Per gpt-oss si usa `include_reasoning`, per Qwen `reasoning_format`.
-- OpenRouter gratuito: 20 richieste al minuto, 50 al giorno.
+- OpenRouter gratuito: 20 richieste al minuto, 50 al giorno per chi ha comprato meno di 10 crediti (https://openrouter.ai/docs/api_reference/limits). Groq: 100 richieste al giorno per modello (https://console.groq.com/docs/rate-limits).
 - Non più gratuiti: Cerebras (luglio), GitHub Models (luglio), Mistral (novembre).
 - Gemini: nello Spazio economico europeo le condizioni chiedono il servizio a pagamento per le app offerte ad altri. Da valutare prima di distribuire l'app a molte persone.
 - ChatGPT nelle altre app richiede Plus o Pro: con un account gratuito OpenAI rifiuta.
@@ -104,6 +105,21 @@ Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, p
 1. Chiedi a Gaetano il sì per caricare il ramo `lavoro-in-corso`. Il codice lì è pubblico, ma l'app che si scarica non cambia.
 2. Su GitHub: Actions, `costruisci`, «Run workflow» sul ramo `lavoro-in-corso`. Collauda e costruisce tutto senza pubblicare (`pubblica` parte solo da `main`). I server Windows e Mac hanno Edge: il passo «Voci naturali con Microsoft Edge vero» dice se funziona.
 3. Numero 1.6.0 e storico già messi. Finite le prove vere con Gaetano, **chiedi un secondo sì** prima del push su `main`, che pubblica.
+
+## I. Dopo la prova di Gaetano (25 dicembre, fatta)
+
+Difetti trovati usando l'app, corretti, e le scelte fatte senza chiedere:
+
+- **Scelta delle domande.** Una sola casella «Tutti» al posto di due pulsanti. La regola nel riquadro è quella di `pickOne`: prima le mai fatte, tra queste prima quelle d'esame; se sono tutte già fatte, quella fatta da più tempo.
+- **OpenRouter leggeva il suo ragionamento.** Adesso il ragionamento è escluso dalla richiesta, tolto dal testo (`no_think`), e comunque si mostra solo quello che sta dopo «DOCENTE:». Se il formato manca: un richiamo, poi il modello o l'AI successiva.
+- **Modelli.** Per le battute prima Gemma, veloce e senza ragionamento; GLM con sforzo basso; Flint fuori, perché resta muto. Il filtro sulla privacy (`data_collection: deny`) resta anche se riduce i modelli disponibili: l'app promette che i testi non vengono conservati.
+- **Mai fermi.** L'AI scelta a mano è la prima, non l'unica: se è piena, lenta o muta continua la prossima pronta. A Claude con la chiave a consumo non si passa da soli, perché costa.
+- **Attese.** Dopo 12 secondi (60 per il verbale) compare una riga; ogni richiesta ha un tempo massimo.
+- **Groq** facoltativa: la sua pagina si apre in incognito, perché un vecchio accesso rovinato è la causa più probabile di «Invalid session token» (non confermata da Groq).
+- **Limiti** scritti con i numeri dei siti ufficiali, non più «circa 50 domande al giorno».
+- **Astra AI.** Sezione nel README, ripresa da sola nella descrizione della Release. Lasciata fuori la voce «pensato per la scuola»: il sito di Astra dice che vale anche per l'università. Lasciati fuori gli addebiti automatici: la fonte non si riesce a controllare.
+
+Prove vere: OpenRouter, 15 richieste (tutte quelle permesse): sempre pieno con il filtro sulla privacy, l'app passa a Claude in circa 6 secondi. Groq: la finestra in incognito apre la pagina di accesso; l'accesso lo può provare solo Gaetano.
 
 ## Idee proposte, da decidere
 

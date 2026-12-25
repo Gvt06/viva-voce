@@ -172,6 +172,14 @@ jobs:
         with:
           name: Viva voce Windows
           path: out
+      # La sezione sta solo nel README: qui si copia, così prezzi e fonti restano uguali
+      - id: astra
+        run: |
+          {
+            echo "testo<<FINE_SEZIONE"
+            sed -n '/^## Arrivi da Astra AI/,/^## La voce/{/^## La voce/!p}' README.md
+            echo "FINE_SEZIONE"
+          } >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.v.outputs.tag }}
@@ -184,6 +192,8 @@ jobs:
             Windows: scarica "Viva voce Setup.exe" e aprilo (se compare «Windows ha protetto il PC»: Ulteriori informazioni > Esegui comunque).
             Mac con chip Apple (M1 o successivi): scarica il .dmg "Apple Silicon", trascina l'app in Applicazioni e aprila
             (la prima volta: Impostazioni di Sistema > Privacy e sicurezza > Apri comunque). I .dmg compaiono qui appena pronti.
+
+            ${{ steps.astra.outputs.testo }}
 
   pubblica-mac:
     needs: [mac, pubblica]

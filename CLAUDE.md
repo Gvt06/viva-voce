@@ -12,8 +12,9 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Opzioni: `--no-browser`, `--port 8765`, `--browser predefinito`, `--resta-aperto`.
   - Dati in `~/VivaVoce`; la variabile `VIVAVOCE_HOME` cambia la cartella.
 - **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
-  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`), un Edge finto (`tests/fake_edge.py`), Groq e OpenRouter finti (`tests/fake_openai.py`) e un installer finto (`tests/fake_installer.py`).
+  - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`), un Edge finto (`tests/fake_edge.py`), Groq e OpenRouter finti (`tests/fake_openai.py`, con i modi che riproducono i difetti veri: ragionamento nel testo, risposta muta, server pieni…) e un installer finto (`tests/fake_installer.py`).
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
+  - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
@@ -31,10 +32,11 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | File | Cosa fa |
 |---|---|
 | `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra (Chrome, poi Edge, poi il browser predefinito). Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
+| `vv/browser.py` | Trova Chrome o Edge, apre la finestra dell'app e, con `open_private`, una pagina in incognito (serve per la chiave di Groq: `POST /api/keypage/<nome>`) |
 | `vv/ingest.py` | Lettura dei materiali. `find_figures` ritaglia grafici raster, vettoriali (cluster_drawings), tabelle e pagine scansionate, poi aggiunge le etichette vicine e la didascalia. `read_images` gestisce le immagini sciolte |
 | `vv/store.py` | Archivio JSON in `~/VivaVoce`: `dati.json`, `figure/`, `materiali/`, `sessioni/`, `backup/` con 7 giorni di copie, e `registro.txt` |
-| `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Router` sceglie: auto o un'AI precisa (Claude, ChatGPT, Gemini, Groq, OpenRouter), con un ordine per le domande (`QUICK`) e uno per analisi e voto (`ORDER`). `ask()` fa la domanda vera di «Prova» |
-| `vv/gratuite.py` | Gemini, Groq e OpenRouter con chiave gratuita (`FreeAI`): se un modello è pieno passa al successivo con la stessa chiave. `too_large` se il testo non entra nel limite di Groq: chi chiede accorcia o divide. OpenRouter si collega con un clic (OAuth PKCE ufficiale per le app, ritorno su `/openrouter/ritorno/<codice>`) |
+| `vv/ai.py` | `ClaudeCode` esegue `claude -p` con stream-json e senza strumenti. `install()` usa l'installer ufficiale; `open_login()` apre un terminale con `claude auth login`. `Router` sceglie: auto o un'AI precisa (Claude, ChatGPT, Gemini, Groq, OpenRouter), con un ordine per le domande (`QUICK`) e uno per analisi e voto (`ORDER`). L'AI scelta è solo la prima: se non risponde, `complete()` continua con le altre pronte e la pagina lo dice (evento `switch` con `why`); a Claude con la chiave a consumo non si passa mai da soli. `Shape` controlla la forma della risposta (`TURN` per le battute, `JSON`): se manca, un richiamo e poi l'AI successiva. Ogni chiamata ha un tempo massimo (`_limit`, `SPEND`). `ask()` fa la domanda vera di «Prova» |
+| `vv/gratuite.py` | Gemini, Groq e OpenRouter con chiave gratuita (`FreeAI`): se un modello è pieno passa al successivo con la stessa chiave; quelli ritirati o rifiutati stanno fuori dalla fila (`_gone`). `no_think` toglie i ragionamenti scritti nel testo. OpenRouter chiede solo fornitori che non conservano i testi (`data_collection: deny`): non toglierlo, l'app lo promette allo studente. `too_large` se il testo non entra nel limite di Groq: chi chiede accorcia o divide. OpenRouter si collega con un clic (OAuth PKCE ufficiale per le app, ritorno su `/openrouter/ritorno/<codice>`) |
 | `vv/edge.py` | Voci naturali di Microsoft Edge (Isabella, Diego, Elsa, Giuseppe) senza chiavi: apre un secondo Edge senza finestre sulla pagina `/edge-voce` (`web/edge-voce.html`, `web/edge-voce.js`), che legge con `speechSynthesis` e dice quale frase comincia e finisce. Le opzioni `FLAGS` sono quelle provate su un PC vero: non cambiarle senza riprovare con `tests/edge_vero.py` |
 | `vv/edge_mac.py` | Solo Mac: se Edge manca ne prepara da sola una copia in `~/VivaVoce/edge.noindex` (elenco ufficiale di Microsoft, SHA256, firma). «Annulla» resta in `edgeGet: 'no'`; si rifà dopo 180 giorni |
 | `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
@@ -48,7 +50,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 
 Le materie si possono condividere come file `.vivavoce`. È uno zip che contiene `pacchetto.json` (`formato: "vivavoce-pacchetto"`, `versione: 1`, con le chiavi `materia`, `materiali`, `figure` e `argomenti`) e la cartella `figure/<chiave>.png`. Nel file, argomenti e figure si collegano con chiavi locali (m1, f1…). Le funzioni sono `App.export_pack` (senza progressi né file originali) e `App.import_pack`, che crea nuovi id, controlla le dimensioni e accetta solo PNG; le rotte sono `GET /api/export/<materia>` e `POST /api/import[?subject=]`. I materiali importati hanno `kind: "pacchetto"` e non si rianalizzano.
 
-Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `principale`, `figura` e `fine`. Se cambi il formato, aggiorna anche `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`.
+Il docente risponde in questo formato: `DOCENTE: <testo letto ad alta voce>`, poi `<<<JSON>>>`, poi un JSON con i campi `valuta`, `azione`, `principale`, `figura` e `fine`. Se cambi il formato, aggiorna anche `TURN` in `vv/ai.py`, `parseTurn` e `sayOf` in `app.js` e `tests/fake_brain.py`. Quello che sta prima di «DOCENTE:» non si mostra e non si legge mai.
 
 Le domande principali le decide il programma, non l'AI: `makePlan` scrive l'elenco in `cfg.plan` (`{id: scheda, k: tipo, q: testo, item, fig?}`), `promptExam` dà le istruzioni fisse, `nowBlock` la domanda in corso e la prossima, `winTurns` solo le battute recenti. Con l'argomento a piacere (`cfg.free`, solo in Esame) la prima domanda è libera e si valuta come `A0`.
 
@@ -81,7 +83,7 @@ Versione pubblicata: **1.5.4**. In lavorazione: **1.6.0**, vedi `PIANO.md`. Lo s
 - Mac: «Apri comunque», il lanciatore `--server`, Safari o Chrome, microfono, voce Kokoro (`.dylib`), icone nel Dock.
 - ChatGPT: accesso vero con Plus (Windows e Mac) e con un account gratuito (messaggio, poi Plus).
 - Voci: Isabella con Edge dentro l'app (Windows e Mac), pausa e ripresa; Azure vero, ripiego staccando internet; Sara e Nicola.
-- AI gratuite vere: «Prova tutte le AI» con Gemini e Groq, «Collega OpenRouter» con un clic.
+- AI gratuite vere: una risposta di OpenRouter (il 25 dicembre i suoi modelli gratuiti erano tutti pieni, l'app è passata a Claude), l'accesso a Groq dalla finestra in incognito, «Prova tutte le AI».
 - Domande vere: il PDF vero dell'appello (75 voci); elenchi veri in Word, Excel e foto; link Google veri, condivisi e privati, anche lenti, con «Annulla»; collegamento agli argomenti con un'analisi vera e con Gemini.
 - Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
 
@@ -102,7 +104,7 @@ Versione pubblicata: **1.5.4**. In lavorazione: **1.6.0**, vedi `PIANO.md`. Lo s
 
 1. Aggiorna `VERSION` in `vv/server.py`, e il valore predefinito in `packaging/windows/VivaVoce.iss`.
 2. Fai commit e push su `main`.
-3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`.
+3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`. La descrizione prende dal README la sezione «Arrivi da Astra AI?»: prezzi e recensioni lì hanno una data, ricontrollali quando la cambi.
 
 A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo. Avviato a mano su un altro ramo («Run workflow») il workflow collauda e costruisce senza pubblicare.
 
