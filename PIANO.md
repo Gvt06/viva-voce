@@ -3,7 +3,7 @@
 Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
 
-**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per la 1.7.0 (25 dicembre) c'è il sì **solo per caricare `lavoro-in-corso`** e fare lì la prova generale. `main` non si tocca e non si pubblica.
+**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per la 1.7.0 sono arrivati tutti e due il 25 dicembre: prima quello per caricare `lavoro-in-corso`, poi quello per pubblicare. Il prossimo push ne vuole uno nuovo.
 
 Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano: le prove con le AI vere si fanno dall'app. Per la 1.7.0 solo AI finte.
 
@@ -17,7 +17,7 @@ Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infi
 | M4 | Pagina della materia: «Per lezione / Per argomento», sezioni chiuse, ricerca, «Interrogami su questa lezione», elenco dei file raccolto, «Controlla» | fatta, collaudata |
 | M5 | «Scegli le domande» per lezione | fatta, collaudata |
 | M6 | Collaudi (`test_lezioni.py`, `e2e_lezioni.py`, `e2e_tanti_file.py`), 400 schede, schermate anche strette | fatta |
-| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | fatta: suite completa 30 su 30 sul PC; su GitHub collaudi verdi su Windows, Mac e Linux, Setup e `.dmg` costruiti e provati (run 51850678458, commit 521c224). **Non pubblicata**: aspetta le prove di Gaetano e il suo sì |
+| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | fatta: suite completa 30 su 30 sul PC; su GitHub collaudi verdi su Windows, Mac e Linux, Setup e `.dmg` costruiti e provati (run 51850678458, commit 521c224). dopo sono cambiati solo i testi. **1.7.0 pubblicata il 25 dicembre** con il sì di Gaetano |
 
 ## M. Lezioni: come funziona
 
@@ -178,7 +178,7 @@ Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, p
 
 1. Chiedi a Gaetano il sì per caricare il ramo `lavoro-in-corso`. Il codice lì è pubblico, ma l'app che si scarica non cambia.
 2. Su GitHub: Actions, `costruisci`, «Run workflow» sul ramo `lavoro-in-corso`. Collauda e costruisce tutto senza pubblicare (`pubblica` parte solo da `main`). I server Windows e Mac hanno Edge: il passo «Voci naturali con Microsoft Edge vero» dice se funziona.
-3. **Chiedi un secondo sì** prima di ogni push su `main`, che pubblica: vale anche per i soli testi. Per la 1.6.0 e per la 1.6.1 è arrivato il 25 dicembre.
+3. **Chiedi un secondo sì** prima di ogni push su `main`, che pubblica: vale anche per i soli testi. Per la 1.6.0, la 1.6.1 e la 1.7.0 è arrivato il 25 dicembre.
 
 ## I. Dopo la prova di Gaetano (25 dicembre, fatta)
 

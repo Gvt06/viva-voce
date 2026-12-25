@@ -2,7 +2,7 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
-## Versione 1.7.0 (non ancora pubblicata)
+## Versione 1.7.0 (25 dicembre 2026)
 
 Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.
 
