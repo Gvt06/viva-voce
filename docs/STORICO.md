@@ -2,7 +2,7 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
-## Versione 1.6.1 (preparata il 25 dicembre 2026, non ancora pubblicata)
+## Versione 1.6.1 (25 dicembre 2026)
 
 - OpenRouter, «Più modelli gratuiti» (`openrouterMore`): un interruttore nella sua scheda, spento all'inizio, con la riga «alcuni fornitori possono conservare i testi o usarli per addestrare l'AI».
   - Spento non cambia niente: `data_collection: deny`. Acceso diventa `allow` e il terzo posto di ogni richiesta è di un Nemotron di Nvidia: se gli altri sono pieni risponde lui, senza un secondo giro. L'ordine degli altri modelli non cambia.

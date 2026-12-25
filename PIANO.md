@@ -18,7 +18,7 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | fatta il 24 dicembre, e di nuovo il 25 sulle correzioni della parte I |
 | H | Prova generale su GitHub (Mac vero), poi pubblicazione | riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51779171028, commit 1b9d676); dopo sono cambiati solo i testi. **1.6.0 pubblicata il 25 dicembre** con il sì di Gaetano (run 51785613923, commit 39c9004): tutti i passaggi verdi, tre file nella Release |
 | I | Correzioni dopo la prova di Gaetano del 25 dicembre | fatta: suite completa sul PC e su GitHub |
-| L | 1.6.1: «Più modelli gratuiti» per OpenRouter | fatta: suite completa sul PC (27 su 27) e prova generale su GitHub riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51804833052, commit 184422f); dopo sono cambiati solo i testi. Pubblicazione da fare, **con il sì di Gaetano** |
+| L | 1.6.1: «Più modelli gratuiti» per OpenRouter | fatta: suite completa sul PC (27 su 27) e prova generale su GitHub riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51804833052, commit 184422f); dopo sono cambiati solo i testi. **1.6.1 pubblicata il 25 dicembre** con il sì di Gaetano, dopo la sua prova nell'app |
 
 ## A. Scelta delle domande (fatta)
 
@@ -105,7 +105,7 @@ Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, p
 
 1. Chiedi a Gaetano il sì per caricare il ramo `lavoro-in-corso`. Il codice lì è pubblico, ma l'app che si scarica non cambia.
 2. Su GitHub: Actions, `costruisci`, «Run workflow» sul ramo `lavoro-in-corso`. Collauda e costruisce tutto senza pubblicare (`pubblica` parte solo da `main`). I server Windows e Mac hanno Edge: il passo «Voci naturali con Microsoft Edge vero» dice se funziona.
-3. **Chiedi un secondo sì** prima di ogni push su `main`, che pubblica: vale anche per i soli testi. Per la 1.6.0 è arrivato il 25 dicembre.
+3. **Chiedi un secondo sì** prima di ogni push su `main`, che pubblica: vale anche per i soli testi. Per la 1.6.0 e per la 1.6.1 è arrivato il 25 dicembre.
 
 ## I. Dopo la prova di Gaetano (25 dicembre, fatta)
 
@@ -131,7 +131,7 @@ Richiesta di Gaetano: la privacy resta la scelta predefinita; nelle Impostazioni
 Scelte fatte senza chiedere:
 
 - L'interruttore si vede solo quando OpenRouter è collegato, e «Scollega» lo riporta su spento.
-- **Trovato durante il lavoro: la frase della 1.6.0 prometteva troppo.** Diceva «solo fornitori che non conservano i testi», ma il filtro esclude solo chi si addestra: Google, per i modelli Gemma, li conserva fino a 55 giorni. Corretta nell'app e nel README della 1.6.1; quella pubblicata la contiene ancora.
+- **Trovato durante il lavoro: la frase della 1.6.0 prometteva troppo.** Diceva «solo fornitori che non conservano i testi», ma il filtro esclude solo chi si addestra: Google, per i modelli Gemma, li conserva fino a 55 giorni. Corretta nell'app e nel README della 1.6.1; chi ha ancora la 1.6.0 legge la vecchia.
 - Acceso, l'ordine dei modelli non cambia, ma il terzo posto di ogni richiesta è di un Nemotron di Nvidia. Provati i primi due: `nemotron-3.5-super-vl` risponde subito nel formato giusto, `nemotron-3.5-lightning` è più veloce ma ha dimenticato il JSON.
 - Il link al sito compare solo se serve: `GET /key` dice se l'account vieta i modelli gratuiti che si addestrano sui testi. Quello di Gaetano li permette già.
 - La pagina Privacy di OpenRouter chiede l'accesso, quindi il nome esatto della voce non è verificato: la frase dice quali parole inglesi cercare («free» e «train»).

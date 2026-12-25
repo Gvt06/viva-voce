@@ -76,7 +76,7 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato
 
-Versione pubblicata: **1.6.0**. In lavorazione: **1.6.1**, vedi `PIANO.md`. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
+Versione pubblicata: **1.6.1**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
