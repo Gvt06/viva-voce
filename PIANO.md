@@ -16,8 +16,8 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
 | F | README, licenze, versione | fatta: numero 1.6.0 e storico messi il 24 dicembre |
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | fatta il 24 dicembre, e di nuovo il 25 sulle correzioni della parte I |
-| H | Prova generale su GitHub (Mac vero), poi pubblicazione | prova della 1.6.0 riuscita su Windows, Mac e Linux (run 51657252010, commit 7b43f5e); da rifare sul codice della parte I. Pubblicazione da fare, **con il sì di Gaetano** |
-| I | Correzioni dopo la prova di Gaetano del 25 dicembre | fatta e collaudata sul PC |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51779171028, commit 1b9d676); dopo sono cambiati solo i testi. Pubblicazione da fare, **con il sì di Gaetano** |
+| I | Correzioni dopo la prova di Gaetano del 25 dicembre | fatta: suite completa sul PC e su GitHub |
 
 ## A. Scelta delle domande (fatta)
 
@@ -120,6 +120,8 @@ Difetti trovati usando l'app, corretti, e le scelte fatte senza chiedere:
 - **Astra AI.** Sezione nel README, ripresa da sola nella descrizione della Release. Lasciata fuori la voce «pensato per la scuola»: il sito di Astra dice che vale anche per l'università. Lasciati fuori gli addebiti automatici: la fonte non si riesce a controllare.
 
 Prove vere: OpenRouter, 15 richieste (tutte quelle permesse): sempre pieno con il filtro sulla privacy, l'app passa a Claude in circa 6 secondi. Groq: la finestra in incognito apre la pagina di accesso; l'accesso lo può provare solo Gaetano.
+
+Su GitHub la prima prova è fallita per due difetti dei collaudi, non dell'app: su Linux un confronto troppo rigido sull'orologio, su Mac una pagina guardata prima che fosse ridisegnata. Corretti e riprovati.
 
 ## Idee proposte, da decidere
 

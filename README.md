@@ -81,7 +81,7 @@ Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 ## Arrivi da Astra AI?
 
-Astra AI è un'app di studio molto apprezzata: 4,6 su 5, con circa 20.000 valutazioni sull'App Store italiano. Questi sono i limiti che alcuni utenti segnalano, e come funziona invece Viva voce.
+Astra AI è un'app di studio molto apprezzata: 4,6 su 5, con circa 20.000 valutazioni sull'App Store italiano. Qui sotto ci sono alcuni limiti segnalati, ognuno con la sua fonte, e come funziona invece Viva voce.
 
 | Con Astra AI | Con Viva voce |
 |---|---|

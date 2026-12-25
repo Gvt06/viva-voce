@@ -19,6 +19,7 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - Revisione finale di codice e sicurezza: nessun difetto grave, sette corretti (elenco in `PIANO.md`, parte G).
 - Verificato: suite completa su Windows; voce di Edge vera sentita sul PC di Gaetano, poi anche nelle interrogazioni («la voce va bene»); copia di Edge preparata e usata su un Mac di GitHub, senza che nessuno la ascoltasse.
 - Prove vere con OpenRouter (15 richieste, 25 dicembre): con il filtro sulla privacy tutti i modelli gratuiti erano pieni in tre momenti diversi; dopo circa 6 secondi l'app è passata a Claude e l'interrogazione è andata avanti. Senza filtro, una sola prova: Nemotron ha risposto nel formato giusto dopo 20 secondi. Idea scartata: togliere il filtro per avere più modelli, perché i testi dello studente potrebbero essere conservati.
+- Prova generale su GitHub riuscita con Windows, Mac e Linux e con i due installatori (25 dicembre, commit 1b9d676).
 - Da provare a mano: una risposta vera di OpenRouter quando non è pieno, l'accesso a Groq, «Prova tutte le AI», voce su un Mac con le casse.
 - Collaudi nuovi: `test_formato.py`, `e2e_cambio.py`, `test_rotazione.py`, `test_edge.py`, `test_edge_mac.py`, `e2e_scelta.py`, `e2e_gratis.py`, `e2e_edge.py`; con Edge vero, fuori dalla suite, `edge_vero.py`.
 
