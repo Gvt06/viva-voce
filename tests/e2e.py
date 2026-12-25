@@ -224,6 +224,16 @@ try:
            "subject: four main buttons (Interrogami, Scegli le domande, Aggiungi materiale, Domande d'esame), «Altro» closed")
         page.click(".more summary")
         ok(page.locator(".more .menu button").count() == 3, "«Altro» lists the 3 less frequent actions")
+        cut = []
+        for w in range(320, 1001, 20):  # il menu aperto resta dentro la finestra, a ogni larghezza
+            page.set_viewport_size({"width": w, "height": 900})
+            box = page.locator(".more .menu").bounding_box()
+            if box["x"] < 0 or box["x"] + box["width"] > w or page.evaluate("document.documentElement.scrollWidth > innerWidth"):
+                cut.append(w)
+            if w == 380:
+                page.screenshot(path=str(OUT / "05c-more-narrow.png"))
+        page.set_viewport_size({"width": 1280, "height": 900})
+        ok(not cut, f"«Altro» never leaves the window, whatever its width (cut at {cut})")
         page.screenshot(path=str(OUT / "05b-subject-more.png"))
         page.keyboard.press("Escape")
         ok(not page.is_visible(".more .menu"), "Escape closes «Altro»")

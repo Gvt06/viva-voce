@@ -18,6 +18,7 @@ Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un 
 - Pacchetto `.vivavoce`: le lezioni viaggiano in campi facoltativi. La 1.6.1 vera apre un pacchetto nuovo, e i pacchetti vecchi si aprono come prima.
 - Revisione ECC di motore, interfaccia e sicurezza: undici difetti corretti, ognuno con il suo collaudo (elenco in `PIANO.md`, parte M). I più seri: un nome di file strano, anche dentro un pacchetto di un amico, impediva di aprire i dati; testi fatti apposta bloccavano l'app per minuti.
 - Word: il testo segue l'ordine del documento (`read_docx`). Prima le tabelle finivano tutte in fondo, e le loro schede nell'ultima lezione; i Word già caricati si rileggono una volta alla prima apertura. I titoli dei Word si leggono quattro volte più in fretta (`_docx_marks`).
+- A finestra stretta il menu «Altro» della materia resta tutto dentro: dalla 1.3.0 usciva dal bordo destro e le voci si tagliavano.
 - Collaudi nuovi: `test_lezioni.py`, `e2e_lezioni.py` (600 pagine, 25 lezioni, 400 schede), `e2e_tanti_file.py` (venti file, correzioni, Word, materia della 1.6.1, pacchetto).
 
 ## Versione 1.6.1 (25 dicembre 2026)

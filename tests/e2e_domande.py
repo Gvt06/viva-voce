@@ -250,14 +250,10 @@ try:
         page.goto(URL)
         page.click("#v-home .card [data-act=open]")
         page.wait_for_selector("#rq-head")
-        for _ in range(20):  # la pagina può ridisegnarsi proprio ora (argomenti raggruppati dall'AI)
-            box, sec = page.locator("#rq-head").bounding_box(), page.locator("#v-subject .real").bounding_box()
-            if box and sec:
-                break
-            time.sleep(0.1)
-        ok(box and box["y"] + box["height"] <= 720, f"«Domande d'esame» visible without scrolling ({box})")
-        tops = page.locator("#v-subject .topics").bounding_box()
-        ok(sec and tops and sec["y"] < tops["y"], "the questions section is above the topics")
+        # tutte nello stesso istante: la pagina può ridisegnarsi proprio ora (argomenti raggruppati dall'AI)
+        box, sec, tops = page.evaluate("['#rq-head', '#v-subject .real', '#v-subject .topics'].map(q => document.querySelector(q)?.getBoundingClientRect().toJSON())")
+        ok(box and box["height"] and box["bottom"] <= 720, f"«Domande d'esame» visible without scrolling ({box})")
+        ok(sec and tops and sec["height"] and tops["height"] and sec["bottom"] <= tops["y"], f"the questions section is above the topics ({sec}, {tops})")
         page.screenshot(path=str(OUT / "q5-materia-60-argomenti.png"))
         page.click("#v-subject [data-act=addMat] >> nth=0")
         ok("Le domande degli esami passati vanno in" in page.inner_text("#m-body"), "material window says where exam questions go")
