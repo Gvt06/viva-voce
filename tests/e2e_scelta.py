@@ -97,6 +97,7 @@ try:
         def home():
             page.goto(URL)
             page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)
+            page.wait_for_selector("#v-home .card [data-act=open]")  # la home è disegnata: se c'è un'interrogazione a metà si vede
 
         def choose(sid="m"):
             home()

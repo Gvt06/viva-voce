@@ -125,6 +125,7 @@ try:
         def start(ai, sid="s"):
             req("PUT", "api/settings", {"provider": ai})
             page.goto(URL); page.wait_for_selector("#ai-chip:not([hidden]):not(.off)")
+            page.wait_for_selector(f"#v-home .card [data-act=open][data-id={sid}]")  # la home è disegnata: se c'è un'interrogazione a metà si vede
             if page.is_visible("[data-act=resumeDrop]"):
                 page.click("[data-act=resumeDrop]"); page.click("#a-yes")
             page.click(f"#v-home .card [data-act=open][data-id={sid}]"); page.click(".sh [data-act=custom]"); page.wait_for_selector("#su-tree .tree")
