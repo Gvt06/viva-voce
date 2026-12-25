@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -16,13 +17,13 @@ sys.path.insert(0, str(ROOT / "tests"))
 import fake_openai  # noqa: E402
 
 M = ["z-ai/glm-5.3:free", "deepseek/deepseek-v4:free", "prime-intellect/intellect-4:free", "particle-ai/particle-1:free", "google/gemma-4-31b-it:free",
-     "recursive/flint-v1.1:free", "~z-ai/glm-latest:free", "liquid/lfm-3-1.7b:free", "google/gemma-4-26b-a4b-it:free"]
+     "recursive/flint-v1.1:free", "~z-ai/glm-latest:free", "liquid/lfm-3-1.7b:free", "google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-super-vl:free"]
 obase, orr = fake_openai.start("sk-or-finta-1234", M)
 gbase, groq = fake_openai.start("gsk_finta_groq", ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"])
-GLM, DS, INT, PAR, G31, _, _, _, G26 = M
-BY = {"glm": GLM, "ds": DS, "g31": G31, "g26": G26}
+GLM, DS, INT, PAR, G31, _, _, _, G26, NEM = M
+BY = {"glm": GLM, "ds": DS, "g31": G31, "g26": G26, "int": INT, "par": PAR, "nem": NEM}
 FORCED, OFF = {"mandatory": True, "supported_efforts": ["max", "high", "low"]}, {"mandatory": False, "default_enabled": False}
-orr["meta"] = {m: {"reasoning": r} for m, r in {GLM: FORCED, INT: FORCED, PAR: {"mandatory": False, "default_enabled": True}, G31: OFF, G26: OFF,
+orr["meta"] = {m: {"reasoning": r} for m, r in {GLM: FORCED, INT: FORCED, PAR: {"mandatory": False, "default_enabled": True}, G31: OFF, G26: OFF, NEM: {"mandatory": False},
                                                 "recursive/flint-v1.1:free": {"mandatory": True}}.items()}
 os.environ.update({"VIVAVOCE_HOME": tempfile.mkdtemp(prefix="vv-forma-"), "VIVAVOCE_OPENROUTER_BASE": obase, "VIVAVOCE_GROQ_BASE": gbase, "VIVAVOCE_GEMINI_BASE": "http://127.0.0.1:9"})
 sys.path.insert(0, str(ROOT))
@@ -71,8 +72,23 @@ def fresh(**per):
         p._gone.clear()
     R._down.clear()
     for s in (orr, groq):
-        s.update(mode="ok", calls=[], per={}, left=0)
-    orr["per"] = {BY[k]: v for k, v in per.items()}
+        s.update(mode="ok", calls=[], per={}, left=0, vieta=False, keys=0)
+    orr["per"] = {BY[k]: v for k, v in {"nem": "privacy", **per}.items()}  # come quelli veri di Nvidia: usano i testi per addestrare
+
+
+def http(method, path, body=None):
+    """La rotta vera, come la chiama la pagina: (codice, risposta)"""
+    req = urllib.request.Request(f"http://127.0.0.1:{app.port}{path}", data=None if body is None else json.dumps(body).encode(), method=method,
+                                 headers={"X-VV-Token": app.token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def card():
+    return next(p for p in http("GET", "/api/providers?refresh=1")[1]["providers"] if p["name"] == "openrouter")
 
 
 def clean(ev, shown):
@@ -84,7 +100,7 @@ try:
     print("== quali modelli")
     fresh()
     names = OR.order("quick")
-    ok(names == [G31, G26, DS, GLM, INT, PAR], f"battute: prima chi risponde subito; via chi ragiona per minuti, i doppioni «~» e i modelli piccolissimi ({names})")
+    ok(names == [G31, G26, DS, GLM, INT, PAR, NEM], f"battute: prima chi risponde subito; via chi ragiona per minuti, i doppioni «~» e i modelli piccolissimi ({names})")
     ok(OR.order("default")[:3] == [GLM, G31, G26], "analisi e voto: prima il più bravo")
     ev, shown, _, _ = ask()
     c = orr["calls"][-1]
@@ -143,6 +159,58 @@ try:
     ev, shown, _, secs = ask()
     ok(clean(ev, shown) and 1.5 < secs < 5 and len(orr["calls"]) == 2, f"venti richieste al minuto: aspetta quanto chiede OpenRouter e risponde ({secs:.1f} s)")
     ok(0 < OR.day_left() <= 86460 and (time.time() + OR.day_left() - 59) % 86400 < 2, "il giorno di OpenRouter ricomincia a mezzanotte UTC")
+
+    print("== «Più modelli gratuiti»")
+    full = {k: "pieno" for k in ("g31", "g26", "ds", "glm", "int", "par")}
+    fresh(**full)
+    ev, _, _, _ = ask()
+    ok(ev["t"] == "error" and {c["provider"]["data_collection"] for c in orr["calls"]} == {"deny"} and NEM in OR._gone, "spento: chi usa i testi per addestrare non risponde mai, nemmeno se gli altri sono pieni")
+    c = card()
+    ok(c["more"] is False and c["blocked"] is False and orr["keys"] == 0, "spento: la scheda lo dice e non chiede niente sull'account")
+    ok(http("PUT", "/api/settings", {"openrouterMore": "true"})[0] == 400 and "openrouterMore" not in app.store.data["settings"], "la rotta accetta solo acceso o spento")
+    put(openrouterMore="true")
+    ok(OR.extra([G31], "quick")["provider"] == {"data_collection": "deny"}, "un valore strano nel file dei dati vale spento")
+    put(openrouterMore=None)
+    fresh(**full)
+    ask()  # rifiutato e messo da parte
+    ok(NEM in OR._gone and http("PUT", "/api/settings", {"openrouterMore": True})[1]["settings"]["openrouterMore"] is True, "acceso dalla pagina")
+    orr["calls"].clear()
+    ev, shown, _, secs = ask()
+    ok(clean(ev, shown) and OR.last == NEM and [c["provider"]["data_collection"] for c in orr["calls"]] == ["allow"] and secs < 1, f"acceso: il modello che prima era escluso risponde al primo giro ({OR.last}, {secs:.1f} s)")
+    ev, shown, _, _ = ask(tier="default")
+    ok(clean(ev, shown) and OR.last == NEM and len(orr["calls"]) == 2, "anche per analisi e voto")
+    fresh()
+    ask()
+    ok(OR.last == G31 and orr["calls"][0]["models"] == [G31, G26, NEM], "se c'è posto risponde ancora il primo della fila; quello di Nvidia è già pronto nella stessa richiesta")
+    OR._rest[NEM] = time.time() + 600
+    ok(OR.group(OR.order("quick"), "quick") == [G31, G26, DS], "un modello di Nvidia appena rimasto muto cede il posto")
+    c = card()
+    ok(c["more"] is True and c["blocked"] is False and orr["keys"] >= 1, "acceso: la scheda guarda se l'account lo permette")
+    fresh(**full)
+    orr["vieta"] = True
+    ok(card()["blocked"] is True, "l'account su OpenRouter lo vieta: la scheda lo sa subito")
+    ev, _, _, _ = ask()
+    ok(orr["calls"][0]["models"] == [G31, G26, DS], "e il posto nella prima richiesta torna a chi può rispondere")
+    ok(ev["t"] == "error" and "account OpenRouter" in OR.error(404, '{"error": {"message": "No endpoints found matching your data policy (Free model training)."}}').message, "e il motivo è l'account, non la scelta nell'app")
+    orr["vieta"] = None
+    ok(card()["blocked"] is False, "se OpenRouter non lo dice, nessun avviso")
+    orr["vieta"] = False
+    ok(card()["blocked"] is False and clean(*ask()[:2]) and OR.last == NEM, "permesso sul sito e «Ricontrolla»: ora risponde")
+    http("PUT", "/api/settings", {"openrouterMore": False})
+    orr["calls"].clear()
+    ev, _, _, _ = ask()
+    ok(ev["t"] == "error" and {c["provider"]["data_collection"] for c in orr["calls"]} == {"deny"}, "rispento: dalla domanda dopo tornano solo i fornitori che non si addestrano")
+    http("PUT", "/api/settings", {"openrouterMore": True})
+    orr["vieta"] = True
+    was = card()["blocked"]
+    orr["mode"] = "elenco rotto"
+    http("PUT", "/api/settings", {"openrouterMore": False})
+    ok(was is True and card()["blocked"] is False, "spento mentre l'elenco non si legge: niente più avviso sul sito")
+    fresh()
+    http("PUT", "/api/settings", {"openrouterMore": True})
+    http("PUT", "/api/settings", {"openrouterKey": None})
+    ok("openrouterMore" not in app.store.data["settings"] and card()["more"] is False, "«Scollega» rimette la scelta di partenza, anche per un altro account")
+    http("PUT", "/api/settings", {"openrouterKey": "sk-or-finta-1234"})
 
     print("== mai attese infinite")
     for mode in ("commenti", "ragiona sempre"):

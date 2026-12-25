@@ -20,11 +20,12 @@ LOG, MODO = os.environ.get("FAKE_EDGE_LOG"), os.environ.get("FAKE_EDGE_MODO")
 PASSO = float(os.environ.get("FAKE_EDGE_PASSO") or 0.25)
 VOCI = [f"Microsoft {v} Online (Natural) - Italian (Italy)" for v in ("Elsa", "Isabella", "Diego", "Giuseppe Multilingual")]
 gen = 0
+uno = threading.Lock()  # su Windows due fili che aggiungono una riga insieme se la coprono
 
 
 def log(**o):
     if LOG:
-        with open(LOG, "a", encoding="utf-8") as f:
+        with uno, open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({**o, "t": time.time(), "pid": os.getpid()}, ensure_ascii=False) + "\n")
 
 

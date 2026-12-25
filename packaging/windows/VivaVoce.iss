@@ -2,7 +2,7 @@
 ; Si installa per il solo utente: niente permessi di amministratore. I dati restano in %USERPROFILE%\VivaVoce.
 ; Costruzione: ISCC.exe /DAppVersion=1.1.0 packaging\windows\VivaVoce.iss   (dopo PyInstaller)
 #ifndef AppVersion
-  #define AppVersion "1.6.0"
+  #define AppVersion "1.6.1"
 #endif
 
 [Setup]

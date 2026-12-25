@@ -1,4 +1,4 @@
-# Piano: Viva voce 1.6.0
+# Piano: Viva voce 1.6.1
 
 Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
@@ -10,14 +10,15 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | Fase | Cosa | Stato |
 |---|---|---|
 | A | Scelta delle domande per argomento e sottoargomento, al posto dei tasti 2-8 | fatta, collaudata |
-| B | AI gratuite che funzionano quando Gemini è pieno; Groq; OpenRouter con un clic | corretta il 25 dicembre dopo la prova di Gaetano (parte I); manca una risposta vera di OpenRouter (server pieni) e l'accesso a Groq |
+| B | AI gratuite che funzionano quando Gemini è pieno; Groq; OpenRouter con un clic | corretta il 25 dicembre dopo la prova di Gaetano (parte I); OpenRouter ha risposto davvero con l'interruttore della parte L; l'accesso a Groq lo può provare solo Gaetano |
 | C | Voci naturali di Edge pronte da sole su Windows | fatta; Gaetano l'ha sentita anche nelle interrogazioni: va bene, **non toccarla** |
 | D | Mac: la voce naturale si prepara da sola | fatta; provata su un Mac di GitHub il 24 dicembre |
 | E | Mac: certificati HTTPS nell'app costruita | fatta; provata su un Mac di GitHub il 24 dicembre |
 | F | README, licenze, versione | fatta: numero 1.6.0 e storico messi il 24 dicembre |
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | fatta il 24 dicembre, e di nuovo il 25 sulle correzioni della parte I |
-| H | Prova generale su GitHub (Mac vero), poi pubblicazione | riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51779171028, commit 1b9d676); dopo sono cambiati solo i testi. Pubblicazione da fare, **con il sì di Gaetano** |
+| H | Prova generale su GitHub (Mac vero), poi pubblicazione | riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51779171028, commit 1b9d676); dopo sono cambiati solo i testi. **1.6.0 pubblicata il 25 dicembre** con il sì di Gaetano (run 51785613923, commit 39c9004): tutti i passaggi verdi, tre file nella Release |
 | I | Correzioni dopo la prova di Gaetano del 25 dicembre | fatta: suite completa sul PC e su GitHub |
+| L | 1.6.1: «Più modelli gratuiti» per OpenRouter | codice, collaudi e prove vere fatti; pubblicazione da fare, **con il sì di Gaetano** |
 
 ## A. Scelta delle domande (fatta)
 
@@ -104,7 +105,7 @@ Lasciati così: un altro utente dello stesso computer, mentre l'app è aperta, p
 
 1. Chiedi a Gaetano il sì per caricare il ramo `lavoro-in-corso`. Il codice lì è pubblico, ma l'app che si scarica non cambia.
 2. Su GitHub: Actions, `costruisci`, «Run workflow» sul ramo `lavoro-in-corso`. Collauda e costruisce tutto senza pubblicare (`pubblica` parte solo da `main`). I server Windows e Mac hanno Edge: il passo «Voci naturali con Microsoft Edge vero» dice se funziona.
-3. Numero 1.6.0 e storico già messi. Finite le prove vere con Gaetano, **chiedi un secondo sì** prima del push su `main`, che pubblica.
+3. **Chiedi un secondo sì** prima di ogni push su `main`, che pubblica: vale anche per i soli testi. Per la 1.6.0 è arrivato il 25 dicembre.
 
 ## I. Dopo la prova di Gaetano (25 dicembre, fatta)
 
@@ -122,6 +123,18 @@ Difetti trovati usando l'app, corretti, e le scelte fatte senza chiedere:
 Prove vere: OpenRouter, 15 richieste (tutte quelle permesse): sempre pieno con il filtro sulla privacy, l'app passa a Claude in circa 6 secondi. Groq: la finestra in incognito apre la pagina di accesso; l'accesso lo può provare solo Gaetano.
 
 Su GitHub la prima prova è fallita per due difetti dei collaudi, non dell'app: su Linux un confronto troppo rigido sull'orologio, su Mac una pagina guardata prima che fosse ridisegnata. Corretti e riprovati.
+
+## L. «Più modelli gratuiti» (1.6.1)
+
+Richiesta di Gaetano: la privacy resta la scelta predefinita; nelle Impostazioni di OpenRouter un interruttore spento all'inizio, con una riga chiara; se serve cambiare qualcosa sul sito, un link e una frase; al massimo 10 domande vere; non pubblicare.
+
+Scelte fatte senza chiedere:
+
+- L'interruttore si vede solo quando OpenRouter è collegato, e «Scollega» lo riporta su spento.
+- **Trovato durante il lavoro: la frase della 1.6.0 prometteva troppo.** Diceva «solo fornitori che non conservano i testi», ma il filtro esclude solo chi si addestra: Google, per i modelli Gemma, li conserva fino a 55 giorni. Corretta nell'app e nel README della 1.6.1; quella pubblicata la contiene ancora.
+- Acceso, l'ordine dei modelli non cambia, ma il terzo posto di ogni richiesta è di un Nemotron di Nvidia. Provati i primi due: `nemotron-3.5-super-vl` risponde subito nel formato giusto, `nemotron-3.5-lightning` è più veloce ma ha dimenticato il JSON.
+- Il link al sito compare solo se serve: `GET /key` dice se l'account vieta i modelli gratuiti che si addestrano sui testi. Quello di Gaetano li permette già.
+- La pagina Privacy di OpenRouter chiede l'accesso, quindi il nome esatto della voce non è verificato: la frase dice quali parole inglesi cercare («free» e «train»).
 
 ## Idee proposte, da decidere
 

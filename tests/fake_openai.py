@@ -23,6 +23,7 @@ ERR = {
     "conto": (429, {"error": {"message": "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day", "code": 429}}, {}),
     "503": (503, {"error": {"message": "Service unavailable"}}, {}),
     "404": (404, {"error": {"message": "The model does not exist", "code": "model_not_found"}}, {}),
+    # chi può conservare i testi o usarli per addestrare risponde solo se lo permettono la richiesta e l'account (state["vieta"])
     "privacy": (404, {"error": {"message": "No endpoints found matching your data policy (Free model training). Configure: https://openrouter.ai/settings/privacy", "code": 404}}, {}),
     "pieno": (429, {"error": {"message": "Provider returned error", "code": 429, "metadata": {
         "raw": "z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly.", "limit_source": "upstream_provider_shared_pool"}}}, {"Retry-After": "1"}),
@@ -36,7 +37,8 @@ GREZZO = "RAGIONAMENTO: lo studente comincia ora. Devo salutarlo e fargli la pri
 
 
 def make(key: str, models: list[str]):
-    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}}  # meta: {modello: altri campi dell'elenco}
+    # meta: {modello: altri campi dell'elenco}; vieta: l'account non permette i modelli gratuiti che si addestrano; keys: quante volte si è letto /key
+    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}, "vieta": False, "keys": 0}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -69,7 +71,13 @@ def make(key: str, models: list[str]):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if self._auth() and self.path.rstrip("/").endswith("/models"):
+            if not self._auth():
+                return
+            if u.path.endswith("/key"):
+                state["keys"] += 1
+                policy = None if state["vieta"] is None else {"free_model_training_disabled": state["vieta"], "paid_model_training_disabled": True}
+                return self._json(200, {"data": {"label": "Viva voce", "data_policy": policy}})
+            if self.path.rstrip("/").endswith("/models"):
                 if state["mode"] == "elenco rotto":  # una pagina al posto dell'elenco: la rete dell'università che chiede l'accesso
                     self.send_response(200)
                     self.end_headers()
@@ -96,6 +104,8 @@ def make(key: str, models: list[str]):
             # come OpenRouter con «models»: il primo che va risponde
             names = body.get("models") or [body.get("model")]
             modes = [state["mode"] if state["mode"] != "ok" else state["per"].get(m, "ok") for m in names]
+            if (body.get("provider") or {}).get("data_collection") == "allow" and not state["vieta"]:
+                modes = ["ok" if m == "privacy" else m for m in modes]
             k = next((i for i, m in enumerate(modes) if m not in ERR), len(names) - 1)
             mode, model = modes[k], names[k]
             if mode == "nojson" and (body.get("response_format") or body.get("reasoning_effort") or body.get("reasoning")):

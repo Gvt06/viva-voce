@@ -1885,11 +1885,17 @@ function modalGptFirst() {
     <div class="row end"><a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Gestisci l'uso</a><button class="btn pri" type="button" data-act="gptSeen">Ho capito</button></div>`);
 }
 const FREE = {
-  openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. A volte i suoi server gratuiti sono pieni: tieni pronta anche un'altra AI.", privacy: 'Viva voce chiede solo fornitori che non conservano i testi e non li usano per addestrare.'},
+  openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. A volte i suoi server gratuiti sono pieni: tieni pronta anche un'altra AI.", privacy: "Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Google, per i modelli Gemma, può conservarli fino a 55 giorni.", privacyMore: "«Più modelli gratuiti» è acceso, quindi alcuni fornitori possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti."},
   groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande.', clean: true, help: 'Se Groq scrive «Invalid session token» il problema è del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter o Gemini: Groq non è indispensabile.', privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
   gemini: {title: 'Gemini', limits: 'La migliore per analizzare slide con molti grafici. I suoi server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini.', note: "Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.", privacy: 'Google può usare i testi del livello gratuito per addestrare i suoi modelli: non incollare dati di pazienti.'},
 };
 const FREE_ORDER = Object.keys(FREE);
+/* OpenRouter, «Più modelli gratuiti»: si parte dalla privacy, la cambia solo lo studente. Se il suo account li vieta, l'ultimo passo è sul sito. */
+function moreModels(st) {
+  return `<label class="check"><input type="checkbox" id="or-more" aria-describedby="or-more-d"${st.more ? ' checked' : ''}> Più modelli gratuiti</label>
+    <p class="small" id="or-more-d">Aiuta quando i server sono pieni, ma alcuni fornitori possono conservare i testi o usarli per addestrare l'AI.</p>
+    ${st.blocked ? `<div class="bill" id="or-more-site" role="status"><p class="small"><b>Manca un passo sul sito di OpenRouter.</b> Apri la <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener">pagina Privacy del tuo account</a>, accendi la voce sui modelli gratuiti che possono addestrarsi sui testi (in inglese: «free» e «train»), poi torna qui.</p><div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div></div>` : ''}`;
+}
 const state = st => st.ready ? '✓ Pronto' : st.installed === false ? 'Da installare' : 'Da collegare';
 const pill = st => `<span class="pill${st.ready ? ' ok' : ''}">${state(st)}</span>`;
 /* Una chiave API di Anthropic nel computer vincerebbe sul piano e si paga a consumo: lo studente sceglie, una volta. */
@@ -1947,8 +1953,8 @@ function provCard(p, active) {
     : `<ol class="keysteps"><li>${f.clean ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${f.help ? `<p class="small">${esc(f.help)}</p>` : ''}`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b><span class="tag free">gratis</span>${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
     <p class="small">${esc(f.limits || '')}</p>
-    ${body}
-    <p class="small mute">${f.note ? esc(f.note) + ' ' : ''}<b>Privacy:</b> ${esc(f.privacy || '')}</p>
+    ${body}${one && set ? moreModels(st) : ''}
+    <p class="small mute">${f.note ? esc(f.note) + ' ' : ''}<b>Privacy:</b> ${esc((st.more ? f.privacyMore : f.privacy) || '')}</p>
   </div>`;
 }
 /* La scelta dell'AI sempre in vista: quella in uso evidenziata, le altre con il loro stato. */
@@ -1990,6 +1996,14 @@ async function modalSettings(refresh) {
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
     $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
+    $('#or-more') && ($('#or-more').onchange = async e => {  // riguarda la privacy: la scheda mostra la scelta salvata nel programma, non il clic
+      const more = e.target.checked, or = S.prov?.providers.find(p => p.name === 'openrouter'); let bad = '';
+      try { await api('PUT', '/api/settings', {openrouterMore: more}); if (or) or.more = more; } catch (x) { bad = 'Scelta non salvata: ' + x.message; }
+      if (S.provTest) S.provTest.openrouter = null;
+      rerender();  // subito: ricontrollare le AI può richiedere secondi
+      await refreshProviders(); rerender();
+      if (bad) note(bad, true);
+    });
     $$('[id^=key-]').forEach(i => { i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ACT.keySave({dataset: {k: i.id.slice(4)}}); } }; });
   };
   const rerender = () => {
@@ -2000,7 +2014,8 @@ async function modalSettings(refresh) {
     // anche il focus resta dov'era (tastiera, lettori di schermo)
     const fsel = !$('#m-body').contains(a) ? '' : a.id ? '#' + CSS.escape(a.id)
       : a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ''}` : '';
-    S.altreOpen = !!$('#altre-ai')?.open; $('#m-body').innerHTML = body(); wire(); voiceUI();
+    const err = $('#m-body .errbox');  // un errore resta finché non lo chiude lo studente
+    S.altreOpen = !!$('#altre-ai')?.open; $('#m-body').innerHTML = body(); if (err) { err.removeAttribute('role'); $('#m-body').prepend(err); } wire(); voiceUI();  // già letto ad alta voce una volta
     $$('#m-body details').forEach((d, i) => { if (open[i]) d.open = true; });
     if (typing) { const i = $('#' + typing.id); if (i) i.value = typing.v; }
     if (fsel) $('#m-body').querySelector(fsel)?.focus({preventScroll: true});

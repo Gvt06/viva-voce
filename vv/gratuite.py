@@ -441,7 +441,8 @@ class OpenRouter(Compat):
     name, label, key_setting = "openrouter", "OpenRouter", "openrouterKey"
     page = "https://openrouter.ai/settings/keys"
     # davanti quelli che il 25 dicembre 2026 rispettavano la privacy (data_collection: deny); gli altri possono non avere fornitori
-    prefer = ("glm-5", "gemma-4-31b", "gemma", "deepseek", "glm-", "gpt-oss-120b", "qwen3", "intellect", "kimi", "mistral", "llama", "particle", "gpt-oss", "nemotron")
+    prefer = ("glm-5", "gemma-4-31b", "gemma", "deepseek", "glm-", "gpt-oss-120b", "qwen3", "intellect", "kimi", "mistral", "llama", "particle", "gpt-oss",
+              "nemotron-3.5-super", "nemotron")
     # via anche i doppioni «~marca/modello-latest» e i modelli piccolissimi (1.7b)
     BAD = re.compile(Compat.BAD.pattern[:-1] + r"|^~|(?<![\d.a-z])\d(?:\.\d+)?b\b)", re.I)
     TRIES = 3
@@ -453,10 +454,25 @@ class OpenRouter(Compat):
         self.site = _test_base("VIVAVOCE_OPENROUTER_SITE", "https://openrouter.ai")
         self.login = {"status": "", "error": "", "url": ""}
         self._try: dict | None = None
+        self.blocked = False  # «Più modelli gratuiti» è acceso, ma l'account su OpenRouter non lo permette
+
+    def _more(self) -> bool:
+        """«Più modelli gratuiti», spento finché non lo accende lo studente: vanno bene anche i fornitori che possono usare i testi per addestrare l'AI."""
+        return self.settings.get("openrouterMore") is True
 
     def _fetch_models(self) -> list:
         names = [n for n in super()._fetch_models() if n.endswith(":free")]
+        self.blocked = self._more() and self._account_blocks()
         return [n for n in names if not self._slow(n)] or names
+
+    def _account_blocks(self) -> bool:
+        """L'account vieta i modelli gratuiti che possono addestrarsi sui testi: si cambia solo sul sito di OpenRouter
+        (https://openrouter.ai/docs/guides/privacy/provider-logging). Se non si riesce a saperlo, si prova lo stesso."""
+        try:
+            with self._req("key", timeout=10) as res:
+                return json.loads(res.read().decode("utf-8"))["data"]["data_policy"]["free_model_training_disabled"] is True
+        except (AIError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+            return False
 
     def _thinks(self, n: str) -> dict:
         """Come ragiona un modello: {} se non ragiona; mandatory, default_enabled e supported_efforts se lo fa."""
@@ -472,21 +488,26 @@ class OpenRouter(Compat):
         return sorted(super().rank(tier), key=lambda n: tier == "quick" and bool(self._thinks(n)) and self._thinks(n).get("default_enabled") is not False)
 
     def group(self, names: list[str], tier: str) -> list[str]:
-        """Tre modelli per richiesta: dall'uno all'altro passa OpenRouter. Nelle battute chi può non ragionare sta con chi può non ragionare."""
-        return [n for n in names if tier != "quick" or self._must(n) == self._must(names[0])][:3]
+        """Tre modelli per richiesta: dall'uno all'altro passa OpenRouter. Nelle battute chi può non ragionare sta con chi può non ragionare.
+        Con «Più modelli gratuiti» il terzo è un Nemotron di Nvidia: se gli altri sono pieni risponde lui, senza un secondo giro."""
+        same = [n for n in names if tier != "quick" or self._must(n) == self._must(names[0])]
+        ready = self._more() and not self.blocked
+        nvidia = [n for n in same[2:] if ready and "nemotron" in n and self._rest.get(n, 0) <= time.time()]
+        return [*same[:2], *(nvidia or same[2:])[:1]]
 
     def _must(self, n: str) -> bool:
         return bool(self._thinks(n).get("mandatory"))
 
     def extra(self, names: list[str], tier: str) -> dict:
-        # solo modelli «:free», mai a pagamento; data_collection: deny esclude chi conserva i testi o li usa per addestrare
+        # solo modelli «:free», mai a pagamento; data_collection: deny esclude chi usa i testi per addestrare (non chi li conserva soltanto: Google, per Gemma, 55 giorni)
         think = {"enabled": False} if tier == "quick" and not self._must(names[0]) else {"effort": "low"}
-        return {**({"models": names} if len(names) > 1 else {}), "provider": {"data_collection": "deny"}, "reasoning": {**think, "exclude": True}}
+        return {**({"models": names} if len(names) > 1 else {}), "provider": {"data_collection": "allow" if self._more() else "deny"}, "reasoning": {**think, "exclude": True}}
 
     def error(self, code: int, raw: str, headers=None) -> AIError:
         low = raw.lower()
         if code == 404 and "data policy" in low:
-            return AIError("bad_model", "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
+            return AIError("bad_model", "Il tuo account OpenRouter non permette questi modelli gratuiti: guarda in Impostazioni, alla voce OpenRouter." if self._more()
+                           else "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
         if code == 429 and "upstream" in low:  # non è il limite dello studente: sono pieni i server del modello
             return AIError("upstream", "OpenRouter è sovraccarico.", wait=_wait(raw, headers) or 3)
         return super().error(code, raw, headers)
@@ -500,7 +521,7 @@ class OpenRouter(Compat):
         st = super().status(refresh)
         if not self.key():
             st["detail"] = "Non collegato."
-        return {**st, "login": self.login["status"], "loginError": self.login["error"], "loginUrl": self.login["url"]}
+        return {**st, "login": self.login["status"], "loginError": self.login["error"], "loginUrl": self.login["url"], "more": self._more(), "blocked": self._more() and self.blocked}
 
     # ---------------------------------------------------------------- collegamento con un clic
     def start_login(self, port: int) -> str:

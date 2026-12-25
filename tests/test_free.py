@@ -137,7 +137,7 @@ try:
     ok(d.get("provider") == "openrouter", "anche Groq al limite: continua OpenRouter")
     c = orr["calls"][n_or] if len(orr["calls"]) > n_or else {}
     ok(c.get("model", "").endswith(":free") and (c.get("provider") or {}).get("data_collection") == "deny",
-       f"OpenRouter: solo modelli gratuiti e fornitori che non conservano i testi ({c})")
+       f"OpenRouter: solo modelli gratuiti e fornitori che non si addestrano sui testi ({c})")
     orr["mode"] = "503"
     d = done(stream(EXAM))
     ok(d.get("t") == "error" and "Gemini" in d.get("message", ""), f"tutte ferme: errore chiaro della prima AI ({d.get('message')})")

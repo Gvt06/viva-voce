@@ -99,6 +99,52 @@ try:
         page.wait_for_timeout(300)
         page.screenshot(path=str(OUT / "g3-collegato.png"))
 
+        print("== OpenRouter: «Più modelli gratuiti»")
+        sent = lambda: orr["calls"][-1]["provider"]["data_collection"]  # noqa: E731
+        ok(not page.is_checked("#or-more") and "alcuni fornitori possono conservare i testi o usarli per addestrare l'AI" in page.inner_text("#or-more-d"), "the switch starts off, with a clear line")
+        quiet = lambda: "chiede solo fornitori che non usano i testi per addestrare l'AI" in card("openrouter")  # noqa: E731
+        warn = lambda: "possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti" in card("openrouter")  # noqa: E731
+        ok(quiet() and "fino a 55 giorni" in card("openrouter") and not warn() and not page.is_visible("#or-more-site"), "privacy first, and who keeps the texts for a while is named")
+        orr["vieta"], held = True, []
+        page.route("**/api/providers*", lambda r: held.append(r))  # ricontrollare le AI è lento
+        page.focus("#or-more"); page.keyboard.press("Space")
+        ok(until(lambda: warn() and held) and not quiet() and not page.is_visible("#or-more-site"), "the privacy line changes at once, without waiting for the AIs to be checked again")
+        for r in held:
+            r.continue_()
+        page.unroute("**/api/providers*")
+        ok(until(lambda: page.is_visible("#or-more-site")) and page.get_attribute("#or-more-site a", "href") == "https://openrouter.ai/settings/privacy", "the account forbids those models: one sentence and the link to the right page")
+        ok(page.is_checked("#or-more") and page.evaluate("document.activeElement.id") == "or-more" and warn(), "on from the keyboard, which stays there")
+        page.evaluate("document.querySelector('.prov[data-prov=openrouter]').scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(OUT / "g3b-piu-modelli.png"))
+        orr["vieta"] = False
+        page.click("#or-more-site [data-act=provRefresh]")
+        ok(until(lambda: not page.is_visible("#or-more-site")) and page.is_checked("#or-more"), "changed on the site and «Ricontrolla»: the sentence goes away")
+        page.click("[data-act=provTest][data-k=openrouter]")
+        ok(until(lambda: "✓ Funziona" in card("openrouter")) and sent() == "allow", "a question now reaches the other providers too")
+        page.goto(URL); page.click("#ai-chip"); page.wait_for_selector("#or-more")
+        ok(page.is_checked("#or-more"), "the choice is remembered")
+        page.route("**/api/settings", lambda r: r.abort())
+        page.click("#or-more")
+        ok(until(lambda: "Scelta non salvata" in page.inner_text("#m-body .errbox")) and page.is_checked("#or-more") and warn(), "if it cannot be saved: a message, and the page shows the choice still in force")
+        page.unroute("**/api/settings")
+        with page.expect_response("**/api/providers*"):
+            page.click("[data-act=provRefresh]")
+        page.wait_for_timeout(300)
+        ok(page.is_visible("#m-body .errbox") and not page.get_attribute("#m-body .errbox", "role"), "the message stays until the student closes it, even if the page redraws, and is read aloud only once")
+        page.click("#m-body .errbox [data-act=errClose]")
+        page.click("#or-more")
+        ok(until(quiet) and not warn() and not page.is_checked("#or-more"), "off again")
+        page.click("[data-act=provTest][data-k=openrouter]")
+        ok(until(lambda: "✓ Funziona" in card("openrouter")) and sent() == "deny", "and only the providers that do not train on the texts are asked")
+        with page.expect_response("**/api/providers*"):
+            page.click("#or-more")
+        until(lambda: page.is_checked("#or-more") and warn())
+        page.click("[data-act=keyDel][data-k=openrouter]")
+        ok(until(lambda: page.is_visible("[data-act=orLogin]")) and quiet() and not page.is_visible("#or-more"), "«Scollega»: the privacy choice goes back to the start")
+        put("api/settings", {"openrouterKey": "sk-or-finta-1234"}); page.click("[data-act=provRefresh]")
+        ok(until(lambda: page.is_visible("#or-more")) and not page.is_checked("#or-more"), "connected again: the switch is off")
+
         print("== Groq: chiave dagli appunti")
         page.evaluate("navigator.clipboard.writeText('una frase qualsiasi')")
         page.click("[data-act=keySave][data-k=groq]")

@@ -400,7 +400,8 @@ th{font-size:14px;color:var(--mute)}
 @keyframes luce{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){.orb span{transform:scale(.6)!important}.sk::after{display:none}}
 .vctl{display:inline-flex;gap:8px;flex-wrap:wrap}.vctl[hidden]{display:none}
-.bill{border:2px solid var(--hot);border-radius:12px;padding:10px 12px;margin:8px 0}
+.bill{border:2px solid var(--hot);border-radius:12px;padding:10px 12px;margin:8px 0}.bill .row{margin-top:8px}
+#or-more-d{margin:-10px 0 0 30px}
 .pts .src{display:block;font-size:13px;color:var(--mute);margin-top:2px}.pts .src.nf{color:var(--hot-t);font-weight:700}
 .appeal{border:2px solid currentColor;border-radius:12px;padding:10px 12px;margin:10px 0;max-width:46em}
 .real{margin:0 0 34px;max-width:52em;padding:16px 18px;border:2px solid var(--edge);border-radius:16px;background:var(--card);box-shadow:var(--sh)}.real .head{margin:0}.real h2{font-size:22px;margin:0}.real p{margin:6px 0 10px}

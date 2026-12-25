@@ -38,7 +38,7 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 
 
 def open_url(url: str, private: bool = False) -> bool:
@@ -1148,12 +1148,12 @@ def make_handler(app: App):
                     patch = self._jbody() or {}
                     allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                                "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet"}  # mai percorsi di programmi dal client
+                               "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore"}  # mai percorsi di programmi dal client
                     for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                         v = patch.get(k)
                         if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
                             return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
-                    if patch.get("edgeGet") not in (None, "", "no"):
+                    if patch.get("edgeGet") not in (None, "", "no") or not isinstance(patch.get("openrouterMore"), (bool, type(None))):
                         return self._err(400, "Scelta non valida.")
                     if patch.get("claudeAuth") not in (None, "", "piano", "chiave"):
                         return self._err(400, "Scelta non valida.")
@@ -1165,9 +1165,14 @@ def make_handler(app: App):
                         return self._err(400, "Regione non valida: copiala da «Chiavi ed endpoint», per esempio westeurope.")
                     if patch.get("provider") not in (None, "auto", *app.router.by_name):
                         return self._err(400, "AI sconosciuta.")
+                    if "openrouterKey" in patch and not patch["openrouterKey"]:
+                        patch["openrouterMore"] = None  # «Scollega»: la prossima volta si riparte dalla privacy
                     app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
                                                for k, v in patch.items() if k in allowed})
                     app.router.wake(patch.get("provider"))
+                    if "openrouterMore" in patch:  # cambia chi può rispondere: si rilegge l'elenco e si riprova anche chi era stato escluso
+                        app.router.openrouter._models_key = ""
+                        app.router.wake("openrouter")
                     if "claudeAuth" in patch:
                         app.store.update_settings({"claudeAuthMark": app.router.claude.key_mark() if patch["claudeAuth"] == "chiave" else ""})
                         app.router.claude._status = None  # la scelta cambia lo stato di Claude: niente cache

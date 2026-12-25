@@ -57,7 +57,7 @@ Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo 
 
 Ne basta una, ma conviene averne due: se una è piena o non risponde, Viva voce continua da sola con l'altra, dallo stesso punto dell'interrogazione, e te lo dice in una riga.
 
-- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. I suoi modelli gratuiti sono spesso pieni.
+- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. I suoi modelli gratuiti sono spesso pieni. Se ti succede, nelle sue Impostazioni puoi accendere «Più modelli gratuiti»: all'inizio è spento, perché alcuni fornitori possono conservare i testi o usarli per addestrare l'AI.
 - **Gemini:** in Impostazioni premi «Prendi la chiave gratis», crea la chiave in Google AI Studio e copiala, poi premi «Incolla e prova». Va bene per analizzare slide con molti grafici. I server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti, perché Google non permette di usarlo in altre app.
 - **Groq** (facoltativa): come Gemini, con la chiave gratuita di Groq. È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà.
 
@@ -113,7 +113,7 @@ I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un bac
 
 ## Cosa esce dal computer
 
-- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con la chiave gratuita di Gemini, Google può usarli per addestrare i suoi modelli: non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non conservano i testi e non li usano per addestrare.
+- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con la chiave gratuita di Gemini, Google può usarli per addestrare i suoi modelli: non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Più modelli gratuiti», alcuni fornitori possono anche usarli per addestrare l'AI.
 - **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
 - **Il testo che il docente legge ad alta voce**: a Microsoft con le voci naturali (Edge o Azure); con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
 - **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
