@@ -57,8 +57,9 @@ if "-p" in args:
     time.sleep(float(delay))
     out = respond(sysprompt, text, n_img)
     acc = ""
-    for i in range(0, len(out), 30):
-        d = out[i:i + 30]
+    step = max(30, len(out) // 60)  # una risposta lunga in una sessantina di pezzi: sui Mac di GitHub ogni pausa dura molto più di 3 ms
+    for i in range(0, len(out), step):
+        d = out[i:i + step]
         acc += d
         print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": d}}}), flush=True)
         time.sleep(0.003)
