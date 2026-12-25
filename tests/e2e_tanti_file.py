@@ -270,6 +270,16 @@ try:
         page.click("#ls-body [data-act=lsReset][data-k=auto]")
         until(lambda: page.locator("#ls-body input[type=text]").count() == 3, "ritrovate")
         ok(page.input_value("#ls-body input >> nth=0") == "Lezione 1: Tema 1" and not page.locator("#ls-body [data-k=auto]").count(), "«Cerca le lezioni da capo» finds them again")
+        page.evaluate("() => { const f = window.vv0 = fetch; window.fetch = async (u, o) => { if (String(u).endsWith('/lessons')) await new Promise(r => setTimeout(r, 700)); return f(u, o); }; }")
+        page.click("#ls-body [data-act=lsMerge] >> nth=1")
+        inp(0).click(); page.keyboard.press("End"); page.keyboard.type(" bis")
+        until(lambda: page.locator("#ls-body input[type=text]").count() == 2, "unite piano")
+        page.wait_for_timeout(300)
+        ok(inp(0).input_value() == "Lezione 1: Tema 1 bis" and inp(1).input_value() == "Lezione 2: Tema 2" and page.evaluate("document.activeElement === document.querySelector('#ls-body input')"),
+           f"slow save: a name typed meanwhile is not lost and the cursor does not jump ({inp(0).input_value()!r}, {inp(1).input_value()!r})")
+        page.evaluate("window.fetch = window.vv0")
+        page.click("#ls-body [data-act=lsReset][data-k=auto]"); page.click("#a-yes")
+        until(lambda: page.locator("#ls-body input[type=text]").count() == 3 and page.input_value("#ls-body input >> nth=0") == "Lezione 1: Tema 1", "di nuovo come le aveva trovate")
         page.click("#modal [data-act=close]")
 
         print("== una materia nata con la 1.6.1")

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Finto comando `claude` per i test: risponde come Claude Code (-p, stream-json) senza contattare nessuno."""
+import contextlib
 import json
 import os
 import sys
@@ -40,8 +41,17 @@ if "-p" in args:
     text = "".join(c.get("text", "") for c in content if c.get("type") == "text")
     n_img = sum(1 for c in content if c.get("type") == "image")
     if LOG:
-        with open(LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"args": args, "images": n_img, "chars": len(text), "text": text, "system": sysprompt, "has_api_key": "ANTHROPIC_API_KEY" in os.environ}) + "\n")
+        row = json.dumps({"args": args, "images": n_img, "chars": len(text), "text": text, "system": sysprompt, "has_api_key": "ANTHROPIC_API_KEY" in os.environ}) + "\n"
+        for _ in range(400):  # uno alla volta: su Windows due righe aggiunte nello stesso istante si coprono; chi viene chiuso a metà non blocca gli altri
+            try:
+                os.mkdir(LOG + ".turno")
+                break
+            except OSError:
+                time.sleep(0.005)
+        with open(LOG, "ab", buffering=0) as f:
+            f.write(row.encode())
+        with contextlib.suppress(OSError):
+            os.rmdir(LOG + ".turno")
     mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
     print(json.dumps({"type": "system", "subtype": "init", "tools": [], "model": "fake"}), flush=True)
     if mode == "logout":

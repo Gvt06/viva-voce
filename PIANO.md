@@ -74,7 +74,9 @@ Prima apertura dopo l'aggiornamento: 40 file da 50 pagine (metà Word) in 3 seco
 
 Collaudi: su GitHub l'analisi di 600 pagine scadeva sul Mac, ma erano le pause dell'AI finta (6.326 da 3 ms); il programma da solo impiega 0,3 secondi. Ora le risposte lunghe arrivano in una sessantina di pezzi, e la prova può trattenere una domanda («ferma…» nel file del ritardo) invece di contare sulla lentezza.
 
-Prove a caso, sempre con l'AI finta: 4.165 operazioni sui dati (caricare, analizzare, interrompere, riprendere, correggere le lezioni, eliminare, esportare, riaprire dati della 1.6.1) con 334.000 controlli «questa scheda sta nella lezione giusta», nessun errore; 3.973 clic e tasti nell'app, anche a finestra stretta e durante l'interrogazione. Hanno trovato un difetto solo, vecchio della 1.3.0: a finestra stretta il menu «Altro» usciva dal bordo e le voci si tagliavano (corretto; `e2e.py` lo apre a 35 larghezze).
+Prove a caso, sempre con l'AI finta: 4.165 operazioni sui dati (caricare, analizzare, interrompere, riprendere, correggere le lezioni, eliminare, esportare, riaprire dati della 1.6.1) con 334.000 controlli «questa scheda sta nella lezione giusta», nessun errore; 8.874 clic e tasti nell'app, anche a finestra stretta, durante l'interrogazione e con ogni salvataggio rallentato. Hanno trovato un difetto solo, vecchio della 1.3.0: a finestra stretta il menu «Altro» usciva dal bordo e le voci si tagliavano (corretto; `e2e.py` lo apre a 35 larghezze).
+
+Con un salvataggio lento (visto su Windows, su GitHub) il cursore tornava indietro a chi era già passato ad altro dopo aver collegato una domanda a mano, e in «Controlla» un nome scritto mentre si univano due lezioni andava perso. Corretti in `realRelink` e `lessonOp`, con due prove che rallentano il salvataggio. Il registro del Claude finto ora si scrive un processo alla volta: su Windows 8 processi insieme perdevano o rovinavano 359 righe su 1.200.
 
 # Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 

@@ -799,14 +799,15 @@ function linksFor(s, real) {
   return upd;
 }
 async function realRelink(key, topicId, on) {
-  const s = S.subjects.get(S.subj); if (!s) return;
+  const s = S.subjects.get(S.subj), from = document.activeElement; if (!s) return;
   const l = realLinksOf(s)[key] || {t: [], p: {}}, p = {...l.p}; delete p[topicId];
   const t = on ? [...new Set([...liveLinks(l, s.id), topicId])] : liveLinks(l, s.id).filter(x => x !== topicId);
   const no = on ? (l.no || []).filter(x => x !== topicId) : [...new Set([...(l.no || []), topicId])];
   if (!await patch('subjects', s.id, {realLinks: {[key]: {...l, t, p, no, ok: 1}}})) return;
-  if (on) document.activeElement?.blur();  // il menu aveva il cursore: senza toglierlo la pagina non si ridisegna
+  const a = document.activeElement, still = on && (a === from || a === document.body);  // chi durante il salvataggio è già passato ad altro tiene il suo cursore
+  if (still) a?.blur();  // il menu aveva il cursore: senza toglierlo la pagina non si ridisegna
   renderSubject();
-  if (on) ($('#v-subject .rq-loose select') || $('#v-subject .real [data-act=realOpen]'))?.focus();
+  if (still) ($('#v-subject .rq-loose select') || $('#v-subject .real [data-act=realOpen]'))?.focus();
   if (on) $('#v-subject .rq-loose')?.setAttribute('open', '');
   toast(on ? 'Domanda collegata.' : 'Domanda tolta da questo argomento.');
 }
@@ -1819,13 +1820,15 @@ function drawLessons() {
   }).join('');
 }
 async function lessonOp(mid, op, b) {
-  if (b) b.disabled = true; msg('');
+  const box = op.op !== 'rename' && $('#ls-body');  // mentre la divisione cambia non si scrive: il nuovo elenco cancellerebbe il testo
+  const lock = on => { if (b) b.disabled = on; if (box) box.inert = on; };
+  lock(true); msg('');
   try {
     const r = await chain('lezioni/' + mid, () => api('POST', `/api/materials/${encodeURIComponent(mid)}/lessons`, op)), m = S.materials.get(mid);
     if (m) S.materials.set(mid, {...m, lessons: r.material.lessons});
     S.sections = r.sections; S.places = r.places; schedule();
-    return true;
-  } catch (e) { msg(e.message); if (b) { b.disabled = false; b.focus(); } return false; }
+    lock(false); return true;
+  } catch (e) { lock(false); msg(e.message); b?.focus(); return false; }
 }
 function modalFigures(mid) {
   const m = S.materials.get(mid); if (!m) return;

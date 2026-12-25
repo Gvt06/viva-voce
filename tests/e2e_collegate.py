@@ -137,6 +137,7 @@ try:
         page.keyboard.press("ArrowDown")  # con le frecce non si collega ancora nulla
         time.sleep(0.5)
         ok("1 in attesa" in page.inner_text("#v-subject .real"), "arrow keys alone do not link")
+        page.evaluate("() => { const f = window.vv0 = fetch; window.fetch = async (u, o) => { if (o?.method === 'PUT') await new Promise(r => setTimeout(r, 700)); return f(u, o); }; }")  # salvataggio lento
         page.select_option("#v-subject .rq-loose select", "t-mic")
         page.click("#v-subject .rq-loose [data-act=realLinkTo]")
         page.wait_for_selector("#v-subject .real:has-text('6 collegate agli argomenti')", timeout=5000)
@@ -144,14 +145,25 @@ try:
         un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last
         un.focus()
         key = un.get_attribute("data-k")
-        page.wait_for_timeout(1200)  # intanto la pagina si ridisegna (l'AI cerca i punti che rispondono): il cursore resta su «Malaria»
-        ok(page.evaluate("document.activeElement?.dataset?.k") == key == "malaria", "the redraw keeps the keyboard on the same question")
+        page.wait_for_timeout(1600)  # intanto finisce il salvataggio e la pagina si ridisegna (l'AI cerca i punti che rispondono): il cursore resta su «Malaria»
+        ok(page.evaluate("document.activeElement?.dataset?.k") == key == "malaria", "the redraw and a slow save keep the keyboard on the same question")
+        page.evaluate("window.fetch = window.vv0")
         page.keyboard.press("Enter")
         page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
         ok(True, "«Non c'entra» unlinks it again (keyboard)")
         time.sleep(1)
         ok("1 in attesa" in page.inner_text("#v-subject .real") and len(links_calls()) == 2 and "[D2]" not in links_calls()[-1]["text"],
            f"corrections stay; linking by hand only asks which points answer that question ({len(links_calls())} calls)")
+        if not page.locator("#v-subject .rq-loose[open]").count():
+            page.click("#v-subject .rq-loose summary")
+        page.click("#v-subject .rq-loose [data-act=looseHand]")
+        page.select_option("#v-subject .rq-loose select", "t-mic")
+        page.focus("#v-subject .rq-loose [data-act=realLinkTo]"); page.keyboard.press("Enter")
+        page.wait_for_selector("#v-subject .real [data-act=realOpen]:focus", timeout=5000)
+        ok(page.locator("#v-subject .rq-loose").count() == 0, "who does not move finds the cursor on the next thing to do")
+        page.wait_for_selector("#v-subject .real:not(:has(.busybar))")
+        page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last.click()
+        page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
 
         print("== scelta: tutte le domande d'esame; poi una per sottoargomento, prima quelle mai fatte")
         page.click(".sh [data-act=custom]")
@@ -203,7 +215,7 @@ try:
         page.wait_for_selector("#v-subject .real:has-text('7 domande vere'):not(:has(.busybar))", timeout=30000)
         page.wait_for_selector("#v-subject .real:has-text('6 collegate')", timeout=30000)
         calls = links_calls()
-        ok(len(calls) == 3 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
+        ok(len(calls) == 4 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
            f"only the new question is linked ({len(calls)} calls)")
 
         print("== finestra stretta")
