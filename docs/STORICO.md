@@ -20,7 +20,7 @@ Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un 
 - Word: il testo segue l'ordine del documento (`read_docx`). Prima le tabelle finivano tutte in fondo, e le loro schede nell'ultima lezione; i Word già caricati si rileggono una volta alla prima apertura. I titoli dei Word si leggono quattro volte più in fretta (`_docx_marks`).
 - A finestra stretta il menu «Altro» della materia resta tutto dentro: dalla 1.3.0 usciva dal bordo destro e le voci si tagliavano.
 - Con un salvataggio lento il cursore di chi è già passato ad altro resta dov'è (`realRelink`); in «Controlla», mentre due lezioni si uniscono o si dividono, l'elenco aspetta e un nome appena scritto non si perde (`lessonOp`).
-- Collaudi nuovi: `test_lezioni.py`, `e2e_lezioni.py` (600 pagine, 25 lezioni, 400 schede), `e2e_tanti_file.py` (venti file, correzioni, Word, materia della 1.6.1, pacchetto).
+- Collaudi nuovi: `test_lezioni.py`, `e2e_lezioni.py` (600 pagine, 25 lezioni, 400 schede), `e2e_tanti_file.py` (venti file, correzioni, Word, materia della 1.6.1, pacchetto). Suite completa: 30 su 30 sul PC e verde su GitHub su Windows, Mac e Linux (run 51850678458). Solo AI finte: resta da provare con i PDF veri di un corso.
 
 ## Versione 1.6.1 (25 dicembre 2026)
 

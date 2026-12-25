@@ -17,7 +17,7 @@ Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infi
 | M4 | Pagina della materia: «Per lezione / Per argomento», sezioni chiuse, ricerca, «Interrogami su questa lezione», elenco dei file raccolto, «Controlla» | fatta, collaudata |
 | M5 | «Scegli le domande» per lezione | fatta, collaudata |
 | M6 | Collaudi (`test_lezioni.py`, `e2e_lezioni.py`, `e2e_tanti_file.py`), 400 schede, schermate anche strette | fatta |
-| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | versione, documenti e revisione fatti; resto in corso |
+| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | fatta: suite completa 30 su 30 sul PC; su GitHub collaudi verdi su Windows, Mac e Linux, Setup e `.dmg` costruiti e provati (run 51850678458, commit 521c224). **Non pubblicata**: aspetta le prove di Gaetano e il suo sì |
 
 ## M. Lezioni: come funziona
 
