@@ -69,10 +69,12 @@ try:
 
         # testo letto ad alta voce: niente elenchi né simboli (F3)
         js = (ROOT / "web" / "app.js").read_text("utf-8")  # il codice vero, non una copia
-        fns = re.search(r"const cleanSay = .*?\.trim\(\);", js, re.S).group(0) + "\n" + re.search(r"function sayOf\(t\) \{.*?\n", js).group(0)
+        fns = re.search(r"const cleanSay = .*?(?=const parseTurn)", js, re.S).group(0)
         said = page.evaluate(fns + "; cleanSay('DOCENTE: **Bene**.\\n- prima cosa\\n2) seconda → terza\\nPressione ≈120 & volume [ok]')")
         ok(said == "Bene.\nprima cosa\nseconda, terza\nPressione circa 120 e volume ok", f"spoken text without lists and symbols: {said!r}")
         ok(page.evaluate(fns + "; sayOf('DOCENTE: Mi dica.\\n<<<JSON>>>\\n{\"valuta\": null}')") == "Mi dica.", "sayOf stops at the JSON")
+        ok(page.evaluate(fns + "; [sayOf('Devo salutare lo studente.\\nDOCENTE: Mi dica.'), sayOf('Devo salutare lo studente'), sayOf('{\"valuta\": null}')]") == ["Mi dica.", "", ""],
+           "what the AI writes before «DOCENTE:» is never shown nor read")
 
         # giorni di studio (E2): gentili e nascondibili
         days = page.inner_text("#v-home .days")

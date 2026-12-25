@@ -11,9 +11,12 @@ Interfaccia comune: complete(system, messages, tier, images, want_json, on_text,
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
+import http.client
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
@@ -25,8 +28,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 
 class AIError(Exception):
@@ -37,11 +42,112 @@ class AIError(Exception):
         self.wait = wait        # secondi da aspettare, se il fornitore lo dice
         self.day = day          # limite giornaliero: non torna tra poco
         self.account = account  # riguarda tutta la chiave, non un solo modello
+        self.model = ""         # il modello che aveva cominciato a rispondere, se si sa
 
 
 def pause(secs: float, cancel: threading.Event | None = None) -> None:
     if (cancel or threading.Event()).wait(secs):
         raise AIError("cancelled", "Annullato.")
+
+
+def log_fail(who: str, e: AIError) -> None:
+    """Una riga nel registro per ogni AI che non risponde: chi e perché, mai la chiave né i testi."""
+    with contextlib.suppress(OSError, ValueError):  # ValueError: un carattere che la finestra di Windows non sa scrivere
+        print(time.strftime("%d/%m/%Y %H:%M:%S"), f"AI, {who}: {e.code}. {' '.join(e.message.split())[:200]}", flush=True)
+
+
+def lines(res, cancel: threading.Event | None, until: Callable[[], float]):
+    """Le righe di una risposta in streaming, non oltre l'ora until(): poi TimeoutError. La rete si legge in un filo a parte, perché chi
+    ragiona a lungo manda di continuo righe vuote o commenti, e il tempo massimo del collegamento ricomincerebbe ogni volta da capo."""
+    box: queue.Queue = queue.Queue()
+    gone = threading.Event()
+
+    def read():
+        try:
+            for raw in res:
+                box.put(raw)
+                if gone.is_set():
+                    break
+            box.put(None)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            box.put(e)
+        finally:
+            with contextlib.suppress(OSError):
+                res.close()
+
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        while True:
+            if cancel and cancel.is_set():
+                raise AIError("cancelled", "Annullato.")
+            if time.time() > until():
+                raise TimeoutError
+            try:
+                got = box.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if got is None:
+                return
+            if isinstance(got, Exception):
+                raise got
+            yield got
+    finally:
+        gone.set()
+
+
+# ---------------------------------------------------------------- la forma della risposta
+class Shape(NamedTuple):
+    """La forma che una risposta deve avere. Un ragionamento scritto dall'AI non deve mai arrivare allo studente."""
+    again: str                   # il richiamo, se la prima volta è sbagliata
+    final: Callable[[str], str]  # la risposta ripulita; '' se non va
+    live: Callable[[str], str]   # ciò che si può già mostrare mentre arriva
+
+
+SAYS = re.compile(r"^[ \t>#*_`]*DOCENTE\b[ \t*_]*:[ \t*_]*", re.I | re.M)
+DATA = re.compile(r'<<<JSON>>>|\n[ \t]*(?:```(?:json)?\s*)?(?=\{\s*"valuta")')
+
+
+def _turn(text: str) -> str:
+    """La battuta del docente: «DOCENTE: parole», «<<<JSON>>>», JSON. Se prima c'è altro (un ragionamento, una bozza) vale l'ultima completa."""
+    at, good = [m.start() for m in SAYS.finditer(text)], []
+    for a, b in zip(at, [*at[1:], len(text)]):
+        block = text[a:b]
+        m = DATA.search(block)
+        say = SAYS.sub("", block[:m.start()], count=1).strip() if m else ""
+        try:
+            data = parse_json(block[m.end():]) if re.search(r"\w", say) else None
+        except AIError:
+            continue
+        if isinstance(data, dict) and ("azione" in data or "valuta" in data):
+            good.append(f"DOCENTE: {say}\n<<<JSON>>>\n{json.dumps(data, ensure_ascii=False)}")
+    return good[-1 if text[:at[0]].strip() else 0] if good else ""
+
+
+def _json(text: str) -> str:
+    try:
+        parse_json(text)
+    except AIError:
+        return ""
+    return text
+
+
+TURN = Shape("[Attenzione: la risposta deve avere solo il formato obbligatorio. Comincia subito con «DOCENTE:» e le parole da dire allo studente, "
+             "poi una riga con <<<JSON>>>, poi il JSON completo. Niente ragionamenti, commenti o altro testo.]",
+             _turn, lambda t: t if SAYS.match(t.lstrip()) else "")
+JSON = Shape("[Attenzione: rispondi solo con il JSON richiesto, completo e valido. Niente ragionamenti, commenti o altro testo prima o dopo.]",
+             _json, lambda t: t)
+
+
+def shaped(ask: Callable[[list[dict]], str], messages: list[dict], shape: Shape | None) -> str:
+    """La risposta nella forma chiesta. Se non lo è si richiede una volta sola, con un richiamo; poi tocca a un altro modello o a un'altra AI."""
+    out = ask(messages)
+    good = shape.final(out) if shape else out
+    if not good:
+        last = messages[-1]
+        good = shape.final(ask([*messages[:-1], {**last, "content": f"{last['content']}\n\n{shape.again}"}]))
+    if not good:
+        raise AIError("invalid_json", "La risposta dell'AI non era nel formato giusto: riprova.")
+    return good
 
 
 IS_WIN = sys.platform.startswith("win")
@@ -303,16 +409,14 @@ class ClaudeCode:
                 pass
         threading.Thread(target=feed, daemon=True).start()
 
-        killer_done = threading.Event()
+        killer_done, late = threading.Event(), threading.Event()
 
         def watchdog():
             start = time.time()
             while proc.poll() is None and not killer_done.is_set():
                 if (cancel and cancel.is_set()) or time.time() - start > timeout:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
+                    late.set()
+                    _stop(proc)
                     return
                 time.sleep(0.2)
         threading.Thread(target=watchdog, daemon=True).start()
@@ -356,6 +460,8 @@ class ClaudeCode:
 
         if cancel and cancel.is_set():
             raise AIError("cancelled", "Annullato.")
+        if final is None and late.is_set():
+            raise AIError("timeout", "Claude Code non risponde in tempo.")
         if final is None:
             t_err.join(3)
             tail = b"".join(stderr_chunks).decode("utf-8", "replace")[-400:]
@@ -363,11 +469,19 @@ class ClaudeCode:
                 return self.complete(system, messages, tier, images, want_json, on_text, cancel, timeout, _system_inline=True)
             if proc.returncode not in (0, None):
                 raise AIError("upstream", f"Claude Code si è chiuso senza risposta. {tail}".strip())
-            raise AIError("timeout", "Claude Code non ha risposto in tempo.")
+            raise AIError("upstream", "Claude Code non ha dato risposta.")
         if final.get("is_error"):
             raise _map_claude_error(str(final.get("result") or ""), err)
         result = final.get("result")
         return result if isinstance(result, str) and result.strip() else acc
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """Ferma Claude Code e i suoi figli: installato con npm è un .cmd che avvia node, e fermato solo il primo l'altro resta acceso e muto."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    with contextlib.suppress(OSError):
+        proc.kill()
 
 
 def _map_claude_error(text: str, err) -> AIError:
@@ -385,16 +499,17 @@ def _map_claude_error(text: str, err) -> AIError:
 
 # Errori dopo i quali si passa al fornitore successivo, senza fermare l'interrogazione
 FALLBACK = {"rate_limited", "usage_limit", "upstream", "timeout", "offline", "too_large", "no_vision", "bad_key", "bad_model", "not_logged_in",
-            "not_configured", "refused", "not_eligible"}
+            "not_configured", "refused", "not_eligible", "invalid_json"}
 # Dopo questi il fornitore va in fondo alla fila per un po': la prossima domanda non perde tempo a riprovarlo per primo
-TIRED = {"rate_limited": 90, "usage_limit": 600, "upstream": 60, "timeout": 120, "offline": 30}
+TIRED = {"rate_limited": 90, "usage_limit": 600, "upstream": 90, "timeout": 600, "offline": 30, "invalid_json": 600}
 
 
-# =====================================================================  scelta automatica
+# =====================================================================  scelta dell'AI
 class Router:
     ORDER = ("claude", "chatgpt", "gemini", "groq", "openrouter")   # analisi e voto
     QUICK = ("claude", "chatgpt", "groq", "gemini", "openrouter")   # domande: Groq risponde in un attimo e non è quasi mai pieno
     FREE = ("gemini", "groq", "openrouter")
+    SPEND = {"quick": 150, "default": 900}  # secondi oltre i quali non si prova un'altra AI: meglio dire che non va
 
     def __init__(self, workdir: Path, settings: dict):
         self.settings = settings
@@ -411,7 +526,7 @@ class Router:
     def statuses(self, refresh: bool = False) -> dict:
         with ThreadPoolExecutor(len(self.ORDER)) as pool:  # insieme: uno lento non fa aspettare gli altri
             provs = list(pool.map(lambda n: self.by_name[n].status(refresh), self.ORDER))
-        active = self.pick(quiet=True)
+        active = self.pick()
         return {"choice": self.settings.get("provider", "auto"), "active": active.name if active else None, "providers": provs,
                 "keyPages": {n: p.page for n, p in self.by_name.items() if getattr(p, "page", "")}}  # fisse: il client sceglie solo il nome
 
@@ -422,65 +537,83 @@ class Router:
             return p.ready()
         return bool(p.key())
 
-    def chain(self, images: bool = False, tier: str = "default") -> list:
-        """Fornitori da provare in ordine. Con una scelta precisa c'è solo quello; con «auto» tutti quelli pronti."""
+    def chain(self, images: bool = False, tier: str = "default"):
+        """Le AI pronte, in ordine: prima quella scelta dallo studente, le altre servono se quella non risponde.
+        Ognuna si controlla solo quando tocca a lei: la prima pronta risponde senza attese."""
         pref = self.settings.get("provider", "auto")
-        if pref in self.by_name:
-            p = self.by_name[pref]
-            ok = bool(p.binary()) if pref == "claude" else p.ready() if pref == "chatgpt" else bool(p.key())
-            return [p] if ok else []
-        return list(self._lazy(images, tier))
-
-    def _lazy(self, images: bool = False, tier: str = "default"):
-        """Come chain() ma controlla un fornitore solo quando serve: il primo pronto risponde senza attese."""
-        if self.settings.get("provider", "auto") in self.by_name:
-            yield from self.chain(images)
-            return
         names = list(self.QUICK if tier == "quick" else self.ORDER)
         if images:  # chi legge le immagini prima; gli altri lavorano sul testo
             names.sort(key=lambda n: not getattr(self.by_name[n], "vision", True))
         now = time.time()
-        names.sort(key=lambda n: self._down.get(n, 0) > now)
+        names.sort(key=lambda n: (self._down.get(n, 0) > now, n != pref))
         for n in names:
+            if n == "claude" and pref in self.by_name and pref != n and self.claude.billing() != "piano":
+                continue  # con la chiave si paga a consumo (o va ancora deciso): non si passa a Claude se lo studente ha scelto un'altra AI
             if self._usable(self.by_name[n]):
                 yield self.by_name[n]
 
-    def pick(self, quiet: bool = False, tier: str = "quick"):
-        return next(self._lazy(tier=tier), None)
+    def wake(self, name) -> None:
+        """Scelta a mano: si prova subito, anche se poco fa non rispondeva."""
+        self._down.pop(name, None)
 
-    def complete(self, on_switch=None, **kw) -> tuple[str, str]:
+    def pick(self, tier: str = "quick"):
+        return next(self.chain(tier=tier), None)
+
+    def _limit(self, tier: str, shape: Shape | None) -> int:
+        """Il tempo massimo, in secondi, per Claude e ChatGPT; le AI gratuite hanno i loro (vv/gratuite.py)."""
+        return 90 if tier == "quick" else 180 if shape is TURN else 420
+
+    def complete(self, on_switch=None, shape: Shape | None = None, **kw) -> tuple[str, str]:
+        """La risposta e il nome di chi l'ha data. on_switch(p, e): qualcuno non ha risposto, per il motivo e, e si continua con p."""
         errs: dict[str, AIError] = {}
-        auto = self.settings.get("provider", "auto") not in self.by_name
-        for p in self._lazy(images=bool(kw.get("images")), tier=kw.get("tier") or "default"):
+        pref, t0 = self.settings.get("provider", "auto"), time.time()
+        tier = "quick" if kw.get("tier") == "quick" else "default"
+        shape = shape or (JSON if kw.get("want_json") else None)
+        show = kw.get("on_text")
+        if show and shape:
+            kw["on_text"] = lambda t: shape.live(t) and show(shape.live(t))
+
+        def ask(p, patient: bool) -> str:
+            if p.name in self.FREE:  # le AI gratuite sanno aspettare una pausa breve, ma prima si prova con le altre
+                return p.complete(**kw, shape=shape, patient=patient)
+            return shaped(lambda m: p.complete(**{**kw, "messages": m}, timeout=self._limit(tier, shape)), kw["messages"], shape)
+
+        for p in self.chain(images=bool(kw.get("images")), tier=tier):
+            if errs and time.time() - t0 > self.SPEND[tier]:
+                break
+            if not errs and pref in self.by_name and p.name != pref and self._down.get(pref, 0) <= t0:  # mai a un'altra AI senza dirlo
+                errs[pref] = AIError("not_configured", f"{self.by_name[pref].label} non è pronto.")
             if errs and on_switch:
-                on_switch(p)
-            try:  # le AI gratuite sanno aspettare una pausa breve, ma prima si prova con le altre
-                out = p.complete(**kw, **({"patient": False} if auto and p.name in self.FREE else {}))
+                on_switch(p, list(errs.values())[-1])
+            try:
+                out = ask(p, p.name == pref)
                 self._down.pop(p.name, None)
                 return out, p.name
             except AIError as e:
                 if e.code == "cancelled" or e.code not in FALLBACK:
                     raise
+                if e.code == "invalid_json":
+                    e.message = f"{p.label} non ha dato una risposta leggibile: riprova."
+                log_fail(p.label, e)
                 errs[p.name] = e
-                if e.code in TIRED:
-                    self._down[p.name] = time.time() + TIRED[e.code]
+                if e.day or e.code in TIRED:
+                    self._down[p.name] = time.time() + (min(e.wait or 3600, 3600) if e.day else TIRED[e.code])
         if not errs:
             raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")
-        tier = "quick" if kw.get("tier") == "quick" else "default"
-        soon = min(((e.wait, n) for n, e in errs.items() if auto and n in self.FREE and not e.day and 0 < e.wait <= self.by_name[n].PATIENCE[tier]), default=None)
-        if soon and not any(e.code == "too_large" for e in errs.values()):  # nessuna risponde: aspetto quella che si libera prima
+        soon = min(((e.wait, n) for n, e in errs.items() if n in self.FREE and n != pref and not e.day and 0 < e.wait <= self.by_name[n].PATIENCE[tier]), default=None)
+        if soon and time.time() - t0 < self.SPEND[tier] and not any(e.code == "too_large" for e in errs.values()):  # nessuna risponde: aspetto quella che si libera prima
             p = self.by_name[soon[1]]
             if on_switch and len(errs) > 1:
-                on_switch(p)
+                on_switch(p, list(errs.values())[-1])
             try:
                 pause(soon[0] + 0.5, kw.get("cancel"))
-                return p.complete(**kw, patient=False), p.name
+                return ask(p, False), p.name
             except AIError as e:
                 if e.code == "cancelled":
                     raise
                 errs[p.name] = e
         # il motivo che conta è quello dell'AI preferita; ma se a una bastava un testo più corto, quello si può rimediare
-        raise next((e for e in errs.values() if e.code == "too_large"), None) or next(errs[n] for n in self.ORDER if n in errs)
+        raise next((e for e in errs.values() if e.code == "too_large"), None) or errs.get(pref) or next(errs[n] for n in self.ORDER if n in errs)
 
     def ask(self, name: str) -> dict:
         """«Prova»: una domanda vera, piccola. Una chiave valida non basta a sapere se l'AI risponde: i server possono essere pieni."""
@@ -491,8 +624,10 @@ class Router:
         t = time.time()
         try:
             p.complete(system="Rispondi in italiano con una sola frase breve.", tier="quick",
-                       messages=[{"role": "user", "content": "Dimmi soltanto che sei pronto a interrogarmi."}])
+                       messages=[{"role": "user", "content": "Dimmi soltanto che sei pronto a interrogarmi."}],
+                       **({} if name in self.FREE else {"timeout": self._limit("quick", None)}))
         except AIError as e:
+            log_fail(p.label, e)
             return {**st, "answered": False, "detail": e.message}
         self._down.pop(name, None)
         secs = f"{time.time() - t:.1f}".replace(".", ",")

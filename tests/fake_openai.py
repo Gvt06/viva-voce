@@ -1,12 +1,13 @@
 """Finto server compatibile OpenAI per i collaudi di Groq e OpenRouter (rotte /models e /chat/completions in SSE).
 Ogni istanza ha la sua chiave e il suo stato: si può farla rispondere, andare in limite (429) o rompersi (503), tutta o per un solo
-modello (`state["per"]`). Con `start_openrouter` c'è anche la pagina di accesso con un clic (/auth e /auth/keys, PKCE vero)."""
+modello (`state["per"]`), oppure farla ragionare ad alta voce (GREZZO) o tacere («commenti»). Con `start_openrouter` c'è anche la pagina di accesso con un clic (/auth e /auth/keys, PKCE vero)."""
 import base64
 import hashlib
 import json
 import os
 import sys
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,13 +23,20 @@ ERR = {
     "conto": (429, {"error": {"message": "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day", "code": 429}}, {}),
     "503": (503, {"error": {"message": "Service unavailable"}}, {}),
     "404": (404, {"error": {"message": "The model does not exist", "code": "model_not_found"}}, {}),
+    "privacy": (404, {"error": {"message": "No endpoints found matching your data policy (Free model training). Configure: https://openrouter.ai/settings/privacy", "code": 404}}, {}),
+    "pieno": (429, {"error": {"message": "Provider returned error", "code": 429, "metadata": {
+        "raw": "z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly.", "limit_source": "upstream_provider_shared_pool"}}}, {"Retry-After": "1"}),
+    "al minuto": (429, {"error": {"message": "Rate limit exceeded: free-models-per-min.", "code": 429}}, {"X-RateLimit-Limit": "20", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "tra 2 s"}),
     "413": (413, {"error": {"message": "Request too large for model `x` on tokens per minute (TPM): Limit 8000, Requested 9012, please reduce your message size.",
                             "code": "rate_limit_exceeded"}}, {}),
 }
 
+# quello che un modello scrive a volte al posto della battuta: non deve mai arrivare allo studente
+GREZZO = "RAGIONAMENTO: lo studente comincia ora. Devo salutarlo e fargli la prima domanda."
+
 
 def make(key: str, models: list[str]):
-    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}}
+    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}}  # meta: {modello: altri campi dell'elenco}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -40,7 +48,7 @@ def make(key: str, models: list[str]):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
             for k, v in (headers or {}).items():
-                self.send_header(k, v)
+                self.send_header(k, str(round((time.time() + 2) * 1000)) if v == "tra 2 s" else v)
             self.end_headers()
             self.wfile.write(b)
 
@@ -67,7 +75,7 @@ def make(key: str, models: list[str]):
                     self.end_headers()
                     self.wfile.write(b"<html>Accedi alla rete</html>")
                     return
-                self._json(200, {"data": [{"id": m} for m in models]})
+                self._json(200, {"data": [{"id": m, **state["meta"].get(m, {})} for m in models]})
 
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
@@ -84,13 +92,13 @@ def make(key: str, models: list[str]):
             system = "".join(m["content"] for m in msgs if m["role"] == "system")
             text = "\n".join(m["content"] for m in msgs if m["role"] != "system")
             state["calls"].append({"model": body.get("model"), "models": body.get("models"), "provider": body.get("provider"), "json": body.get("response_format"),
-                                   "effort": body.get("reasoning_effort"), "chars": len(system) + len(text), "text": text})
+                                   "effort": body.get("reasoning_effort"), "reasoning": body.get("reasoning"), "chars": len(system) + len(text), "text": text})
             # come OpenRouter con «models»: il primo che va risponde
             names = body.get("models") or [body.get("model")]
             modes = [state["mode"] if state["mode"] != "ok" else state["per"].get(m, "ok") for m in names]
             k = next((i for i, m in enumerate(modes) if m not in ERR), len(names) - 1)
             mode, model = modes[k], names[k]
-            if mode == "nojson" and (body.get("response_format") or body.get("reasoning_effort")):
+            if mode == "nojson" and (body.get("response_format") or body.get("reasoning_effort") or body.get("reasoning")):
                 return self._json(400, {"error": {"message": "response_format json_object is not supported by this model"}})
             if mode in ERR:
                 return self._json(*ERR[mode])
@@ -98,6 +106,40 @@ def make(key: str, models: list[str]):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
+
+            def say(**delta):
+                self.wfile.write(b"data: " + json.dumps({"model": model, "choices": [{"index": 0, "delta": {"content": "", **delta}}]}).encode() + b"\n\n")
+                self.wfile.flush()
+            for _ in range(2):
+                self.wfile.write(b": OPENROUTER PROCESSING\n\n")
+            if mode in ("commenti", "ragiona sempre"):  # vivo ma muto: senza un tempo massimo l'attesa non finirebbe
+                try:
+                    for _ in range(400):
+                        self.wfile.write(b": OPENROUTER PROCESSING\n\n")
+                        self.wfile.flush()
+                        if mode == "ragiona sempre":
+                            say(reasoning=GREZZO)
+                        time.sleep(0.1)
+                except OSError:
+                    state["left"] = state.get("left", 0) + 1  # il programma ha chiuso il collegamento
+                return
+            if mode == "vuota":
+                self.wfile.write(b"data: " + json.dumps({"model": model, "choices": [{"delta": {"content": ""}, "finish_reason": "length"}]}).encode() + b"\n\ndata: [DONE]\n\n")
+                return
+            if mode == "ragiona":  # il ragionamento a parte, poi la risposta
+                for _ in range(5):
+                    say(reasoning=GREZZO)
+            if mode == "solo chiusura":  # GLM e DeepSeek: niente <think>, solo </think>; dentro c'è anche una bozza
+                out = f"{GREZZO}\nDOCENTE: {GREZZO}\n</think>\n{out}"
+            if mode == "premessa":
+                out = f"{GREZZO}\n\n{out}"
+            if mode == "disordinata":  # il JSON su più righe, dentro un riquadro, con una frase dopo
+                a, _, b = out.partition("<<<JSON>>>\n")
+                out = f"{a}<<<JSON>>>\n```json\n{json.dumps(json.loads(b), indent=6, ensure_ascii=False)}\n```\nSpero vada bene così."
+            if mode == "senza segno":
+                out = out.replace("<<<JSON>>>\n", "")
+            if mode == "sempre grezzo" or (mode == "grezzo" and "[Attenzione:" not in text):
+                out = GREZZO
             if mode == "a metà":  # comincia e poi si rompe
                 self.wfile.write(b"data: " + json.dumps({"model": model, "choices": [{"delta": {"content": out[:20]}}]}).encode() + b"\n\n")
                 self.wfile.write(b"data: " + json.dumps({"error": {"message": "Provider disconnected", "code": 502}}).encode() + b"\n\n")

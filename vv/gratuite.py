@@ -1,8 +1,8 @@
 """AI con una chiave gratuita: Gemini (Google AI Studio), Groq, OpenRouter.
 
 Sul livello gratuito ogni modello ha i suoi limiti e i suoi server: se uno è pieno, lento o non esiste più si prova subito
-il successivo, con la stessa chiave. Quello che non va resta in fondo alla fila per un po'. Se tutti chiedono una pausa
-breve si aspetta, una volta sola. Fonti verificate il 24 dicembre 2026: PIANO.md, «Versione 1.6.0».
+il successivo, con la stessa chiave. Quello che non va resta in fondo alla fila per un po'; quello che non c'è più ne esce.
+Se tutti chiedono una pausa breve si aspetta, una volta sola. Fonti verificate il 25 dicembre 2026: PIANO.md, «Versione 1.6.0».
 """
 from __future__ import annotations
 
@@ -20,18 +20,23 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .ai import AIError, _test_base, pause
+from .ai import AIError, Shape, _test_base, lines, log_fail, pause, shaped
 
 DAY = re.compile(r"per[ _-]?day|\bdaily\b|\(rpd\)|\(tpd\)|limit: 0\b")
 LONG = re.compile(r"request too large|reduce your message size|reduce the length|context[ _]length|maximum context|too many tokens")
+RESET = re.compile(r'x-ratelimit-reset":\s*"?(\d{13})\b', re.I)
 
 
 def _wait(raw: str, headers) -> float:
-    """Quanti secondi chiede di aspettare: intestazione Retry-After, retryDelay di Google, «try again in 1m20.5s» di Groq."""
+    """Quanti secondi chiede di aspettare: intestazione Retry-After, X-RateLimit-Reset di OpenRouter (l'ora, in millisecondi),
+    retryDelay di Google, «try again in 1m20.5s» di Groq."""
     try:
         return max(0.0, float((headers or {}).get("Retry-After") or ""))
     except ValueError:
         pass
+    m = RESET.search(f'x-ratelimit-reset":{(headers or {}).get("X-RateLimit-Reset") or ""} {raw}')
+    if m:
+        return max(0.0, int(m.group(1)) / 1000 - time.time())
     m = re.search(r'"retryDelay":\s*"([\d.]+)s"', raw)
     if m:
         return float(m.group(1))
@@ -42,12 +47,25 @@ def _wait(raw: str, headers) -> float:
     return 0.0
 
 
+def no_think(text: str) -> str:
+    """Via il ragionamento scritto nel testo. GLM e DeepSeek spesso lo chiudono con </think> senza averlo aperto: vale solo ciò che segue."""
+    out, inside, last = [], False, 0
+    for m in re.finditer(r"<(/?)think(?:ing)?>", text):
+        if not m.group(1):
+            out += [] if inside else [text[last:m.start()]]
+        elif not inside:
+            out = []
+        inside, last = not m.group(1), m.end()
+    return ("".join(out) + ("" if inside else text[last:])).lstrip()
+
+
 class FreeAI:
     """Una AI gratuita con la sua chiave. Le sottoclassi dicono in che ordine provare i modelli (rank) e come chiedere (ask)."""
     name = label = key_setting = page = ""
     vision = False
-    TRIES = 6                               # modelli provati per una risposta
-    SILENCE = {"quick": 25, "default": 100}  # secondi senza una parola prima di cambiare modello
+    TRIES = 6                               # richieste per una risposta
+    SILENCE = {"quick": 25, "default": 100}  # secondi senza una parola da mostrare prima di cambiare modello
+    TOTAL = {"quick": 90, "default": 300}    # secondi per finire la risposta
     SPEND = {"quick": 35, "default": 160}    # secondi oltre i quali non si provano altri modelli
     PATIENCE = {"quick": 12, "default": 65}  # la pausa più lunga che si aspetta, se la chiedono tutti
     ROLLING = False                          # il limite giornaliero si libera poco per volta, non a un'ora fissa
@@ -56,6 +74,7 @@ class FreeAI:
         self.settings = settings
         self.last = ""                      # il modello che ha dato l'ultima risposta
         self._rest: dict[str, float] = {}   # modelli in fondo alla fila, fino a quando
+        self._gone: set[str] = set()        # modelli ritirati o vietati: fuori dalla fila finché non si rilegge l'elenco
         self._models: list | None = None
         self._models_key = ""
 
@@ -80,14 +99,12 @@ class FreeAI:
                 raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
             raise AIError("offline", f"Non riesco a raggiungere {self.label}: {why}") from None
 
-    def _events(self, res, cancel):
-        """Gli eventi JSON di una risposta in streaming."""
+    def _events(self, res, cancel, until):
+        """Gli eventi JSON di una risposta in streaming, non oltre l'ora until()."""
         try:
-            for raw in res:
-                if cancel and cancel.is_set():
-                    raise AIError("cancelled", "Annullato.")
+            for raw in lines(res, cancel, until):
                 line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
+                if not line.startswith("data:"):  # righe vuote e commenti (": OPENROUTER PROCESSING")
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
@@ -97,14 +114,9 @@ class FreeAI:
                 except ValueError:
                     continue
         except TimeoutError:
-            raise AIError("timeout", f"{self.label} si è fermato a metà risposta.") from None
+            raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
         except (OSError, http.client.HTTPException) as e:
             raise AIError("upstream", f"{self.label} ha interrotto la risposta: {e}") from None
-        finally:
-            try:
-                res.close()
-            except OSError:
-                pass
 
     def error(self, code: int, raw: str, headers=None) -> AIError:
         try:
@@ -142,6 +154,7 @@ class FreeAI:
                 raise AIError("upstream", f"{self.label} non dà l'elenco dei modelli: controlla la connessione e riprova.") from None
             if self._models_key != self.key():
                 self._rest.clear()
+            self._gone.clear()
             self._models, self._models_key = names, self.key()
         return self._models
 
@@ -154,10 +167,15 @@ class FreeAI:
         pref = self.settings.get(f"{self.name}{'Quick' if tier == 'quick' else ''}Model")
         if pref:
             names = [pref] + [n for n in names if n != pref]
+        names = [n for n in names if n not in self._gone] or names
         if not names:
             raise AIError("bad_key", f"Nessun modello gratuito disponibile su {self.label} con questa chiave.")
         now = time.time()
         return sorted(names, key=lambda n: self._rest.get(n, 0) > now)  # quelli in pausa in fondo, nello stesso ordine
+
+    def group(self, names: list[str], tier: str) -> list[str]:
+        """I modelli da proporre nella prossima richiesta, tra quelli non ancora provati."""
+        return names[:1]
 
     def model_for(self, tier: str) -> str:
         return self.order(tier)[0]
@@ -182,64 +200,80 @@ class FreeAI:
         return st
 
     # ---------------------------------------------------------------- risposta
-    def ask(self, model: str, system: str, messages: list[dict], tier: str, images: list[Path], want_json: bool, on_text, cancel, timeout: float) -> str:
+    def ask(self, names: list[str], system: str, messages: list[dict], tier: str, images: list[Path], want_json: bool, on_text, cancel, timeout: float,
+            shape: Shape | None) -> str:
+        """Una richiesta. Lascia in self.last il modello che ha risposto; se si rompe a metà lo dice l'errore (e.model)."""
         raise NotImplementedError
 
     def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
-                 want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: float = 0, patient: bool = True) -> str:
+                 want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: float = 0, patient: bool = True,
+                 shape: Shape | None = None) -> str:
         """patient=False: se nessun modello risponde non aspetta, perché c'è un'altra AI pronta."""
         if not self.key():
             raise AIError("not_configured", f"Manca la chiave di {self.label}.")
         t0, errs = time.time(), {}
         for turn in (1, 2) if patient else (2,):
-            for model in self.order(tier)[:self.TRIES]:
-                if errs and time.time() - t0 > self.SPEND[tier]:
+            tried: set[str] = set()
+            for _ in range(self.TRIES):
+                names = self.group([n for n in self.order(tier) if n not in tried], tier)
+                if not names or (errs and time.time() - t0 > self.SPEND[tier]):
                     break
                 try:
-                    out = self.ask(model, system, messages, tier, images or [], want_json, on_text, cancel, timeout or self.SILENCE[tier])
-                    for n in model.split():
-                        self._rest.pop(n, None)
-                    self.last = self.last_used or model
+                    out = shaped(lambda m, names=names: self.ask(names, system, m, tier, images or [], want_json, on_text, cancel, timeout or self.SILENCE[tier], shape),
+                                 messages, shape)
+                    self._rest.pop(self.last, None)
                     return out
                 except AIError as e:
-                    if e.code in ("cancelled", "bad_key", "refused", "too_large", "offline") or e.account:
-                        raise self._say(e) from None
-                    errs[model] = e
-                    rest = 86400 if e.code == "bad_model" else (self.ROLLING and e.wait or self.day_left()) if e.day else max(e.wait, 45)
-                    for n in model.split():  # OpenRouter: un gruppo di modelli
-                        self._rest[n] = time.time() + rest
+                    if e.account and e.day:
+                        raise AIError(e.code, f"Per oggi le domande gratuite di {self.label} sono finite: tornano domani.", e.wait, day=True, account=True) from None
+                    if e.code in ("cancelled", "bad_key", "refused", "too_large", "offline"):
+                        raise
+                    if e.account:  # il limite è di tutta la chiave: gli altri modelli non servono
+                        errs[" ".join(names)] = e
+                        break
+                    who = e.model or (self.last if e.code == "invalid_json" else names[0] if e.code == "timeout" else "")
+                    bad = [who] if who in names else names  # se si sa chi ha sbagliato, gli altri proposti restano buoni
+                    log_fail(f"{self.label}, {' '.join(bad)}", e)
+                    tried.update(bad)
+                    errs[" ".join(bad)] = e
+                    if e.code == "bad_model":
+                        self._gone.update(bad)
+                        continue
+                    for n in bad:
+                        self._rest[n] = time.time() + self._rest_for(e)
             waits = [e.wait for e in errs.values() if e.wait and not e.day]
             if turn == 2 or not waits or min(waits) > self.PATIENCE[tier] or time.time() - t0 + min(waits) > self.SPEND[tier]:
                 break
             pause(min(waits) + 0.5, cancel)  # un modello si libera tra poco: aspetto quello, una volta sola
         raise self._tired(errs)
 
-    last_used = ""  # il modello che dice di aver risposto (OpenRouter sceglie da solo tra quelli proposti)
+    def _rest_for(self, e: AIError) -> float:
+        """Per quanti secondi un modello resta in fondo alla fila."""
+        if e.day:
+            return self.ROLLING and e.wait or self.day_left()
+        return 600 if e.code in ("timeout", "invalid_json") else max(e.wait, 45)
 
     def day_left(self) -> float:
         """Secondi al rinnovo dei limiti giornalieri (Gemini: mezzanotte della California, verso le 9 italiane)."""
         return (8 * 3600 - time.time() % 86400) % 86400 + 60
 
-    def _say(self, e: AIError) -> AIError:
-        if e.account:  # il limite è di tutta la chiave, non di un modello
-            e.message = (f"Per oggi le domande gratuite di {self.label} sono finite." if e.day else f"{self.label} chiede una pausa: riprova tra un minuto.")
-        return e
-
     def _tired(self, errs: dict) -> AIError:
         """Nessun modello ha risposto: il motivo, in parole semplici."""
         es = list(errs.values())
-        first, n = es[0], len(es)
+        first, n = es[0], len(" ".join(errs).split())
         tried = f" (provati {n} modelli)" if n > 1 else ""
         if all(e.day for e in es):
             wait = min(e.wait for e in es) if self.ROLLING else 0
             when = f"riprova tra {max(1, round(wait / 60))} minuti" if 0 < wait < 7200 else "tornano domani"
             return AIError("rate_limited", f"Per oggi le domande gratuite di {self.label} sono finite: {when}.", day=True)
-        if all(e.code == "bad_model" for e in es):
+        if all(e.code == "bad_model" for e in es) or all(e.code == "invalid_json" for e in es):
             return first
+        if all(e.code in ("timeout", "invalid_json") for e in es):
+            return AIError("timeout", f"{self.label} non risponde in tempo{tried}.")
         busy = [e for e in es if e.code in ("upstream", "timeout")]
         if busy:
             plain = all("sovraccarico" in e.message or e.code == "timeout" for e in busy)
-            return AIError("upstream", f"I server gratuiti di {self.label} sono pieni{tried}: riprova tra un minuto." if plain else busy[0].message + tried, wait=3)
+            return AIError("upstream", f"I server gratuiti di {self.label} sono pieni{tried}: riprova tra un minuto." if plain else busy[0].message.rstrip(".") + tried + ".", wait=3)
         wait = min((e.wait for e in es if e.wait), default=60)
         return AIError("rate_limited", f"{self.label} chiede una pausa{tried}: riprova tra {'un minuto' if wait <= 60 else f'{round(wait / 60)} minuti'}.", wait=wait)
 
@@ -276,16 +310,17 @@ class Gemini(FreeAI):
         lite = tier == "quick"
         return sorted(best.values(), key=lambda n: ("flash" in n, ("lite" in n) == lite, "preview" not in n, version(n), -len(n)), reverse=True)
 
-    def ask(self, model, system, messages, tier, images, want_json, on_text, cancel, timeout) -> str:
+    def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
+        t0, begun, self.last = time.time(), False, names[0]
         contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in messages]
         for p in images:
             mt = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
             contents[-1]["parts"].append({"inline_data": {"mime_type": mt, "data": base64.b64encode(p.read_bytes()).decode()}})
         gen = {"temperature": 0.5, "maxOutputTokens": 16384, **({"responseMimeType": "application/json"} if want_json else {})}
-        res = self._req(f"models/{urllib.parse.quote(model)}:streamGenerateContent?alt=sse",
+        res = self._req(f"models/{urllib.parse.quote(names[0])}:streamGenerateContent?alt=sse",
                         {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": gen}, timeout)
         acc = finish = ""
-        for ev in self._events(res, cancel):
+        for ev in self._events(res, cancel, lambda: t0 + (self.TOTAL[tier] if begun else timeout)):
             if ev.get("error"):  # la risposta era già cominciata
                 raise self.error(int((ev["error"] or {}).get("code") or 500), json.dumps(ev))
             for c in ev.get("candidates", []):
@@ -295,6 +330,7 @@ class Gemini(FreeAI):
                 finish = c.get("finishReason") or finish
             if (ev.get("promptFeedback") or {}).get("blockReason"):
                 raise AIError("refused", "Gemini ha bloccato la richiesta.")
+            begun = begun or bool((shape.live(acc) if shape else acc).strip())
             if on_text and acc:
                 on_text(acc)
         if not acc.strip():
@@ -308,6 +344,7 @@ class Gemini(FreeAI):
 class Compat(FreeAI):
     """Fornitori con API compatibile OpenAI. Gli indirizzi sono fissi qui, mai dal client."""
     prefer: tuple = ()
+    info: dict[str, dict] = {}  # quello che l'elenco dei modelli dice di ognuno
     BAD = re.compile(r"(whisper|tts|guard|embed|audio|image|vision|orpheus|playai|compound|rerank|tool|coder|\bcode|decider|tiny|nano|math)", re.I)
 
     def _req(self, path: str, body: dict | None = None, timeout: float = 30):
@@ -319,23 +356,25 @@ class Compat(FreeAI):
     def _fetch_models(self) -> list:
         with self._req("models") as res:
             data = json.loads(res.read().decode("utf-8"))
-        return [m["id"] for m in data.get("data", []) if isinstance(m, dict) and m.get("id") and m.get("active") is not False and not self.BAD.search(m["id"])]
+        self.info = {m["id"]: m for m in data.get("data", []) if isinstance(m, dict) and m.get("id")}
+        return [n for n, m in self.info.items() if m.get("active") is not False and not self.BAD.search(n)]
 
     def rank(self, tier: str) -> list[str]:
         def place(n):
             return next((i for i, want in enumerate(self.prefer) if want in n), len(self.prefer))
         return sorted(self.models(), key=place)
 
-    def extra(self, model: str, tier: str) -> dict:
+    def extra(self, names: list[str], tier: str) -> dict:
         return {}
 
-    def ask(self, model, system, messages, tier, images, want_json, on_text, cancel, timeout) -> str:
+    def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
         # chi non legge le immagini lavora sul testo (descrizioni e didascalie): meglio che fermarsi
-        body = {"model": model, "messages": [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages],
-                "stream": True, "temperature": 0.5, **self.extra(model, tier)}
+        t0, begun, used, acc = time.time(), False, "", ""
+        body = {"model": names[0], "messages": [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages],
+                "stream": True, "temperature": 0.5, **self.extra(names, tier)}
         if want_json:
             body["response_format"] = {"type": "json_object"}
-        optional = [k for k in ("response_format", "reasoning_effort", "include_reasoning", "reasoning_format") if k in body]
+        optional = [k for k in ("response_format", "reasoning", "reasoning_effort", "include_reasoning", "reasoning_format") if k in body]
         try:
             res = self._req("chat/completions", body, timeout)
         except AIError as e:
@@ -344,26 +383,32 @@ class Compat(FreeAI):
             for k in optional:  # alcuni modelli non accettano queste opzioni: parse_json regge anche il testo
                 body.pop(k)
             res = self._req("chat/completions", body, timeout)
-        acc, self.last_used = "", ""
-        for ev in self._events(res, cancel):
-            if ev.get("error"):
-                err = ev["error"] if isinstance(ev["error"], dict) else {}
-                code = str(err.get("code") or "")
-                raise self.error(int(code) if code.isdigit() else 500, json.dumps(ev))
-            self.last_used = str(ev.get("model") or self.last_used)
-            for c in ev.get("choices") or []:
-                acc += (c.get("delta") or {}).get("content") or ""
-            shown = re.sub(r"<think>.*?(</think>\s*|$)", "", acc, flags=re.S)  # alcuni modelli scrivono il ragionamento
-            if on_text and shown:
-                on_text(shown)
-        acc = re.sub(r"<think>.*?</think>\s*", "", acc, flags=re.S)
-        if not acc.strip():
-            raise AIError("upstream", f"{self.label} non ha dato risposta.")
+        try:
+            for ev in self._events(res, cancel, lambda: t0 + (self.TOTAL[tier] if begun else timeout)):
+                used = str(ev.get("model") or used)
+                if ev.get("error"):
+                    err = ev["error"] if isinstance(ev["error"], dict) else {}
+                    code = str(err.get("code") or "")
+                    raise self.error(int(code) if code.isdigit() else 500, json.dumps(ev))
+                for c in ev.get("choices") or []:  # delta.reasoning, il ragionamento a parte, non si legge
+                    acc += (c.get("delta") or {}).get("content") or ""
+                shown = no_think(acc)
+                begun = begun or bool((shape.live(shown) if shape else shown).strip())
+                if on_text and shown:
+                    on_text(shown)
+            acc = no_think(acc)
+            if not acc:
+                raise AIError("upstream", f"{self.label} non ha dato risposta.")
+        except AIError as e:
+            e.model = used
+            raise
+        self.last = used or names[0]
         return acc
 
 
 class Groq(Compat):
-    """Gratis per ogni modello: 8.000 token al minuto e 200.000 al giorno. Una richiesta più grande non passa mai."""
+    """Gratis per ogni modello: 8.000 token al minuto, 200.000 token e 100 richieste al giorno (https://console.groq.com/docs/rate-limits).
+    Una richiesta più grande non passa mai."""
     name, label, key_setting = "groq", "Groq", "groqKey"
     page = "https://console.groq.com/keys"
     prefer = ("gpt-oss-120b", "qwen3.8", "qwen3", "qwen", "gpt-oss-20b", "muse-spark", "minimax", "kimi", "llama")
@@ -375,7 +420,8 @@ class Groq(Compat):
         super().__init__(settings)
         self.base = _test_base("VIVAVOCE_GROQ_BASE", "https://api.groq.com/openai/v1")
 
-    def extra(self, model: str, tier: str) -> dict:
+    def extra(self, names: list[str], tier: str) -> dict:
+        model = names[0]
         if "gpt-oss" in model:
             return {"reasoning_effort": "low" if tier == "quick" else "medium", "include_reasoning": False}
         if "qwen" in model:
@@ -389,13 +435,16 @@ class Groq(Compat):
 
 
 class OpenRouter(Compat):
-    """Circa 50 domande al giorno in tutto (20 al minuto), su modelli «:free». Si collega con un clic: accesso ufficiale
-    per le app (OAuth PKCE, https://openrouter.ai/docs/guides/overview/auth/oauth), la chiave creata resta su questo computer."""
+    """Modelli «:free»: 50 richieste al giorno (1.000 per chi ha comprato almeno 10 crediti) e 20 al minuto; il giorno ricomincia a
+    mezzanotte UTC (https://openrouter.ai/docs/api_reference/limits). Si collega con un clic: accesso ufficiale per le app
+    (OAuth PKCE, https://openrouter.ai/docs/guides/overview/auth/oauth), la chiave creata resta su questo computer."""
     name, label, key_setting = "openrouter", "OpenRouter", "openrouterKey"
     page = "https://openrouter.ai/settings/keys"
-    prefer = ("glm-5", "deepseek", "glm-", "gpt-oss-120b", "qwen3", "intellect", "kimi", "mistral", "llama", "nemotron", "gemma", "gpt-oss")
-    TRIES = 3  # gruppi: dentro un gruppo passa OpenRouter da un modello all'altro
-    GROUP = 3
+    # davanti quelli che il 25 dicembre 2026 rispettavano la privacy (data_collection: deny); gli altri possono non avere fornitori
+    prefer = ("glm-5", "gemma-4-31b", "gemma", "deepseek", "glm-", "gpt-oss-120b", "qwen3", "intellect", "kimi", "mistral", "llama", "particle", "gpt-oss", "nemotron")
+    # via anche i doppioni «~marca/modello-latest» e i modelli piccolissimi (1.7b)
+    BAD = re.compile(Compat.BAD.pattern[:-1] + r"|^~|(?<![\d.a-z])\d(?:\.\d+)?b\b)", re.I)
+    TRIES = 3
     LOGIN_S = 600
 
     def __init__(self, settings: dict):
@@ -406,19 +455,44 @@ class OpenRouter(Compat):
         self._try: dict | None = None
 
     def _fetch_models(self) -> list:
-        return [n for n in super()._fetch_models() if n.endswith(":free")]
+        names = [n for n in super()._fetch_models() if n.endswith(":free")]
+        return [n for n in names if not self._slow(n)] or names
 
-    def order(self, tier: str) -> list[str]:
-        names = super().order(tier)
-        return [" ".join(names[i:i + self.GROUP]) for i in range(0, len(names), self.GROUP)]
+    def _thinks(self, n: str) -> dict:
+        """Come ragiona un modello: {} se non ragiona; mandatory, default_enabled e supported_efforts se lo fa."""
+        return self.info.get(n, {}).get("reasoning") or {}
 
-    def model_for(self, tier: str) -> str:
-        return super().model_for(tier).split()[0]
+    def _slow(self, n: str) -> bool:
+        """Ragiona per forza e non può farlo poco: resta muto per minuti (Flint, provato il 25 dicembre 2026: 94 secondi senza una parola)."""
+        r = self._thinks(n)
+        return bool(r.get("mandatory")) and not {"low", "minimal"} & set(r.get("supported_efforts") or [])
 
-    def extra(self, model: str, tier: str) -> dict:
+    def rank(self, tier: str) -> list[str]:
+        """Per le battute prima chi non ragiona se non glielo si chiede: risponde subito."""
+        return sorted(super().rank(tier), key=lambda n: tier == "quick" and bool(self._thinks(n)) and self._thinks(n).get("default_enabled") is not False)
+
+    def group(self, names: list[str], tier: str) -> list[str]:
+        """Tre modelli per richiesta: dall'uno all'altro passa OpenRouter. Nelle battute chi può non ragionare sta con chi può non ragionare."""
+        return [n for n in names if tier != "quick" or self._must(n) == self._must(names[0])][:3]
+
+    def _must(self, n: str) -> bool:
+        return bool(self._thinks(n).get("mandatory"))
+
+    def extra(self, names: list[str], tier: str) -> dict:
         # solo modelli «:free», mai a pagamento; data_collection: deny esclude chi conserva i testi o li usa per addestrare
-        names = model.split()
-        return {"model": names[0], **({"models": names} if len(names) > 1 else {}), "provider": {"data_collection": "deny"}}
+        think = {"enabled": False} if tier == "quick" and not self._must(names[0]) else {"effort": "low"}
+        return {**({"models": names} if len(names) > 1 else {}), "provider": {"data_collection": "deny"}, "reasoning": {**think, "exclude": True}}
+
+    def error(self, code: int, raw: str, headers=None) -> AIError:
+        low = raw.lower()
+        if code == 404 and "data policy" in low:
+            return AIError("bad_model", "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
+        if code == 429 and "upstream" in low:  # non è il limite dello studente: sono pieni i server del modello
+            return AIError("upstream", "OpenRouter è sovraccarico.", wait=_wait(raw, headers) or 3)
+        return super().error(code, raw, headers)
+
+    def day_left(self) -> float:
+        return -time.time() % 86400 + 60
 
     def status(self, refresh: bool = False) -> dict:
         if self._try and time.time() - self._try["at"] > self.LOGIN_S:

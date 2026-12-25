@@ -26,8 +26,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import azure, domande, edge, edge_mac, ingest
-from .ai import AIError, Router, parse_json
+from . import azure, browser, domande, edge, edge_mac, ingest
+from .ai import TURN, AIError, Router, parse_json
 from .store import COLLS, ID_RE, Store
 from .voce import Voce
 
@@ -41,10 +41,15 @@ PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da cond
 VERSION = "1.6.0"
 
 
-def open_url(url: str) -> None:
-    """Apre una pagina nel browser predefinito; nei collaudi no (tests/isola.py): la apre il collaudo."""
-    if not os.environ.get("VIVAVOCE_ISOLATO"):
-        webbrowser.open(url)
+def open_url(url: str, private: bool = False) -> bool:
+    """Apre una pagina nel browser predefinito o, con private, in incognito: vero se ci è riuscito.
+    Nei collaudi non apre niente (tests/isola.py): la apre il collaudo."""
+    if os.environ.get("VIVAVOCE_ISOLATO"):
+        return private
+    if private and browser.open_private(url):
+        return True
+    webbrowser.open(url)
+    return False
 
 
 def rid(prefix: str) -> str:
@@ -574,7 +579,8 @@ class App:
         for attempt in range(2):
             try:
                 raw, who = self.router.complete(system=ANALYSIS_SYSTEM, messages=[{"role": "user", "content": prompt(text, short)}],
-                                                tier="default", images=images, want_json=True, cancel=job["cancel"])
+                                                tier="default", images=images, want_json=True, cancel=job["cancel"],
+                                                on_switch=lambda p, e: job.update(message=f"{e.message} Continuo con {p.label}…"))
                 data = parse_json(raw)
                 return (data if isinstance(data, dict) else {"argomenti": data if isinstance(data, list) else []}), who
             except AIError as e:
@@ -1161,6 +1167,7 @@ def make_handler(app: App):
                         return self._err(400, "AI sconosciuta.")
                     app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
                                                for k, v in patch.items() if k in allowed})
+                    app.router.wake(patch.get("provider"))
                     if "claudeAuth" in patch:
                         app.store.update_settings({"claudeAuthMark": app.router.claude.key_mark() if patch["claudeAuth"] == "chiave" else ""})
                         app.router.claude._status = None  # la scelta cambia lo stato di Claude: niente cache
@@ -1295,6 +1302,10 @@ def make_handler(app: App):
                     url = app.router.openrouter.start_login(app.port)
                     open_url(url)
                     return self._json({"url": url})
+                m = re.match(r"^/api/keypage/(\w+)$", path)
+                if m:  # la pagina ufficiale della chiave, in una finestra pulita: un accesso vecchio può bloccare quello nuovo
+                    page = getattr(app.router.by_name.get(m.group(1)), "page", "")
+                    return self._json({"private": open_url(page, private=True)}) if page else self._err(404, "AI sconosciuta.")
                 m = re.match(r"^/api/providers/ask/(\w+)$", path)
                 if m:  # «Prova»: una domanda vera, piccola
                     if m.group(1) not in app.router.by_name:
@@ -1387,15 +1398,15 @@ def make_handler(app: App):
                     last[0], last[1] = now, len(t)
                     emit({"t": "text", "text": t})
 
-            def on_switch(p):  # il fornitore era pieno o non rispondeva: continuo con il successivo
+            def on_switch(p, e):  # l'AI era piena o non rispondeva: continuo con la prossima e dico perché
                 last[0], last[1] = 0.0, 0
-                emit({"t": "switch", "provider": p.name, "label": p.label})
+                emit({"t": "switch", "provider": p.name, "why": e.message})
 
             emit({"t": "start"})
             try:
                 text, who = app.router.complete(system=system, messages=msgs, tier=str(b.get("tier") or "default"),
                                                 images=images or None, want_json=bool(b.get("json")), on_text=on_text, cancel=cancel,
-                                                on_switch=on_switch)
+                                                on_switch=on_switch, shape=TURN if b.get("turn") else None)
                 emit({"t": "done", "text": text, "provider": who})
             except AIError as e:
                 emit({"t": "error", "code": e.code, "message": e.message})

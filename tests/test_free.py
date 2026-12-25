@@ -40,6 +40,7 @@ os.environ.update({"VIVAVOCE_HOME": str(HOME), "VIVAVOCE_GEMINI_BASE": f"http://
                    "VIVAVOCE_GROQ_BASE": groq_base, "VIVAVOCE_OPENROUTER_BASE": or_base,
                    "FAKE_CLAUDE_PY": sys.executable})
 sys.path.insert(0, str(ROOT))
+from vv import browser  # noqa: E402
 from vv.server import serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
@@ -94,6 +95,17 @@ try:
     ok([p["name"] for p in pv["providers"]] == ["claude", "chatgpt", "gemini", "groq", "openrouter"], "cinque AI, abbonamenti prima")
     ok(pv["keyPages"]["groq"] == "https://console.groq.com/keys" and pv["keyPages"]["gemini"].startswith("https://aistudio.google.com"),
        "pagine ufficiali per prendere la chiave")
+    ok(call("POST", "/api/keypage/groq", {}) == (200, {"private": True}) and call("POST", "/api/keypage/claude", {})[0] == 404 and call("POST", "/api/keypage/altro", {})[0] == 404,
+       "la pagina della chiave si apre solo per le AI che ne hanno una")
+    run, real = [], (browser.app_browser, browser.launch)
+    browser.launch = lambda a: run.append(a[1:]) or True
+    try:
+        for exe in ("C:/x/chrome.exe", "C:/x/msedge.exe", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", None):
+            browser.app_browser = lambda e=exe: e
+            opened = browser.open_private("https://esempio.it/chiave")
+        ok(run == [["--incognito", "https://esempio.it/chiave"], *[["--inprivate", "https://esempio.it/chiave"]] * 2] and opened is False, f"finestra pulita: Chrome in incognito, Edge InPrivate, altrimenti il browser di sempre: {run}")
+    finally:
+        browser.app_browser, browser.launch = real
     cg = [p for p in pv["providers"] if p["name"] == "chatgpt"][0]
     ok(not cg["ready"], f"ChatGPT non collegato: {cg['detail']}")
     s, r = call("PUT", "/api/settings", {"groqKey": "gsk riga\nspezzata"})
@@ -132,7 +144,11 @@ try:
     call("PUT", "/api/settings", {"provider": "groq"})
     groq["mode"], orr["mode"] = "429", "ok"
     d = done(stream(EXAM))
-    ok(d.get("t") == "error" and "Groq" in d.get("message", ""), "con una scelta precisa niente ripieghi")
+    ok(d.get("provider") == "openrouter", "anche con una scelta precisa: se è ferma si continua con un'altra pronta")
+    orr["mode"] = "503"
+    d = done(stream(EXAM))
+    ok(d.get("t") == "error" and "Groq" in d.get("message", ""), "tutte ferme: il motivo è quello dell'AI scelta")
+    orr["mode"] = "ok"
     call("PUT", "/api/settings", {"provider": "auto"})
     groq["mode"] = "ok"
     urllib.request.urlopen(urllib.request.Request(os.environ["VIVAVOCE_GEMINI_BASE"] + "/_mode", data=b'{"mode":"ok"}', method="POST"))

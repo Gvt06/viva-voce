@@ -92,6 +92,7 @@ try:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         num = lambda: int(page.inner_text("#su-n"))
+        half = lambda: page.evaluate("document.querySelector('#su-all').indeterminate")
 
         def home():
             page.goto(URL)
@@ -136,14 +137,41 @@ try:
         page.click("[data-act=expT] >> nth=0")
         q = page.inner_text("#su-tree .tq")
         ok("Shigella" in q and "d'esame" in q and "Mi descriva la dissenteria bacillare" in q, "a sub-topic opens on its questions, exam ones marked")
+        ok(not page.locator("#su-tree .tq input").count(), "one at random: no empty boxes that look like questions taken away")
         page.screenshot(path=str(OUT / "sc1-scelta.png"), full_page=True)
+
+        print("== la regola scritta è quella vera")
+        src = (ROOT / "web" / "app.js").read_text("utf-8")
+        code = re.search(r"^const shuffle = .*$", src, re.M).group(0) + re.search(r"^function pickOne.*?^}", src, re.M | re.S).group(0)
+        draws = page.evaluate("""code => { const pick = new Function(code + ';return pickOne')(), q = (id, k, asked) => ({id, k, asked}), all = xs => [...new Set(Array.from({length: 200}, () => pick(xs).id))].sort().join();
+          return [all([q('a', 'vera', 0), q('b', 'vera', 0), q('c', 'vera', 5), q('d', 'lezione', 0)]), all([q('c', 'vera', 5), q('d', 'lezione', 0), q('e', 'grafico', 0)]),
+            all([q('c', 'vera', 5), q('d', 'lezione', 3), q('e', 'grafico', 9)]), all([q('x', 'lacuna', 0), q('y', 'lacuna', 0)])]; }""", code)
+        ok(draws == ["a,b", "d,e", "d", "x,y"], f"exam questions never asked, then the others never asked, then the oldest one; gaps at random ({draws})")
+        why = page.inner_text("#su-why")
+        ok("Una domanda a caso per ogni sottoargomento, prima quelle mai fatte." in why and "per prime quelle d'esame" in why and "torna quella fatta da più tempo" in why, f"and the box says so: {why!r}")
+
+        print("== argomento e sottoargomento si distinguono a colpo d'occhio")
+        LOOK = """() => { const bg = e => { for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; } };
+          const x = e => e.getBoundingClientRect().left, g = document.querySelector('.tg'), a = g.querySelector('.tr'), s = g.querySelector(':scope > ul > li > .tr'), q = g.querySelector('.tq li');
+          return {arg: bg(a), sub: bg(s), item: bg(q), steps: [x(a.querySelector('input')), x(s.querySelector('input')), x(q)], tag: a.querySelector('.lv').innerText,
+            big: parseFloat(getComputedStyle(a.querySelector('b')).fontSize) - parseFloat(getComputedStyle(s.querySelector('label')).fontSize), line: getComputedStyle(g.querySelector(':scope > ul')).borderLeftWidth}; }"""
+        for scheme in ("light", "dark"):
+            for wide in (1280, 380):
+                page.emulate_media(color_scheme=scheme); page.set_viewport_size({"width": wide, "height": 900})
+                page.hover("#su-tree .tg ul .tr >> nth=0")
+                v = page.evaluate(LOOK)
+                x1, x2, x3 = v["steps"]
+                ok(v["arg"] not in (v["sub"], v["item"]) and x1 + 8 < x2 and x2 + 8 < x3 and v["tag"] == "ARGOMENTO" and v["big"] >= 4 and v["line"] == "4px", f"{scheme}, {wide} px, open and under the mouse: {v}")
+                page.screenshot(path=str(OUT / f"sc1-{scheme}-{wide}.png"), full_page=True)
+        page.emulate_media(color_scheme="light"); page.set_viewport_size({"width": 1280, "height": 900})
 
         print("== una per argomento")
         page.click("#qt-gruppo")
-        ok(num() == 3 and "Batteri Gram negativi" in page.inner_text("#su-why"), f"one per topic: {num()} ({page.inner_text('#su-why')})")
+        ok(num() == 3 and "Una domanda a caso per ogni argomento, prima quelle mai fatte." in page.inner_text("#su-why"), f"one per topic: {num()} ({page.inner_text('#su-why')})")
         page.click("#su-tree .tg [data-grp='Micologia']")
-        ok(num() == 2, f"without Mycology: {num()}")
-        page.click("#tl-all")
+        ok(num() == 2 and half(), f"without Mycology: {num()}, «Tutti» half full")
+        page.click("#su-all")
+        ok(num() == 3 and page.is_checked("#su-all"), "«Tutti» half full: one click ticks everything")
         each, tops = set(), set()
         for _ in range(12):  # «Le scelgo io» parte dalle domande appena sorteggiate: così si vedono
             page.click("#qt-gruppo"); page.click("#qt-mie")
@@ -152,20 +180,34 @@ try:
         ok(each == {(True, True, False)} and num() == 3, f"twelve draws: always one for each topic ({each})")  # il terzo ha una scheda sola: è scelto tutto
         ok(len(tops) >= 3, f"and not always the same sub-topics ({sorted(tops)})")  # Candida e almeno due Gram negativi: pretenderli tutti e tre fallirebbe per caso 6 volte su 100
         page.click("#qt-una")
-        ok(num() == 6, f"back from «Le scelgo io» without touching anything: the ticks are as before ({num()})")
+        ok(num() == 6 and page.is_checked("#su-all"), f"back from «Le scelgo io»: everything is ticked ({num()})")
+        page.click("#qt-mie"); page.check("#su-all"); page.uncheck("#su-all")
+        ok(num() == 0, "by hand: «Tutti» empties the list")
+        page.locator("#su-tree [data-act=expT]").first.click() if not page.locator("#su-tree .tq").count() else None
+        page.locator("#su-tree .tq input").first.check()
+        ok(num() == 1 and half(), "one question by hand")
+        for k, n in (("una", 6), ("gruppo", 3), ("tutte", 11)):
+            page.click("#qt-mie"); page.check("#su-all"); page.uncheck("#su-all"); page.locator("#su-tree .tq input").first.check()
+            page.click(f"#qt-{k}")
+            ok(num() == n and page.is_checked("#su-all") and not half(), f"«{page.inner_text('#qt-' + k)}» after choosing by hand: everything ticked by itself ({num()})")
+        page.click("#su-tree [data-top] >> nth=0")
+        ok(num() == 8, "the student only takes away what they do not want")
+        page.click("#qt-una")
 
         print("== tutte, un argomento, un sottoargomento, a mano")
         page.click("#qt-tutte")
         ok(num() == 11, f"all: {num()}")  # 10 pronte più una scelta dal docente per la scheda senza domande
+        page.uncheck("#su-tree .tq input >> nth=0")
+        ok(num() == 10 and page.locator("#qt-mie[aria-pressed=true]").count() == 1, f"all but one: {num()}")
+        page.click("#qt-tutte")
         page.click("[data-act=soloG] >> nth=0")
         ok(num() == 8, f"only Gram negative: {num()}")
         page.click("[data-act=soloT] >> nth=1")
         ok(num() == 3, f"only Salmonella: {num()}")
-        page.click("#tl-all")
         page.click("#qt-una")
         page.click("[data-act=soloT] >> nth=0")
         ok(num() == 3 and page.locator("#qt-tutte[aria-pressed=true]").count() == 1, f"«Solo questo» on one sub-topic gives all its questions ({num()})")
-        page.click("#tl-all")
+        page.click("#su-all")
         page.check("#su-only")
         ok(num() == 5 and page.inner_text("#su-real") == "5 su 5", f"only exam questions: {num()}")
         page.uncheck("#su-only")
@@ -174,7 +216,7 @@ try:
         ok(num() == 4, f"a whole topic unticked: {num()}")
         page.click("#qt-mie")
         ok(num() == 4 and "1 di 3 scelta" in page.inner_text("#su-tree"), "by hand starts from the current choice")
-        page.click("#tl-none")
+        page.check("#su-all"); page.uncheck("#su-all")
         ok(num() == 0 and page.locator("#su-go:disabled").count() == 1 and "Spunta almeno una domanda" in page.inner_text("#su-sum"), "nothing ticked: says what to do")
         page.locator("#su-tree .tq label", has_text="Tossina Shiga").locator("input").check()
         page.click("[data-act=oneG] >> nth=1")
@@ -231,6 +273,17 @@ try:
         page.wait_for_selector("#v-report h1", timeout=30000)
         ok(page.locator("#v-report .arg").count() >= 1, "ended early: the report covers what was asked")
 
+        print("== corso lungo: si parte da una domanda per argomento, tutto spuntato")
+        many = {f"Scheda {k}": ([f"Domanda lunga {k}"], []) for k in range(1, 25)}
+        subject("h", "Corso lungo", many, groups={f"h{k}": f"Parte {k % 3 + 1}" for k in range(24)})
+        choose("h")
+        ok(num() == 3 and page.is_checked("#su-all") and page.locator("#qt-gruppo[aria-pressed=true]").count() == 1, f"twenty-four sheets in three topics: three questions ({num()})")
+        page.click("#tl-rec")
+        ok(half() and "8 di 24" in page.inner_text("#su-tree .all"), f"«Consigliati oggi» ticks eight ({page.inner_text('#su-tree .all')!r})")
+        page.click("#qt-una")
+        ok(num() == 24 and page.is_checked("#su-all"), f"«Una per sottoargomento»: all of them, without other clicks ({num()})")
+        page.screenshot(path=str(OUT / "sc5-corso-lungo.png"), full_page=True)
+
         print("== lacune e domande flash")
         for t in state()["topics"]:
             if t["title"] in ("Shigella e dissenteria", "Candida e micosi opportunistiche"):
@@ -241,6 +294,7 @@ try:
         page.check("#su-only")  # qui non c'è la casella per toglierla: non deve restare accesa
         page.click("[data-act=mode][data-k=lacune]")
         ok(num() == 2 and "Lacune da riprendere" in page.inner_text("#v-setup"), f"gaps: one per sub-topic ({num()})")
+        ok(page.inner_text("#su-why").strip() == "Una lacuna a caso per ogni sottoargomento.", f"gaps: only at random, and it says so ({page.inner_text('#su-why')!r})")
         page.click("#qt-tutte")
         ok(num() == 3 and page.locator("#su-tree [data-top]").count() == 2, "gaps: all of them, only the sub-topics that have some")
         page.screenshot(path=str(OUT / "sc3-lacune.png"), full_page=True)

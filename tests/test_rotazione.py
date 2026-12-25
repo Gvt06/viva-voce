@@ -73,6 +73,7 @@ def ai(tier="quick", text="Iniziamo.", system="Sei il professore che conduce l'e
 def fresh(**st):
     for p in (R.gemini, R.groq, R.openrouter):
         p._rest.clear()
+        p._gone.clear()
     R._down.clear()
     G.update(mode="ok", per={}, calls=[])
     for s in (groq, orr):
@@ -90,8 +91,8 @@ try:
     ok(d[:3] == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"] and "gemini-3.5-flash-lite" in d, f"Gemini, analisi: prima i Flash ({d})")
     ok(R.groq.order("quick") == ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"], f"Groq: {R.groq.order('quick')}")
     o = R.openrouter.order("quick")
-    ok(o[0].split() == ["z-ai/glm-5.3:free", "deepseek/deepseek-v4:free", "qwen/qwen3.8:free"] and "gpt-5" not in " ".join(o) and "rerank" not in " ".join(o),
-       f"OpenRouter: gruppi di tre, solo gratuiti ({o})")
+    ok(o[:3] == ["z-ai/glm-5.3:free", "deepseek/deepseek-v4:free", "qwen/qwen3.8:free"] and "gpt-5" not in " ".join(o) and "rerank" not in " ".join(o),
+       f"OpenRouter: solo modelli gratuiti e adatti ({o})")
     call("PUT", "/api/settings", {"geminiQuickModel": "gemini-3.6-flash"})
     ok(R.gemini.order("quick")[0] == "gemini-3.6-flash", "un modello scelto a mano resta il primo")
     call("PUT", "/api/settings", {"geminiQuickModel": None})
@@ -112,7 +113,9 @@ try:
     fresh(geminiKey=fake_gemini.KEY)
     G["per"] = {"gemini-3.5-flash-lite": "404"}
     ev, _, _ = ai()
-    ok(ev["t"] == "done" and R.gemini._rest["gemini-3.5-flash-lite"] > time.time() + 80000, "un modello ritirato non si riprova fino a domani")
+    ok(ev["t"] == "done" and "gemini-3.5-flash-lite" not in R.gemini.order("quick"), "un modello ritirato esce dalla fila")
+    R.gemini.models(refresh=True)
+    ok("gemini-3.5-flash-lite" in R.gemini.order("quick"), "e ci torna quando si rilegge l'elenco")
     fresh(geminiKey=fake_gemini.KEY)
     G["mode"] = "503"
     ev, secs, _ = ai()
@@ -197,7 +200,14 @@ try:
     fresh(**KEYS, provider="gemini")
     G["mode"] = "503"
     ev, _, sw = ai()
-    ok(ev["t"] == "error" and "Gemini" in ev["message"] and not groq["calls"], "con Gemini scelto a mano non passa ad altri di nascosto")
+    ok(ev["t"] == "done" and ev["provider"] == "groq" and sw == ["groq"], "Gemini scelto a mano ma pieno: continua Groq, e lo dice")
+    G["mode"] = "ok"; R._down.clear()
+    ev, _, sw = ai()
+    ok(ev["provider"] == "gemini" and not sw, "appena Gemini si libera torna lui")
+    fresh(**KEYS, provider="gemini")
+    G["mode"] = groq["mode"] = "429"; orr["mode"] = "conto"
+    ev, _, sw = ai()
+    ok(ev["t"] == "error" and "Gemini" in ev["message"] and sw == ["groq", "openrouter"], f"nessuna risponde: il motivo è quello dell'AI scelta ({ev['message']})")
 
     print("== OpenRouter")
     fresh(openrouterKey=KEYS["openrouterKey"])

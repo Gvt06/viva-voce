@@ -24,7 +24,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from .ai import AIError, _test_base
+from .ai import AIError, _test_base, lines
 
 AUTH = _test_base("VIVAVOCE_CHATGPT_AUTH", "https://auth.openai.com")
 API = _test_base("VIVAVOCE_CHATGPT_API", "https://api.openai.com/v1")
@@ -468,11 +468,9 @@ class ChatGPT:
             raise self._expire_if(_plan_error(e)) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise AIError("upstream", f"Non riesco a raggiungere ChatGPT: {getattr(e, 'reason', e)}") from None
-        acc, done = "", False
+        acc, done, end = "", False, time.time() + timeout
         try:
-            for raw in res:
-                if cancel and cancel.is_set():
-                    raise AIError("cancelled", "Annullato.")
+            for raw in lines(res, cancel, lambda: end):
                 line = raw.decode("utf-8", "replace").strip()
                 if not line.startswith("data:"):
                     continue
@@ -491,13 +489,10 @@ class ChatGPT:
                 elif t in ("response.failed", "response.incomplete", "error"):
                     err = (ev.get("response") or {}).get("error") or ev.get("error") or ev
                     raise _plan_code(str(err.get("code") or ""), str(err.get("message") or ""))
+        except TimeoutError:
+            raise AIError("timeout", "ChatGPT non risponde in tempo.") from None
         except (OSError, http.client.HTTPException) as e:
             raise AIError("upstream", f"ChatGPT si è interrotto a metà risposta: {getattr(e, 'reason', e)}") from None
-        finally:
-            try:
-                res.close()
-            except Exception:
-                pass
         if not done or not acc.strip():  # la guida: è un successo solo con response.completed
             raise AIError("upstream", "ChatGPT non ha completato la risposta: riprovo.")
         return acc

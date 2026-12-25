@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
@@ -27,6 +26,7 @@ from pathlib import Path
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from vv.browser import app_browser, launch  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
 if sys.platform == "darwin":
@@ -50,48 +50,11 @@ def already_running(root: Path) -> int | None:
     return None
 
 
-def app_browser() -> str | None:
-    """Chrome prima di tutto: la sua dettatura è affidabile (quella di Edge in Italia dal 2026 spesso non trascrive).
-    Edge resta la riserva su Windows, dove c'è sempre."""
-    if sys.platform == "win32":
-        import winreg
-        for exe in ("chrome.exe", "msedge.exe"):
-            for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-                try:
-                    with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as k:
-                        path = str(winreg.QueryValue(k, None) or "").strip('"')
-                    if path and Path(path).exists():
-                        return path
-                except OSError:
-                    pass
-        for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
-            for rel in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
-                if base and (Path(base) / rel).exists():
-                    return str(Path(base) / rel)
-        return None
-    if sys.platform == "darwin":
-        for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"):
-            if Path(p).exists():
-                return p
-        return None  # Safari va bene: ha dettatura e voci italiane
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"):
-        if shutil.which(name):
-            return shutil.which(name)
-    return None
-
-
 def open_ui(url: str, how: str) -> None:
     """Apre Viva voce in una finestra a sé di Edge o Chrome; se mancano, nel browser predefinito."""
     exe = app_browser() if how == "app" else None
-    if exe:
-        try:
-            flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0
-            subprocess.Popen([exe, f"--app={url}", "--window-size=1280,900"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, creationflags=flags, start_new_session=sys.platform != "win32")
-            return
-        except OSError:
-            pass
-    webbrowser.open(url)
+    if not (exe and launch([exe, f"--app={url}", "--window-size=1280,900"])):
+        webbrowser.open(url)
 
 
 def setup_log(root: Path) -> None:

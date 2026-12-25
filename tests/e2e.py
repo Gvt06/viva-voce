@@ -167,7 +167,7 @@ try:
         page.wait_for_selector("#v-setup h1")
         page.click("[data-act=mode][data-k=allenamento]")
         page.click("#qt-mie")
-        page.click("#tl-none")
+        page.check("#su-all"); page.uncheck("#su-all")
         ok(page.inner_text("#su-n") == "0" and page.locator("#su-go:disabled").count() == 1, "nothing ticked: cannot start")
         page.locator("[data-act=expT]").nth(0).click()
         page.locator("#su-tree .tq label:has-text('con grafico') input").nth(0).check()
@@ -374,8 +374,12 @@ try:
            "Claude «Pronto», ChatGPT with the official «Continue with ChatGPT» button")
         page.click("#altre-ai > summary")
         free = page.locator(".prov[data-prov=groq]")
-        ok(free.locator("a", has_text="Prendi la chiave gratis").get_attribute("href") == "https://console.groq.com/keys"
+        ok(page.locator(".prov[data-prov=gemini] a", has_text="Prendi la chiave gratis").get_attribute("href").startswith("https://aistudio.google.com")
            and "non usa i testi per addestrare" in free.inner_text(), "free AI: official key page and privacy line")
+        with page.expect_response("**/api/keypage/groq") as r:
+            free.locator("button", has_text="Prendi la chiave gratis").click()
+        ok(r.value.json() == {"private": True} and "finestra in incognito" in free.inner_text() and "Invalid session token" in free.inner_text() and "Groq non è indispensabile" in free.inner_text(),
+           "Groq: the key page opens in a private window, with a help line")
         ok("addestrare" in page.inner_text(".prov[data-prov=gemini]"), "Gemini privacy line says texts may train Google models")
         page.screenshot(path=str(OUT / "09-settings.png"), full_page=True)
         pick = page.locator("#ai-pick")
