@@ -275,14 +275,10 @@ def read_docx(data: bytes) -> Extracted:
     import docx  # python-docx
     d = docx.Document(io.BytesIO(data))
     parts = []
-    for p in d.paragraphs:
-        if p.text.strip():
-            parts.append(p.text)
-    for t in d.tables:
-        for row in t.rows:
-            cells = [c.text.strip() for c in row.cells]
-            if any(cells):
-                parts.append(" | ".join(cells))
+    for x in d.iter_inner_content():  # nell'ordine del documento: una tabella resta nella sua lezione
+        # una cella unita compare più volte nella riga: si legge una volta sola
+        rows = [list({c._tc: c.text.strip() for c in row.cells}.values()) for row in x.rows] if hasattr(x, "rows") else [[x.text]]
+        parts += [" | ".join(r) for r in rows if any(c.strip() for c in r)]
     ex = Extracted(kind="docx", pages=[clean("\n".join(parts))], marks=_docx_marks(d))
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:

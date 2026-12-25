@@ -156,9 +156,7 @@ class App:
         return self._save_material(subject_id, mid, name or items[0][0], ex, digest)
 
     def _save_material(self, subject_id: str, mid: str, name: str, ex, digest: str = "") -> dict:
-        text = ex.text
-        self.store.text_path(mid).write_text(text, "utf-8")
-        self.store.pages_path(mid).write_text(json.dumps(ex.pages, ensure_ascii=False), "utf-8")
+        text = self._save_text(mid, ex)
         now = int(time.time() * 1000)
         figs = []
         for k, f in enumerate(ex.figures):
@@ -174,6 +172,11 @@ class App:
             self.store.put_many("figures", figs)
         self.store.put("materials", mat)
         return {"material": mat, "figures": figs, "warnings": ex.warnings}
+
+    def _save_text(self, mid: str, ex) -> str:
+        self.store.text_path(mid).write_text(ex.text, "utf-8")
+        self.store.pages_path(mid).write_text(json.dumps(ex.pages, ensure_ascii=False), "utf-8")
+        return ex.text
 
     # ------------------------------------------------------------ lezioni
     def _find_lessons(self, mat: dict, pages: list[str], marks: list) -> list[dict]:
@@ -191,6 +194,8 @@ class App:
         """Le lezioni di un materiale già caricato, dai file salvati: niente rianalisi e niente AI."""
         try:
             src = next((p for x in ("pdf", "docx", "md", "markdown") if (p := self.root / "materiali" / f"{mat['id']}.{x}").exists()), None)
+            if src and src.suffix == ".docx" and mat.get("lessons") is None:  # prima della 1.7.0 le tabelle finivano tutte in fondo al testo
+                self._save_text(mat["id"], ingest.read_docx(src.read_bytes()))
             return self._find_lessons(mat, self._pages(mat["id"]), ingest.read_marks(src.suffix[1:], src.read_bytes()) if src else [])
         except Exception:  # file spostato o rovinato
             traceback.print_exc()
@@ -220,7 +225,8 @@ class App:
         """Tutto quello che la pagina mostra."""
         with self.store.lock:
             for m in self.store.all("materials"):  # caricati prima della 1.7.0: le lezioni si cercano adesso, una volta sola
-                if m.get("lessons") is None and m.get("kind") in ("pdf", "docx", "testo"):
+                # un Word con l'analisi a metà aspetta: per riprenderla serve il testo di allora
+                if m.get("lessons") is None and m.get("kind") in ("pdf", "docx", "testo") and not (m["kind"] == "docx" and m.get("partial")):
                     self._mark(m["id"], lessons={"list": self._look_again(m)})
             now = {**self.store.snapshot(), **self.arrange()}  # insieme: ogni scheda ha il suo posto
         job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)

@@ -24,6 +24,7 @@ ZONE = 3           # righe in cima e in fondo a una pagina dove stanno intestazi
 TRUST, PROOF = 0.6, 0.75  # quanto regolare dev'essere la sequenza, e quanti indizi deve spiegare
 DAYS_APART = 120   # giorni al massimo tra una lezione e la successiva, vacanze comprese
 BIG_PAGES, BIG_CHARS = 6, 9000  # un capitolo senza numero vale come lezione solo se è lungo così
+HUGE = 80          # pagine: un pezzo più lungo («Parte I» di un manuale) si divide nei capitoli che contiene
 MANY = 400         # con più indizi di così non sono le lezioni di un corso
 
 MONTHS = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre")
@@ -32,19 +33,18 @@ _WEEKDAY = r"(?:(?:luned|marted|mercoled|gioved|venerd)(?:ì|i['’]?)|sabato|do
 DATE_RE = re.compile(rf"(?:\b{_WEEKDAY})?(?<![\d/.-])(?:(?P<iso>20\d\d)[-/._ ](?P<im>\d\d)[-/._ ](?P<id>\d\d)|(?P<d>\d{{1,2}})(?:\s?[/.-]\s?(?P<m>\d{{1,2}})\s?[/.-]\s?"
                      rf"(?P<y>(?:20)?\d\d)|[°º]?\s+(?P<name>{_MONTH})\b\.?(?:\s+(?P<ny>20\d\d))?))(?![\d/])", re.I)
 _KIND = r"lezion[ei]|lez\.?|sbobin[ae]|sbob\.?"
-_NO = r"[\s:#]*(?:n(?:um(?:ero|\.)?|r\.?|[.°º])?[\s.:°º]*)?"  # «n.», «n°:», «numero», «#»
+_NO = r"[\s:#|]*(?:n(?:um(?:ero|\.)?|r\.?|[.°º])?[\s.:°º|]*)?"  # «n.», «n°:», «numero», «#», la cella accanto
 _NUM = r"\d{1,3}(?!\d)|[IVXLCivxlc]{1,7}(?!\w)"
 TITLE_RE = re.compile(rf"^[\W_]*(?P<kind>{_KIND}){_NO}(?P<n>{_NUM})(?P<two>\s?(?:[-–/]|e)\s?(?P<m>{_NUM}))?(?P<rest>.*)$", re.I)
 ORDINAL_RE = re.compile(r"^[\W_]*(?P<n>\d{1,3}(?=\s?[ªa^°º.])|[IVXL]{1,7}(?=\s))[\s.ªa^°º]*(?P<kind>lezione|sbobina)\b(?P<rest>.*)$", re.I)
 HEAD_RE = re.compile(rf"(?<!\w)(?P<kind>{_KIND}){_NO}(?P<n>{_NUM})", re.I)
 SHORT_DAY = re.compile(r"(\bdel(?:l['’])?\s*|\bdata\s*:?\s*)(\d{1,2})[/.-](0?[1-9]|1[0-2])(?![\d/.-])", re.I)  # «Lezione del 12/10»
-DAY_LABEL = re.compile(r"\W*(?:data|lezione)\b", re.I)
 NOT_A_LESSON = re.compile(r"\b(?:cas[oi]\s+(?:clinic[oi]|del|n?[.°º]?\s*\d+)|refert[oi]|ricover[oi]|visita\s+del|appell[oi]|(?:d|dell)['’]esame|sessione)\b", re.I)
 QUOTED = re.compile(r"\b(?:ved(?:i|a|ere|remo|asi)|cfr|vist[aeio]|scors[aeo]|precedent[ei]|prossim[aeo]|successiv[aeo])\b", re.I)
 CARRIES_ON = re.compile(r"(?:[,(]|\b(?:a|ad|e|ed|o|in|di|da|con|per|tra|fra|che|come|vedi|cfr\.?|la|le|una|al|del|(?:a|da|de|ne|su)ll[aeo]|"
                         r"quest[ae]|scors[ae]|precedent[ei]|prossim[ae]|successiv[ae]|ultim[ae]))$", re.I)
 _PERSON = re.compile(r"(?:prof(?:\.|\b|ssa|essor)|dott(?:\.|\b|ssa|or(?:e|essa)?\b)|dr\.|docent[ei]\b|a\.\s?a\.|anno accademico|sbobinat|revisor|"
-                     r"revisionat|(?:revisione|materia|data)\s*:)", re.I)  # ma non «Profilassi», «Dotti biliari», «Materia grigia»
+                     r"revisionat|(?:revisione|materia|data)\s*[:|])", re.I)  # ma non «Profilassi», «Dotti biliari», «Materia grigia»
 _ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
 
 
@@ -172,7 +172,7 @@ def _shape(s: str) -> str:
 def _subtitle(lines: list, i: int) -> str:
     """Il titolo scritto sotto «LEZIONE 3», se è un titolo e non l'inizio del testo."""
     for j in range(i + 1, min(i + 6, len(lines))):  # tra il numero e il titolo ci possono stare docente, data, sbobinatore
-        s = re.sub(r"(?i)^(?:argoment[oi](?: trattat[oi])?|titolo)\s*:\s*", "", lines[j][1])
+        s = re.sub(r"(?i)^(?:argoment[oi](?: trattat[oi])?|titolo)\s*[:|]\s*", "", lines[j][1])
         if not s or day_line(s) or _PERSON.match(s):
             continue
         after = lines[j + 1][1] if j + 1 < len(lines) else ""
@@ -181,7 +181,7 @@ def _subtitle(lines: list, i: int) -> str:
     return ""
 
 
-def _odd_title(s: str, before: str, after: str, paged: bool) -> tuple[int, str] | None:
+def _odd_title(s: str, before: str, after: str, paged: bool) -> tuple[int, str, str] | None:
     """Un titolo scritto in un altro modo: «Fisiologia - Lezione 5», «Lezione 5 di Fisiologia», «Lezione 5a», «N. lezione» con il 5 nella
     cella accanto. Da solo non basta: vedi `_in_a_row`."""
     cell = after.isdecimal() and (paged or re.search(r"(?i)\bn", s))  # in un testo incollato «Sbobine» e sotto «12» è il numero di pagina
@@ -189,7 +189,8 @@ def _odd_title(s: str, before: str, after: str, paged: bool) -> tuple[int, str] 
     n = _number(m["n"]) if m else 0
     if not n or s[0].islower() or after[:1].islower() or QUOTED.search(s) or CARRIES_ON.search(before) or CARRIES_ON.search(s[:m.start()].rstrip(" ,")):
         return None
-    return n, f"{_kind(m)} {n}"
+    rest = s[m.end():] if m.string == s else ""
+    return n, f"{_kind(m)} {n}", tidy(rest) if re.match(r"\s*[:.|(•–—-]\s*[^\W\d]", rest) else ""
 
 
 def _other_day(s: str, before: str) -> bool:
@@ -204,7 +205,7 @@ def _heads(lines: list, zones: list) -> tuple[set, set]:
     for p, (ls, z) in enumerate(zip(lines, zones)):
         for shape, s in {(z[a], _shape(s)): s for a, s in ls if a in z}.items():
             seen[shape] += 1
-            if m := HEAD_RE.search(s):
+            if (m := HEAD_RE.search(s)) and not s[0].islower():  # «nella lezione 2, il volume…» è testo, non un'intestazione
                 where.setdefault((shape, m["n"]), []).append(p)
     near = lambda ps: any(b - a == 1 for a, b in zip(ps, ps[1:])) or any(c - a <= 4 for a, c in zip(ps, ps[2:]))
     return {k for k, c in seen.items() if c >= 3}, {shape for (shape, _), ps in where.items() if near(ps)}
@@ -223,7 +224,7 @@ def _cues(pages: list[str], paged: bool) -> tuple[list[Cue], list[Cue], list[Cue
             head, numbered = shape in often, shape in heads
             top = not paged or lead < 80
             where, rank = (0 if paged and top else at), (3 if top else 2)
-            d = day_line(s)
+            d = day_line(s) or next((x for c in s.split(" | ") if (x := day_line(c))), None) if len(s) < 200 else None  # anche in una riga di tabella
             lead += 0 if head or d or _PERSON.match(s) else len(s)
             if len(s) > 140 or not re.search(r"(?i)\d|lez|sbob", s):
                 continue
@@ -237,8 +238,8 @@ def _cues(pages: list[str], paged: bool) -> tuple[list[Cue], list[Cue], list[Cue
             elif numbered and (m := HEAD_RE.search(s)) and (n := _number(m["n"])) and not QUOTED.search(s[:m.start()]):
                 nums.append(Cue(p, 0, n, 1, f"{_kind(m)} {n}"))
             elif o := _odd_title(s, before, after, paged):
-                odd.append(Cue(p, where, o[0], rank, o[1], _subtitle(ls, i)))
-            alone = d and (not paged or zones[p].get(at) == "su" or top and (DAY_LABEL.match(s) or DAY_LABEL.match(before)))
+                odd.append(Cue(p, where, o[0], rank, o[1], o[2] or _subtitle(ls, i)))
+            alone = d and (not paged or top or zones[p].get(at) == "su")
             if not d and head and (m := DATE_RE.search(_spell(s))):
                 d = _day(m)
             if d and _other_day(s, before):
@@ -413,7 +414,7 @@ def _long(gs: list[Cue], text: _Text) -> bool:
 def _in_a_row(gs: list[Cue], text: _Text) -> list[Cue]:
     """Titoli insoliti: bastano solo se sono almeno tre, con i numeri in fila (ne può mancare uno su quattro) e pezzi lunghi.
     Così restano fuori i rimandi e i numeri di pagina scritti sotto «Sbobine»."""
-    steps = [b.key - a.key for a, b in zip(gs, gs[1:])]
+    steps = [b.key - a.key for a, b in zip(gs, gs[1:]) if b.key > 1 or a.key == 1]  # «Modulo 2 - Lezione 1» ricomincia: va bene
     return gs if len(steps) > 1 and min(steps) > 0 and steps.count(1) >= 0.75 * len(steps) and _long(gs, text) else []
 
 
@@ -428,7 +429,9 @@ def _no_print_date(days: list[Cue]) -> list[Cue]:
 
 
 def _chapters(marks: list, text: _Text) -> list[Cue]:
-    """Segnalibri o titoli senza numero (PDF uniti, sbobine con solo il nome dell'argomento): il livello più alto con almeno due voci."""
+    """Segnalibri o titoli senza numero (PDF uniti, sbobine con solo il nome dell'argomento): il livello più alto con almeno due voci,
+    o quello sotto se i pezzi sono enormi."""
+    best: list[Cue] = []
     for level in sorted({m[0] for m in marks}):
         cs = [Cue(p, at, i, 3, tidy(name) or f"Parte {i + 1}") for i, (lv, name, p, at) in enumerate(marks) if lv == level]
         cs = [c for i, c in enumerate(cs) if not i or (c.page, c.at) > (cs[i - 1].page, cs[i - 1].at)]
@@ -436,9 +439,13 @@ def _chapters(marks: list, text: _Text) -> list[Cue]:
             continue
         size = text.sizes(cs)
         scan = text.total < 100 * text.n  # pagine senza testo: contano solo le pagine
-        long = (not text.paged or median(p for p, _ in size) >= BIG_PAGES) and (scan or median(c for _, c in size) >= BIG_CHARS)
-        return cs if long else []
-    return []
+        pages = median(p for p, _ in size)
+        if text.paged and pages < BIG_PAGES or not scan and median(c for _, c in size) < BIG_CHARS:
+            break
+        best = cs
+        if pages <= HUGE:
+            break
+    return best
 
 
 # ---------------------------------------------------------------- risultato

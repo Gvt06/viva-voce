@@ -32,7 +32,8 @@ Scelte fatte senza chiedere, sul riconoscimento:
 - Un file si divide solo se la sequenza ha senso: almeno 6 numeri su 10 al posto giusto (`TRUST`) e almeno 3 indizi su 4 spiegati (`PROOF`). Le date valgono se tra una e l'altra passano al massimo 120 giorni.
 - I titoli scritti in modo insolito («Fisiologia - Lezione 5», «Lezione 5 di Fisiologia», «N. lezione» in una tabella) valgono solo se sono almeno tre, con i numeri in fila e pezzi lunghi. «Lezione 5a» e «5b» sono la stessa lezione. «Capitolo», «Unità», «Lecture» e «Prima lezione» in lettere non contano: il file resta intero.
 - Una data vale anche senza anno se è scritta «Lezione del 12/10» o «Data: 12/10». Se nel file ci sono casi clinici, visite o appelli d'esame con la data, le date non contano. Appunti datati senza numero, di almeno due pagine l'uno, si dividono: se non sono lezioni basta «Non dividere».
-- I segnalibri senza numero valgono come lezioni solo se i capitoli sono lunghi: di solito almeno 6 pagine e 9.000 caratteri. Altrimenti un manuale diventerebbe cento «lezioni».
+- I segnalibri senza numero valgono come lezioni solo se i capitoli sono lunghi: di solito almeno 6 pagine e 9.000 caratteri. Altrimenti un manuale diventerebbe cento «lezioni». Se invece i pezzi sono enormi (più di 80 pagine, «Parte I») si usano i capitoli che contengono.
+- Word: il testo segue l'ordine del documento, tabelle comprese. Prima finivano tutte in fondo, cioè nell'ultima lezione. I Word già caricati si rileggono una volta alla prima apertura; se l'analisi è a metà si aspetta che finisca.
 - Quello che viene prima della prima lezione diventa «Parte iniziale» solo se è lungo (6.000 caratteri).
 - Una scheda «Dal programma» resta lì, a meno che la maggior parte dei suoi punti venga da una lezione.
 - Senza una frase ritrovata nel file si guarda la pagina scritta dall'AI, poi quella dei grafici. Se manca tutto: «Lezione non riconosciuta».
@@ -58,6 +59,12 @@ Revisione ECC (motore, interfaccia, sicurezza), tutto corretto e con un collaudo
 - Una scheda importata con un grafico e senza lezione finiva nell'ultima lezione: ora «Lezione non riconosciuta».
 - La ricerca spariva scendendo sotto le undici schede, con il filtro ancora acceso; rinominando un argomento si chiudeva quello che si leggeva; «Apri tutte» perdeva il cursore della tastiera; nel mezzo di una scheda lunga la pagina saltava quando arrivava una lezione nuova.
 - «Profilassi…», «Dotti biliari» e «Materia grigia» sotto «Lezione 3» erano scambiati per il nome di un docente.
+
+Prove in più sul riconoscimento, con 45 modi di scrivere il titolo, sette Word e tredici PDF veri (fatti con un browser: indice, segnalibri, intestazioni, tabelle, due colonne, slide):
+
+- le tabelle dei Word finivano nell'ultima lezione (corretto, vedi sopra);
+- una riga di testo che comincia con «nella lezione 2, …» in fondo a più pagine passava per un'intestazione e il file non si divideva più (corretto);
+- riconosciute anche le tabelline in testa alla lezione, in colonna o in orizzontale.
 
 # Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 

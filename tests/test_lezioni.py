@@ -60,6 +60,9 @@ nomi = lambda ls: [x["name"] for x in ls]
 pagine = lambda ls: [x["page"] for x in ls]
 numeri = lambda ls: [int(re.search(r"\d+", x["name"])[0]) for x in ls]
 corpo = lambda n=1: [TESTO * 3] * n  # una pagina piena
+righe = TESTO.replace(". ", ".\n") * 6  # solo testo, senza passare da un PDF
+cerca = lambda pages, marks=(), paged=True, name="": lezioni.find(["\n".join(p) for p in pages], marks, paged, name)
+tema = lambda t, *punti: " ".join(f"TEMA {t}: {p}." for p in punti)  # righe che l'AI finta trasforma in schede
 
 print("titoli")
 for scritto, numero, nome in (("Lezione 3", 3, "Lezione 3"), ("LEZIONE 03", 3, "Lezione 3"), ("Lez. n. 4", 4, "Lezione 4"), ("Sbobina 5", 5, "Sbobina 5"),
@@ -131,6 +134,10 @@ one = [["Lezione 3: il ciclo cardiaco"] + corpo(), *[corpo() for _ in range(6)],
 ok(not trova(pdf(one)), "il file di una lezione sola che cita la 2 e annuncia la 4 resta intero")
 ok(not trova(pdf([[f"vedi lezione {k}"] + corpo() for k in range(1, 9)])), "«vedi lezione 1», «vedi lezione 2»… sono rimandi")
 
+testo = lambda *fine: [righe, "La gittata dipende dal precarico, come si diceva", "nella lezione 2, il volume residuo resta nel ventricolo.", *fine]
+ls = cerca([x for k in range(1, 6) for x in ([f"Lezione {k} – Tema {k}", *testo()], testo(), testo())])
+ok(nomi(ls) == [f"Lezione {k}: Tema {k}" for k in range(1, 6)], f"una frase con «nella lezione 2» in fondo a ogni pagina non è un'intestazione: {nomi(ls)}")
+
 print("intestazioni e sequenze")
 ls = trova(pdf([[f"C.I. Patologia | Lezione {1 + k // 4} | Prof. Rossi | {k + 1}"] + corpo() for k in range(16)]))
 ok(numeri(ls) == [1, 2, 3, 4] and pagine(ls) == [1, 5, 9, 13], f"il numero che cambia nell'intestazione: {pagine(ls)}")
@@ -147,12 +154,15 @@ print("nessuna lezione")
 ok(not trova(pdf([corpo() for _ in range(20)])), "un testo senza indizi resta intero")
 ok(not trova(pdf([["Capitolo 1"] + corpo(), ["1. Introduzione"] + corpo(), ["2. Metodi"] + corpo()])), "i capitoli di un articolo non sono lezioni")
 ok(not lezioni.find([]) and not lezioni.find([""] * 30), "pagine vuote o scansionate: nessun errore")
-righe = TESTO.replace(". ", ".\n") * 6  # da qui solo testo, senza passare da un PDF
-cerca = lambda pages, marks=(), paged=True, name="": lezioni.find(["\n".join(p) for p in pages], marks, paged, name)
 ok(not cerca([[f"Caso del {d}/11/2026" if d % 2 else "", f"{d}/11/2026", righe] for d in range(2, 20)]), "una data su ogni pagina: casi clinici, non lezioni")
 ok(not cerca([[righe]] * 12, [(1, t, p) for t, p in (("Introduzione", 1), ("Metodi", 3), ("Risultati", 6), ("Discussione", 9))]), "i capitoli di un articolo di 12 pagine non sono lezioni")
 ok(not cerca([[righe]] * 60, [(1, f"Parte {k}", 1 + 12 * k) for k in range(5)], name="Lezione 5 - il cuore"), "«Lezione 5.pdf»: i suoi paragrafi non sono lezioni")
 ok(not cerca([["Lezione 3", righe]] * 4 + [["Lezione 2", righe]] + [["Lezione 3", righe]] * 5), "una pagina che richiama la lezione 2 non spezza la 3")
+
+libro = [(1, "Parte I", 1), (1, "Parte II", 151), *[(2, f"Capitolo {k}", 1 + 15 * (k - 1)) for k in range(1, 21)], *[(3, f"Paragrafo {k}", 1 + 3 * k) for k in range(90)]]
+libro.sort(key=lambda m: (m[2], m[0]))
+ok(nomi(cerca([[righe]] * 300, libro)) == [f"Capitolo {k}" for k in range(1, 21)], "un manuale in due parti enormi si divide nei suoi capitoli")
+ok(nomi(cerca([[righe]] * 120, [m for m in libro if m[2] <= 120 and m[0] > 1])) == [f"Capitolo {k}" for k in range(1, 9)], "e non nei paragrafi")
 
 print("altri casi difficili")
 ls = cerca([x for k in range(1, 5) for x in ([f"Lezione {k}", "Cardiologia"], ["Programma", *[f"Lezione {j}: tema {j}" for j in range(1, 5)]], [righe], [righe])])
@@ -179,6 +189,8 @@ for nome, titolo in (("materia davanti", lambda k: f"Fisiologia umana - Lezione 
         p = corso_di(titolo)
         ls = cerca(p) if paged else cerca([sum(p, [])], paged=False)
         ok(nomi(ls) == [f"Lezione {k}" for k in range(1, 5)] and (not paged or pagine(ls) == [1, 4, 7, 10]), f"{nome}{'' if paged else ', nel testo'}: {nomi(ls)}")
+ls = cerca([x for m, n in ((1, 3), (2, 4)) for k in range(1, n + 1) for x in ([f"Modulo {m} - Lezione {k}", righe], [righe], [righe])])
+ok(numeri(ls) == [1, 2, 3, 1, 2, 3, 4], f"i numeri che ricominciano a ogni modulo: {numeri(ls)}")
 ls = cerca(corso_di(lambda k: f"Lezione del {giorno(k)}"))
 ok(nomi(ls) == [f"Lezione del {d} ottobre" for d in (2, 9, 16, 23)], f"giorno e mese, senza anno: {nomi(ls)}")
 ls = cerca([x for k in (1, 2, 3) for x in ([f"Lezione {k}A - Prof. Verdi", righe], [righe], [f"Lezione {k}B - Prof. Verdi", righe], [righe])])
@@ -216,6 +228,41 @@ ok(nomi(ls) == ["Il cuore", "Il polmone", "Il rene"], f"Word: solo i titoli del 
 ls = trova("\n\n".join(x for d in ("12/10/2026", "14/10/2026", "16/10/2026") for x in (d, *[TESTO] * 6)).encode(), "appunti.txt")
 ok(nomi(ls) == ["Lezione del 12 ottobre 2026", "Lezione del 14 ottobre 2026", "Lezione del 16 ottobre 2026"], f"testo: date da sole su una riga ({nomi(ls)})")
 ok(not trova(("Appunti\n\n" + TESTO * 20).encode(), "appunti.txt"), "testo senza lezioni: resta intero")
+
+
+
+def con_tabelle(testa) -> bytes:
+    """Cinque lezioni in un Word: ognuna comincia con una tabella e ne ha un'altra nel mezzo, con un punto che c'è solo lì."""
+    d = docx.Document()
+    for k in range(1, 6):
+        testa(d, k)
+        d.add_paragraph(tema(f"Tema {k}", f"il testo della lezione numero {k} parla di questo"))
+        t = d.add_table(rows=2, cols=3)
+        t.rows[0].cells[0].merge(t.rows[0].cells[2]).text = f"Classificazione {k}"
+        t.rows[1].cells[0].text, t.rows[1].cells[2].text = tema(f"Tabella {k}", f"nella tabella numero {k} la soglia vale {k} millivolt"), "nota"
+        for _ in range(8):
+            d.add_paragraph(TESTO)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def griglia(d, righe):
+    t = d.add_table(rows=0, cols=len(righe[0]))
+    for r in righe:
+        for c, x in zip(t.add_row().cells, r):
+            c.text = x
+
+
+in_colonna = con_tabelle(lambda d, k: griglia(d, [("Materia", "Fisiologia"), ("N. lezione", str(k)), ("Data", f"{k + 1}/10/2026"), ("Docente", "Prof. Verdi"), ("Argomento", "Cuore Polmone Rene Fegato Milza".split()[k - 1])]))
+ls = trova(in_colonna, "sbobine.docx")
+ok(nomi(ls) == ["Lezione 1: Cuore", "Lezione 2: Polmone", "Lezione 3: Rene", "Lezione 4: Fegato", "Lezione 5: Milza"], f"Word con la tabellina in testa a ogni lezione: {nomi(ls)}")
+ls = trova(con_tabelle(lambda d, k: griglia(d, [("Materia", "Lezione", "Data", "Docente"), ("Fisiologia", str(k), f"{k + 1}/10/2026", "Prof. Verdi")])), "sbobine.docx")
+ok(nomi(ls) == [f"Lezione del {k} ottobre 2026" for k in range(2, 7)], f"tabellina in orizzontale: basta la data ({nomi(ls)})")
+ls = trova(con_tabelle(lambda d, k: d.add_heading(f"Fisiologia - Lezione {k}: il cuore {k}", 1)), "sbobine.docx")
+ok(nomi(ls) == [f"Lezione {k}: il cuore {k}" for k in range(1, 6)], f"materia davanti e titolo dopo: {nomi(ls)}")
+testo_w = ingest.read_docx(in_colonna).text
+ok(testo_w.count("Classificazione 1") == 1 and testo_w.index("Classificazione 1") < testo_w.index("N. lezione | 2"), "le tabelle restano al loro posto, una cella unita si legge una volta sola")
 
 print("ordine naturale")
 file = ["Lezione 10 - rene", "Slide extra", "Lezione 2", "lez_03 cuore", "Sbobina 4", "Lezione XI", "1. Introduzione"]
@@ -269,7 +316,6 @@ def dove(a) -> dict:
     return {t["title"]: [name[k] for k in st["places"][t["id"]]] for t in st["topics"]}
 
 
-tema = lambda t, *punti: " ".join(f"TEMA {t}: {p}." for p in punti)
 RIGA = "Una riga di testo qualunque che serve solo a riempire la pagina del documento."
 
 print("venti file da una lezione")
@@ -368,6 +414,24 @@ B.state()
 ok(not lezioni.of(ST.get("materials", mid)), "e anche alla prossima apertura")
 r = B.edit_lessons(mid, {"op": "auto"})
 ok(len(lezioni.of(r["material"])) == 3 and not r["material"]["lessons"].get("hand"), "«Cerca le lezioni» le ritrova")
+
+print("tabelle nei Word, anche caricati con la 1.6.1")
+Y = app_nuova()
+y = Y.ingest("s", "Sbobine.docx", in_colonna)["material"]
+analizza(Y, y["id"])
+giuste = {f"{x} {k}": [f"Lezione {k}: {n}"] for k, n in enumerate("Cuore Polmone Rene Fegato Milza".split(), 1) for x in ("Tema", "Tabella")}
+ok(dove(Y) == giuste, f"quello che sta in una tabella è della sua lezione ({dove(Y).get('Tabella 1')})")
+nuovo = Y.store.text_path(y["id"]).read_text("utf-8")
+in_fondo = sorted(nuovo.split("\n"), key=lambda r: " | " in r or r.startswith("Classificazione"))  # la 1.6.1 scriveva prima i paragrafi e poi tutte le tabelle
+Y.store.text_path(y["id"]).write_text("\n".join(in_fondo), "utf-8")
+Y.store.pages_path(y["id"]).write_text(json.dumps(["\n".join(in_fondo)]), "utf-8")
+vecchio = {k: v for k, v in Y.store.get("materials", y["id"]).items() if k not in ("lessons", "segStarts")}
+Y.store.put("materials", {**vecchio, "partial": True})
+Y = App(Y.root)
+Y.state()
+ok(Y.store.get("materials", y["id"]).get("lessons") is None and Y.store.text_path(y["id"]).read_text("utf-8") == "\n".join(in_fondo), "con l'analisi a metà il testo non si tocca, così si può riprendere")
+Y.store.put("materials", vecchio)
+ok(dove(Y) == giuste and Y.store.text_path(y["id"]).read_text("utf-8") == nuovo, "finita quella, il testo torna nell'ordine del documento e ogni scheda va al suo posto")
 
 print("materia nata con la 1.6.1")
 D = app_nuova()
