@@ -17,7 +17,7 @@ Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infi
 | M4 | Pagina della materia: «Per lezione / Per argomento», sezioni chiuse, ricerca, «Interrogami su questa lezione», elenco dei file raccolto, «Controlla» | fatta, collaudata |
 | M5 | «Scegli le domande» per lezione | fatta, collaudata |
 | M6 | Collaudi (`test_lezioni.py`, `e2e_lezioni.py`, `e2e_tanti_file.py`), 400 schede, schermate anche strette | fatta |
-| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | in corso |
+| M7 | Versione, documenti, revisione ECC, suite completa, prova generale su GitHub, app aperta | versione, documenti e revisione fatti; resto in corso |
 
 ## M. Lezioni: come funziona
 
@@ -30,6 +30,8 @@ Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infi
 Scelte fatte senza chiedere, sul riconoscimento:
 
 - Un file si divide solo se la sequenza ha senso: almeno 6 numeri su 10 al posto giusto (`TRUST`) e almeno 3 indizi su 4 spiegati (`PROOF`). Le date valgono se tra una e l'altra passano al massimo 120 giorni.
+- I titoli scritti in modo insolito («Fisiologia - Lezione 5», «Lezione 5 di Fisiologia», «N. lezione» in una tabella) valgono solo se sono almeno tre, con i numeri in fila e pezzi lunghi. «Lezione 5a» e «5b» sono la stessa lezione. «Capitolo», «Unità», «Lecture» e «Prima lezione» in lettere non contano: il file resta intero.
+- Una data vale anche senza anno se è scritta «Lezione del 12/10» o «Data: 12/10». Se nel file ci sono casi clinici, visite o appelli d'esame con la data, le date non contano. Appunti datati senza numero, di almeno due pagine l'uno, si dividono: se non sono lezioni basta «Non dividere».
 - I segnalibri senza numero valgono come lezioni solo se i capitoli sono lunghi: di solito almeno 6 pagine e 9.000 caratteri. Altrimenti un manuale diventerebbe cento «lezioni».
 - Quello che viene prima della prima lezione diventa «Parte iniziale» solo se è lungo (6.000 caratteri).
 - Una scheda «Dal programma» resta lì, a meno che la maggior parte dei suoi punti venga da una lezione.
@@ -43,11 +45,19 @@ Scelte fatte senza chiedere, sull'interfaccia:
 - Con più di 14 schede le sezioni partono chiuse. Un pulsante solo, che diventa «Apri tutte» o «Chiudi tutte». Durante un'analisi le sezioni già viste restano come sono.
 - Con più di 4 file si vede una riga («20 file: 17 pronti, 1 in analisi, 2 in coda») e solo quelli che contano: quello in analisi e i primi due che aspettano. In più «Ricava gli argomenti da tutti».
 - «Interrogami su questa lezione» è un Esame con le domande consigliate di quella lezione. In «Dal programma» e «Lezione non riconosciuta» si chiama «Interrogami su questi».
-- Dalla spiegazione di una scheda si torna allo stesso punto dell'elenco.
+- Dalla spiegazione di una scheda si torna allo stesso punto dell'elenco. La scheda che si legge resta aperta anche cambiando vista o rinominando il suo argomento.
 - «Sposta in un altro argomento» e «Rinomina» ci sono solo nella vista per argomento; le lezioni si correggono da «Lezioni», accanto al file.
 - «Non dividere» e «Cerca le lezioni da capo» chiedono conferma solo se ci sono correzioni da perdere.
 
 Tempi con 400 schede e un PDF da 600 pagine, sul PC: 24 ms il server, meno di 50 ms per aprire, chiudere o cercare.
+
+Revisione ECC (motore, interfaccia, sicurezza), tutto corretto e con un collaudo:
+
+- Un nome di file strano («❶», «12 ſettembre», «Lezione İ») o un testo sparito dal disco impediva di aprire i dati. Ora no; e se le sezioni non si calcolano la materia si vede per argomento (`arrange`).
+- Testi enormi o fatti apposta (migliaia di puntini, date o titoli) bloccavano l'app per minuti: ora circa un secondo.
+- Una scheda importata con un grafico e senza lezione finiva nell'ultima lezione: ora «Lezione non riconosciuta».
+- La ricerca spariva scendendo sotto le undici schede, con il filtro ancora acceso; rinominando un argomento si chiudeva quello che si leggeva; «Apri tutte» perdeva il cursore della tastiera; nel mezzo di una scheda lunga la pagina saltava quando arrivava una lezione nuova.
+- «Profilassi…», «Dotti biliari» e «Materia grigia» sotto «Lezione 3» erano scambiati per il nome di un docente.
 
 # Versioni 1.6.x (pubblicate): fasi e note che servono ancora
 

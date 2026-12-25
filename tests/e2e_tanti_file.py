@@ -169,7 +169,13 @@ try:
         ok(names() == [f"Lezione {k} - {o}" for k, o in enumerate(organi, 1)] and page.locator("#v-subject .topics").count() == 0 and not page.locator("#v-subject .gf").count(),
            f"twenty sections in natural order, closed, no file name repeated ({names()[:2]}…)")
         shot("04-venti-sezioni", full_page=True)
+        page.focus("#v-subject [data-act=fold]"); page.keyboard.press("Enter")
+        ok(page.locator("#v-subject .topics > li").count() == 60 and page.evaluate("document.activeElement.textContent") == "Chiudi tutte", "«Apri tutte» from the keyboard: the cursor stays on the same button")
+        page.keyboard.press("Enter")
+        ok(page.locator("#v-subject .topics > li").count() == 0, "so pressing it again closes them")
         page.click(".sh [data-act=custom]"); page.wait_for_selector("#su-tree .tree")
+        page.focus("#su-tree [data-act=fold]"); page.keyboard.press("Enter")
+        ok(page.locator("#su-tree [data-top]").count() == 60 and page.evaluate("document.activeElement.textContent") == "Chiudi tutte", "the same while choosing the questions")
         ok(page.inner_text("#su-n") == "20" and page.inner_text("#qt-gruppo") == "Una per lezione", f"one question per lesson: {page.inner_text('#su-n')}")
 
         print("== dal programma, e il ritorno dalla spiegazione")
@@ -276,11 +282,34 @@ try:
         page.wait_for_selector("#v-subject .sec")
         ok(sorted(names()) == sorted(set(before.values())) and "3 lezioni" in page.inner_text("#sj-mats") and not page.locator("#sj-mats [data-act=lessons]").count(), f"and on the page ({names()})")
         shot("08-importata", full_page=True)
+        page.fill("#sj-find", "virus")
+        for n in (5, 4):  # si scende sotto le undici schede con una ricerca in corso
+            page.click("#v-subject .topics > li >> nth=0 >> .th"); page.click("#v-subject .tb [data-act=delTop]"); page.click("#a-yes")
+            until(lambda: page.locator("#v-subject .topics > li").count() == n, "scheda eliminata")
+        ok(page.input_value("#sj-find") == "virus" and "10" in page.inner_text("#sj-tf [data-k=all]"), "ten sheets left: the search box stays, so the search can be taken away")
+        page.fill("#sj-find", "")
+        ok(page.locator("#v-subject .topics > li").count() == 10, "and all ten are back")
         for scheme in ("light", "dark"):
             page.emulate_media(color_scheme=scheme); page.set_viewport_size({"width": 380, "height": 800})
             page.click(".top nav >> text=Materie"); page.click("#v-home .card [data-act=open][data-id=v]"); page.wait_for_selector("#v-subject .sec")
             ok(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), f"{scheme}: narrow window, no sideways scrolling")
             shot(f"09-stretta-{scheme}", full_page=True)
+
+        print("== si legge una scheda lunga mentre arriva un'altra lezione")
+        lunga = next(t for t in schede("v") if t["title"] == "Stomaco: struttura")
+        req("PUT", f"api/doc/topics/{lunga['id']}?patch=1", {"summary": "Una riga lunga da leggere con calma. " * 200})
+        apri("v")
+        DELAY.write_text("3", "utf-8")
+        carica(salva("Lezione 0 - Introduzione.pdf", pdf([["Anatomia: introduzione", scheda("Introduzione: storia"), *testo(0)]])))
+        page.click("#v-subject .sec:nth-child(9) [data-act=sec]"); page.click(f"#v-subject .th[data-id={lunga['id']}]")
+        y0 = page.evaluate("""() => { const p = document.querySelector('.tb p'); scrollBy(0, p.getBoundingClientRect().top + 900);
+          return [...document.querySelectorAll('#v-subject [data-act]')].some(x => { const y = x.getBoundingClientRect().top; return x.getClientRects().length && y > 0 && y < innerHeight; }) ? null : p.getBoundingClientRect().top; }""")
+        ok(y0 is not None and not names()[0].startswith("Lezione 0"), "in the middle of the text: no button on the screen, the new lesson is not there yet")
+        until(lambda: names()[0].startswith("Lezione 0"), "la lezione nuova in cima", 40)
+        page.wait_for_timeout(500)
+        y1 = page.evaluate("document.querySelector('.tb p').getBoundingClientRect().top")
+        ok(y0 is not None and abs(y1 - y0) < 2, f"a new lesson arrives above: the line being read does not move ({y0} → {y1})")
+        DELAY.write_text("0", "utf-8")
         ok(not errors, f"no page errors: {errors}")
         b.close()
 except Exception as e:

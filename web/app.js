@@ -1545,7 +1545,8 @@ function closeModal(force) {
   const g = force ? null : S.guard?.();
   if (g) { if (!$('#m-body .errbox')) fail({stay: 'Resta qui', ...g}); return; }
   S.guard = null;
-  if (V.own === 'modal') stopVoice(); modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = ''; lastFocus?.focus?.();
+  if (V.own === 'modal') stopVoice(); modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = '';
+  (lastFocus?.isConnected === false && lastFocus.dataset.act ? $(sameSel(lastFocus)) : lastFocus)?.focus?.();  // la pagina dietro può averlo ridisegnato
 }
 /* prima della prima interrogazione: prova facoltativa del microfono, con livello e testo dettato.
    «Salta» o «Inizia» non la ripropongono più; Escape annulla tutto, come in ogni finestra. */
@@ -1790,9 +1791,10 @@ function modalGroup(title, cur, ts, pick) {
   $('#gr-sel')?.addEventListener('change', e => { $('#gr-new').hidden = !!e.target.value; if (!e.target.value) $('#gr-name').focus(); });
   const save = async () => {
     const name = ($('#gr-sel')?.value || $('#gr-name').value).replace(/\s+/g, ' ').trim().slice(0, 60); if (!name) { msg('Scrivi un nome.'); return; }
+    const hand = S.secs[S.subj] ||= {}; hand[name] = pick || !!(hand[cur] ?? S.auto[cur]);  // aperta o chiusa com'era, anche col nome nuovo
     closeModal(); await patch('subjects', S.subj, {groups: Object.fromEntries(ts.map(t => [t.id, name]))}); renderSubject();
   };
-  $('#gr-ok').onclick = save; $('#gr-name').onkeydown = e => { if (e.key === 'Enter') save(); };
+  $('#gr-ok').onclick = save; $('#gr-name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(); } };  // altrimenti lo stesso Invio riapre la finestra
 }
 /* «Controlla»: le lezioni trovate in uno o più file. Ogni correzione si salva subito e resta anche dopo «Rianalizza». */
 const lessonsOf = m => m?.lessons?.list || [];
@@ -1823,7 +1825,7 @@ async function lessonOp(mid, op, b) {
     if (m) S.materials.set(mid, {...m, lessons: r.material.lessons});
     S.sections = r.sections; S.places = r.places; schedule();
     return true;
-  } catch (e) { msg(e.message); if (b) b.disabled = false; return false; }
+  } catch (e) { msg(e.message); if (b) { b.disabled = false; b.focus(); } return false; }
 }
 function modalFigures(mid) {
   const m = S.materials.get(mid); if (!m) return;
@@ -2101,13 +2103,15 @@ function fill(el, html) {
   if (el.drawn === html || el.contains(a) && a.matches('select,input,textarea') || el.querySelector('details.more[open]')) return;
   el.innerHTML = el.drawn = html;
 }
+/* Lo stesso comando dopo un nuovo disegno. */
+const sameSel = x => x.id ? '#' + CSS.escape(x.id) : ['act', 'id', 'k'].filter(k => x.dataset[k]).map(k => `[data-${k}="${CSS.escape(x.dataset[k])}"]`).join('') || x.localName;
 /* Ridisegna senza far perdere il punto: quello che si sta usando, o la prima cosa che si vede, resta alla stessa altezza, e il cursore torna dov'era. */
 function steady(el, draw) {
   const top = x => x.getBoundingClientRect().top, a = el.contains(document.activeElement) ? document.activeElement : null;
-  const sel = x => x.id ? '#' + CSS.escape(x.id) : ['act', 'id', 'k'].filter(k => x.dataset[k]).map(k => `[data-${k}="${CSS.escape(x.dataset[k])}"]`).join('') || x.localName;
-  const mark = x => { const q = sel(x), all = [...el.querySelectorAll(q)]; return {x, q, i: all.indexOf(x), n: all.length, y: top(x)}; };
+  const mark = x => { const q = sameSel(x), all = [...el.querySelectorAll(q)]; return {x, q, i: all.indexOf(x), n: all.length, y: top(x)}; };
   const find = m => { if (m.x.isConnected) return m.x; const all = el.querySelectorAll(m.q); return all.length === m.n ? all[m.i] : null; };
-  const seen = [a, ...el.querySelectorAll('[data-act]')].filter(x => x && top(x) > 0 && top(x) < innerHeight).slice(0, 12).map(mark), had = a && mark(a);
+  const acts = [a, ...el.querySelectorAll('[data-act]')].filter(x => x?.getClientRects().length), inView = acts.filter(x => top(x) > 0 && top(x) < innerHeight).slice(0, 12);
+  const seen = (inView.length ? inView : acts.filter(x => top(x) <= 0).slice(-1)).map(mark), had = a && mark(a);  // in mezzo a una scheda lunga: il titolo appena sopra
   draw();
   if (had && !had.x.isConnected) find(had)?.focus({preventScroll: true});
   const m = seen.find(find); if (m) window.scrollBy(0, Math.round(top(find(m)) - m.y));
@@ -2406,11 +2410,11 @@ function renderSubject() {
   if (el.dataset.sid !== s.id) {
     el.dataset.sid = s.id;
     el.innerHTML = `<section class="band wine" id="sj-top"></section><section class="band"><div class="wrap" id="sj-mats"></div></section>
-    <section class="band" style="padding-top:0"><div class="wrap"><div id="sj-real"></div><div id="sj-bar"></div><div id="sj-list"></div>
+    <section class="band" style="padding-top:0"><div class="wrap"><div id="sj-real"></div><div id="sj-bar"></div><div id="sj-tf"></div><div id="sj-list"></div>
     <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p></div></section>`;
   }
   const all = topicsOf(s.id);
-  steady(el, () => { fill($('#sj-top'), topHTML(s, all)); fill($('#sj-mats'), matsHTML(s, all)); fill($('#sj-real'), realBox(s)); fill($('#sj-bar'), barsHTML(s, all)); fill($('#sj-list'), listHTML(s, all)); });
+  steady(el, () => { fill($('#sj-top'), topHTML(s, all)); fill($('#sj-mats'), matsHTML(s, all)); fill($('#sj-real'), realBox(s)); fill($('#sj-bar'), barsHTML(s, all)); fill($('#sj-tf'), tfHTML(all)); fill($('#sj-list'), listHTML(s, all)); });
 }
 function topHTML(s, all) {
   const st = subjStats(s.id), ng = grouped(all).length;
@@ -2461,21 +2465,21 @@ function matRow(m, all) {
 }
 /* L'elenco: come dividerlo, ricerca e filtri; poi le sezioni con le loro schede. */
 function barsHTML(s, all) {
-  const v = byLesson(s.id), find = all.length > 10;
+  const v = byLesson(s.id), find = all.length > 10 || !!S.find;  // una ricerca in corso si deve poter togliere
   return `<div class="head"><h2>Argomenti</h2><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>
-    ${!all.length ? '' : `${v.can || find ? `<div class="tools">${viewSeg(v)}${find ? `<label class="sr" for="sj-find">Cerca tra gli argomenti</label><input type="text" id="sj-find" class="find" autocomplete="off" placeholder="Cerca un argomento…" value="${esc(S.find)}">` : ''}</div>` : ''}
-    <div class="tf" role="group" aria-label="Filtro">${Object.entries(TF).map(([k, x]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${x[0]} (${all.filter(x[1]).length})</button>`).join('')}</div>`}`;
+    ${all.length && (v.can || find) ? `<div class="tools">${viewSeg(v)}${find ? `<label class="sr" for="sj-find">Cerca tra gli argomenti</label><input type="text" id="sj-find" class="find" autocomplete="off" placeholder="Cerca un argomento…" value="${esc(S.find)}">` : ''}</div>` : ''}`;
 }
+const tfHTML = all => all.length ? `<div class="tf" role="group" aria-label="Filtro">${Object.entries(TF).map(([k, x]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${x[0]} (${all.filter(x[1]).length})</button>`).join('')}</div>` : '';
 function sections(s, all) {  // le sezioni da mostrare, con le schede che passano filtro e ricerca, e se sono aperte
   const f = plain(S.find.trim()), hit = (t, name) => !f || plain([t.title, name, groupOf(t), ...(t.points || [])].join(' ')).includes(f);
   const gs = divided(s.id, all).map(g => ({...g, all: g.ts, ts: g.ts.filter((TF[S.tf] || TF.all)[1]).filter(t => hit(t, g.name))})).filter(g => g.ts.length);
   const hand = f ? S.found : S.secs[s.id] ||= {}, few = !!f || gs.length < 2 || gs.reduce((a, g) => a + g.ts.length, 0) <= FEW_TOPS;
-  return gs.map(g => ({...g, open: hand[g.key] ?? (S.auto[g.key] ??= few)}));
+  return gs.map(g => ({...g, open: hand[g.key] ?? (S.auto[g.key] = (S.auto[g.key] ?? few) || g.ts.some(t => S.open.has(t.id)))}));  // con una scheda aperta dentro si sta leggendo lì
 }
 /* Come partono lo decide la prima volta che si vedono (S.auto): mentre un'analisi aggiunge schede nessuna si chiude sotto gli occhi. */
 const refold = () => { S.found = {}; S.auto = {}; };
 const folds = () => S.view === 'setup' ? S.cfg.find.trim() ? S.found : S.tree[S.cfg.subjectId].g : S.find.trim() ? S.found : S.secs[S.subj] ||= {};  // aperte o chiuse a mano; mentre si cerca, fino alla prossima lettera
-const foldBtn = gs => gs.length > 1 ? `<button class="linkbtn fold" type="button" data-act="fold" data-k="${gs.some(g => g.open) ? 0 : 1}">${gs.some(g => g.open) ? 'Chiudi tutte' : 'Apri tutte'}</button>` : '';
+const foldBtn = gs => gs.length > 1 ? `<button class="linkbtn fold" type="button" id="fold-${S.view}" data-act="fold" data-k="${gs.some(g => g.open) ? 0 : 1}">${gs.some(g => g.open) ? 'Chiudi tutte' : 'Apri tutte'}</button>` : '';
 function listHTML(s, all) {
   if (!all.length) return `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`;
   const les = byLesson(s.id).on, gs = sections(s, all), word = sheetWord(s);
@@ -2486,7 +2490,7 @@ function listHTML(s, all) {
     if (bare) return rows;
     return `<section class="sec"><div class="gh"><h3><button class="gt" type="button" data-act="sec" data-k="${k}" aria-expanded="${g.open}"><span><b>${esc(g.name)}</b>${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}
       <small>${n < g.all.length ? `${n} di ` : ''}${plural(g.all.length, ...word)}${due ? ` · ${due} da ripassare` : ''}</small></span>${barHTML(mastery)}<span class="pc">${g.all.some(t => t.attempts) ? mastery + '%' : '—'}</span></button></h3>
-      ${les ? `<button class="btn sm line" type="button" data-act="quickSec" data-k="${k}"${aiReady() ? '' : ' disabled'}>Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>` : own(g) ? `<button class="linkbtn" type="button" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>
+      ${les ? `<button class="btn sm line" type="button" data-act="quickSec" data-k="${k}"${aiReady() ? '' : ' disabled'}>Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>` : own(g) ? `<button class="linkbtn" type="button" id="gn-${i}" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>
       ${g.open ? rows : ''}</section>`;
   }).join('')}</div>
   ${gs.length ? '' : `<p class="mute">Nessun argomento ${S.find.trim() ? 'con queste parole' : 'in questo filtro'}.</p>`}`;
@@ -2613,7 +2617,7 @@ function renderSetup(force) {
     <p class="rule" id="su-why"><b>${rule[0]}</b> ${rule[1]}</p>
     ${b.rows.length ? `<div class="tools">${viewSeg(b.view)}${b.gaps ? '' : `<button class="btn sm" type="button" id="tl-rec" data-act="topsRec">Consigliati oggi</button>`}
       ${!flash && b.nReal ? `<label class="check"><input type="checkbox" id="su-only"${c.only ? ' checked' : ''}> Solo domande d'esame (${b.nReal})</label>` : ''}
-      ${b.rows.length > 10 ? `<label class="sr" for="su-find">Cerca tra argomenti e domande</label><input type="text" id="su-find" class="find" autocomplete="off" placeholder="Cerca…" value="${esc(c.find)}">` : ''}</div>` : ''}
+      ${b.rows.length > 10 || c.find ? `<label class="sr" for="su-find">Cerca tra argomenti e domande</label><input type="text" id="su-find" class="find" autocomplete="off" placeholder="Cerca…" value="${esc(c.find)}">` : ''}</div>` : ''}
     <div id="su-tree"></div>
     ${c.mode === 'esame' ? `<p class="lbl">Prima domanda</p>${seg('Prima domanda', 'free', c.free ? 1 : 0, [[0, 'Una di queste', 'fr-0'], [1, 'Argomento a piacere, poi queste', 'fr-1']])}` : ''}
     <p class="lbl">Docente</p>${seg('Docente', 'style', c.style, Object.entries(STYLES).map(([k, v]) => [k, v[0], 'sy-' + k]))}
@@ -3058,7 +3062,7 @@ const ACT = {
     const op = b.dataset.k, ids = $('#ls-body').dataset.ids.split(' '), m = S.materials.get(id), lose = m?.lessons?.hand && lessonsOf(m).length;
     if (lose && !await ask('In questo file hai corretto le lezioni a mano: nomi e divisioni si perdono.', b.textContent)) { modalLessons(ids); return; }
     if (lose) modalLessons(ids);
-    if (await lessonOp(id, {op}, lose ? null : b)) drawLessons();
+    if (await lessonOp(id, {op}, lose ? null : b)) { drawLessons(); $('#m-title')?.focus(); }
   },
   tf: b => { S.tf = b.dataset.k; refold(); renderSubject(); },
   // argomenti: rinominare quello che contiene più schede, o spostare una scheda

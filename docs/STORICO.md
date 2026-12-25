@@ -11,11 +11,12 @@ Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un 
   - Con tante schede le sezioni partono chiuse: nome, quante schede, padronanza, quante da ripassare. «Apri tutte / Chiudi tutte», ricerca, «Interrogami su questa lezione», «Una per lezione».
   - Aprendo, chiudendo o durante un'analisi la pagina non salta: si riscrivono solo i pezzi cambiati (`fill`) e resta fermo quello che si guarda (`steady`).
   - Con più di quattro file l'elenco «Materiale» si raccoglie in una riga.
-- Lezioni dentro un file (`vv/lezioni.py`), trovate sul computer e senza AI: segnalibri, titoli, intestazioni che cambiano numero, date. Indice, citazioni, data di stampa e date di studi non contano. Nel dubbio il file non si divide.
+- Lezioni dentro un file (`vv/lezioni.py`), trovate sul computer e senza AI: segnalibri, titoli, intestazioni che cambiano numero, date. Indice, citazioni, data di stampa, date di studi, casi clinici e appelli d'esame non contano. I titoli scritti in modo insolito valgono solo con i numeri in fila (`_in_a_row`). Nel dubbio il file non si divide.
   - Dopo il caricamento una riga: «Ho trovato 12 lezioni», con «Controlla». Lì si rinomina, si unisce, si divide a una pagina o si sceglie «Non dividere». Le correzioni restano dopo «Rianalizza».
 - La lezione di una scheda viene dalle fonti dei suoi punti. Le materie già caricate si dividono da sole, senza rianalizzare e senza AI: progressi, lacune, domande collegate e argomenti spostati a mano non cambiano.
 - L'analisi taglia al confine tra le lezioni quando conviene, con al massimo un quarto di richieste in più. Un'analisi interrotta con la 1.6.1 riprende con i tagli di allora.
 - Pacchetto `.vivavoce`: le lezioni viaggiano in campi facoltativi. La 1.6.1 vera apre un pacchetto nuovo, e i pacchetti vecchi si aprono come prima.
+- Revisione ECC di motore, interfaccia e sicurezza: undici difetti corretti, ognuno con il suo collaudo (elenco in `PIANO.md`, parte M). I più seri: un nome di file strano, anche dentro un pacchetto di un amico, impediva di aprire i dati; testi fatti apposta bloccavano l'app per minuti.
 - Collaudi nuovi: `test_lezioni.py`, `e2e_lezioni.py` (600 pagine, 25 lezioni, 400 schede), `e2e_tanti_file.py` (venti file, correzioni, Word, materia della 1.6.1, pacchetto).
 
 ## Versione 1.6.1 (25 dicembre 2026)

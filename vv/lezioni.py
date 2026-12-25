@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass, replace
 from statistics import median
@@ -23,6 +24,7 @@ ZONE = 3           # righe in cima e in fondo a una pagina dove stanno intestazi
 TRUST, PROOF = 0.6, 0.75  # quanto regolare dev'essere la sequenza, e quanti indizi deve spiegare
 DAYS_APART = 120   # giorni al massimo tra una lezione e la successiva, vacanze comprese
 BIG_PAGES, BIG_CHARS = 6, 9000  # un capitolo senza numero vale come lezione solo se è lungo così
+MANY = 400         # con più indizi di così non sono le lezioni di un corso
 
 MONTHS = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre")
 _MONTH = "|".join(MONTHS) + r"|gen|feb|mar|apr|mag|giu|lug|ago|sett?|ott|nov|dic"
@@ -30,16 +32,19 @@ _WEEKDAY = r"(?:(?:luned|marted|mercoled|gioved|venerd)(?:ì|i['’]?)|sabato|do
 DATE_RE = re.compile(rf"(?:\b{_WEEKDAY})?(?<![\d/.-])(?:(?P<iso>20\d\d)[-/._ ](?P<im>\d\d)[-/._ ](?P<id>\d\d)|(?P<d>\d{{1,2}})(?:\s?[/.-]\s?(?P<m>\d{{1,2}})\s?[/.-]\s?"
                      rf"(?P<y>(?:20)?\d\d)|[°º]?\s+(?P<name>{_MONTH})\b\.?(?:\s+(?P<ny>20\d\d))?))(?![\d/])", re.I)
 _KIND = r"lezion[ei]|lez\.?|sbobin[ae]|sbob\.?"
-_NO = r"n(?:um(?:ero|\.)?|r\.?|[.°º])?[\s.°º]*"
+_NO = r"[\s:#]*(?:n(?:um(?:ero|\.)?|r\.?|[.°º])?[\s.:°º]*)?"  # «n.», «n°:», «numero», «#»
 _NUM = r"\d{1,3}(?!\d)|[IVXLCivxlc]{1,7}(?!\w)"
-TITLE_RE = re.compile(rf"^[\W_]*(?P<kind>{_KIND})\s*(?:{_NO})?(?P<n>{_NUM})(?P<two>\s?(?:[-–/]|e)\s?(?P<m>{_NUM}))?(?P<rest>.*)$", re.I)
-ORDINAL_RE = re.compile(rf"^[\W_]*(?P<n>\d{{1,3}})\s?[ªa^°]\s*(?P<kind>lezione|sbobina)\b(?P<rest>.*)$", re.I)
-HEAD_RE = re.compile(rf"(?<!\w)(?P<kind>{_KIND})\s*(?:{_NO})?(?P<n>{_NUM})", re.I)
-INDEX_LINE = re.compile(r"(?:\.\s?){4,}\s*\d*$|…\s*\d+$")
-QUOTED = re.compile(r"\b(?:ved(?:i|ere|remo|asi)|cfr|vist[aeio]|scors[aeo]|precedent[ei]|prossim[aeo]|successiv[aeo])\b", re.I)
+TITLE_RE = re.compile(rf"^[\W_]*(?P<kind>{_KIND}){_NO}(?P<n>{_NUM})(?P<two>\s?(?:[-–/]|e)\s?(?P<m>{_NUM}))?(?P<rest>.*)$", re.I)
+ORDINAL_RE = re.compile(r"^[\W_]*(?P<n>\d{1,3}(?=\s?[ªa^°º.])|[IVXL]{1,7}(?=\s))[\s.ªa^°º]*(?P<kind>lezione|sbobina)\b(?P<rest>.*)$", re.I)
+HEAD_RE = re.compile(rf"(?<!\w)(?P<kind>{_KIND}){_NO}(?P<n>{_NUM})", re.I)
+SHORT_DAY = re.compile(r"(\bdel(?:l['’])?\s*|\bdata\s*:?\s*)(\d{1,2})[/.-](0?[1-9]|1[0-2])(?![\d/.-])", re.I)  # «Lezione del 12/10»
+DAY_LABEL = re.compile(r"\W*(?:data|lezione)\b", re.I)
+NOT_A_LESSON = re.compile(r"\b(?:cas[oi]\s+(?:clinic[oi]|del|n?[.°º]?\s*\d+)|refert[oi]|ricover[oi]|visita\s+del|appell[oi]|(?:d|dell)['’]esame|sessione)\b", re.I)
+QUOTED = re.compile(r"\b(?:ved(?:i|a|ere|remo|asi)|cfr|vist[aeio]|scors[aeo]|precedent[ei]|prossim[aeo]|successiv[aeo])\b", re.I)
 CARRIES_ON = re.compile(r"(?:[,(]|\b(?:a|ad|e|ed|o|in|di|da|con|per|tra|fra|che|come|vedi|cfr\.?|la|le|una|al|del|(?:a|da|de|ne|su)ll[aeo]|"
                         r"quest[ae]|scors[ae]|precedent[ei]|prossim[ae]|successiv[ae]|ultim[ae]))$", re.I)
-_PERSON = re.compile(r"(?:prof|dott|docente|a\.\s?a\.|anno accademico|sbobinat|revision)", re.I)
+_PERSON = re.compile(r"(?:prof(?:\.|\b|ssa|essor)|dott(?:\.|\b|ssa|or(?:e|essa)?\b)|dr\.|docent[ei]\b|a\.\s?a\.|anno accademico|sbobinat|revisor|"
+                     r"revisionat|(?:revisione|materia|data)\s*:)", re.I)  # ma non «Profilassi», «Dotti biliari», «Materia grigia»
 _ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
 
 
@@ -56,10 +61,13 @@ class Cue:
 
 
 # ---------------------------------------------------------------- numeri, date e titoli
+_kind = lambda m: "Sbobina" if m["kind"].lower().startswith("sbob") else "Lezione"
+
+
 def _number(s: str) -> int:
-    if s.isdigit():
+    if s.isdecimal():
         return int(s)
-    if not s.isupper():  # «lezione mi piace»: i numeri romani si scrivono maiuscoli
+    if not (s.isascii() and s.isupper()):  # «lezione mi piace»: i numeri romani si scrivono maiuscoli (re.I accetta anche «İ»)
         return 0
     vals = [_ROMAN[c] for c in s]
     n = sum(-v if v < max(vals[i:]) else v for i, v in enumerate(vals))
@@ -80,7 +88,7 @@ def _day(m: re.Match) -> tuple[datetime.date, str] | None:
         y, mo, d = int(m["iso"]), int(m["im"]), int(m["id"])
     else:
         d = int(m["d"])
-        mo = int(m["m"]) if m["m"] else next(i + 1 for i, x in enumerate(MONTHS) if x.startswith(m["name"].lower()[:3]))
+        mo = int(m["m"]) if m["m"] else next((i + 1 for i, x in enumerate(MONTHS) if x.startswith(m["name"].lower()[:3])), 0)
         y = int(m["y"] or m["ny"] or 0)
         y += 2000 if 0 < y < 100 else 0
     try:
@@ -91,9 +99,16 @@ def _day(m: re.Match) -> tuple[datetime.date, str] | None:
     return day, said
 
 
+def _spell(s: str) -> str:
+    return SHORT_DAY.sub(lambda m: f"{m[1]}{m[2]} {MONTHS[int(m[3]) - 1]}", s)
+
+
 def day_line(s: str) -> tuple[datetime.date, str] | None:
-    """Una riga che contiene solo una data («Lunedì 12 ottobre 2026», «Lezione del 12/10/2026»)."""
-    m = DATE_RE.search(s) if len(s) < 60 else None
+    """Una riga che contiene solo una data («Lunedì 12 ottobre 2026», «Lezione del 12/10/2026», «Lezione del 12/10»)."""
+    if len(s) >= 60:
+        return None
+    s = _spell(s)
+    m = DATE_RE.search(s)
     if not m or re.sub(r"(?i)\b(?:lezione|sbobina|data|del(?:l['’])?|di)\b|[\W_]+", "", s[:m.start()] + s[m.end():]):
         return None
     return _day(m)
@@ -102,7 +117,7 @@ def day_line(s: str) -> tuple[datetime.date, str] | None:
 def title(s: str, loose: bool = False) -> dict | None:
     """«Lezione 3 - Il rene» → {n, name, label, sub}; None se la riga non è un titolo.
     loose: segnalibri e titoli di Word, che non sono mai pezzi di una frase."""
-    s = s.strip()
+    s = _spell(s.strip()) if len(s) < 200 else ""
     m = (TITLE_RE.match(s) or ORDINAL_RE.match(s)) if len(s) <= 120 else None
     if not m or (d := DATE_RE.match(s, m.start("n"))) and _day(d):  # «Lezione 12 ottobre 2026»: è il giorno, non il numero
         return None
@@ -113,7 +128,7 @@ def title(s: str, loose: bool = False) -> dict | None:
             last, rest = 0, m["two"] + rest
     if not n:
         return None
-    kind = "Sbobina" if m["kind"].lower().startswith("sbob") else "Lezione"
+    kind = _kind(m)
     day = DATE_RE.search(rest)
     if day := day if day and _day(day) else None:
         rest = re.sub(r"(?i)\s*\bdel(?:l['’])?\s*$", "", rest[:day.start()]) + rest[day.end():]
@@ -128,7 +143,7 @@ def title(s: str, loose: bool = False) -> dict | None:
 
 def tidy(s: str) -> str:
     """Il titolo pulito: senza puntini e numero di pagina dell'indice, estensione del file, simboli ai lati."""
-    s = re.sub(r"(?:\.\s?){3,}\s*\d*\s*$|…\s*\d*\s*$", "", s)
+    s = re.sub(r"(?:\.\s?){3,}\s*\d*\s*$|…\s*\d*\s*$", "", s[:300])
     s = re.sub(r"\.(?:pdf|docx?|pptx?|txt|md)$", "", s.strip(), flags=re.I).replace("_", " ")
     s = " ".join(s.split()).strip(" -–—:.,;|•#*()[]«»\"“”")
     return (s[:78].rsplit(" ", 1)[0] + "…") if len(s) > 80 else s
@@ -157,13 +172,29 @@ def _shape(s: str) -> str:
 def _subtitle(lines: list, i: int) -> str:
     """Il titolo scritto sotto «LEZIONE 3», se è un titolo e non l'inizio del testo."""
     for j in range(i + 1, min(i + 6, len(lines))):  # tra il numero e il titolo ci possono stare docente, data, sbobinatore
-        s = lines[j][1]
-        if day_line(s) or _PERSON.match(s):
+        s = re.sub(r"(?i)^(?:argoment[oi](?: trattat[oi])?|titolo)\s*:\s*", "", lines[j][1])
+        if not s or day_line(s) or _PERSON.match(s):
             continue
         after = lines[j + 1][1] if j + 1 < len(lines) else ""
         good = 3 <= len(s) <= 70 and s[0].isupper() and not re.search(r"[.,;:]$|[.?!] ", s) and not after[:1].islower() and not title(s)
         return tidy(s) if good else ""
     return ""
+
+
+def _odd_title(s: str, before: str, after: str, paged: bool) -> tuple[int, str] | None:
+    """Un titolo scritto in un altro modo: «Fisiologia - Lezione 5», «Lezione 5 di Fisiologia», «Lezione 5a», «N. lezione» con il 5 nella
+    cella accanto. Da solo non basta: vedi `_in_a_row`."""
+    cell = after.isdecimal() and (paged or re.search(r"(?i)\bn", s))  # in un testo incollato «Sbobine» e sotto «12» è il numero di pagina
+    m = HEAD_RE.search(s) or (HEAD_RE.search(f"{s} {after}") if cell else None)
+    n = _number(m["n"]) if m else 0
+    if not n or s[0].islower() or after[:1].islower() or QUOTED.search(s) or CARRIES_ON.search(before) or CARRIES_ON.search(s[:m.start()].rstrip(" ,")):
+        return None
+    return n, f"{_kind(m)} {n}"
+
+
+def _other_day(s: str, before: str) -> bool:
+    """La data di un caso clinico, di una visita o di un appello, scritta sulla riga o nel titolo sopra."""
+    return bool(NOT_A_LESSON.search(s) and not re.search(r"(?i)lez|sbob", s) or len(before) < 60 and before[-1:] != "." and NOT_A_LESSON.search(before))
 
 
 def _heads(lines: list, zones: list) -> tuple[set, set]:
@@ -179,12 +210,12 @@ def _heads(lines: list, zones: list) -> tuple[set, set]:
     return {k for k, c in seen.items() if c >= 3}, {shape for (shape, _), ps in where.items() if near(ps)}
 
 
-def _cues(pages: list[str], paged: bool) -> tuple[list[Cue], list[Cue]]:
-    """Titoli, intestazioni e date trovati nel testo, in ordine: prima lista i numeri, seconda i giorni."""
+def _cues(pages: list[str], paged: bool) -> tuple[list[Cue], list[Cue], list[Cue]]:
+    """Titoli, intestazioni e date trovati nel testo, in ordine: prima lista i numeri, seconda i titoli insoliti, terza i giorni."""
     lines = [_lines(p) for p in pages]
     zones = [{**{a: "giù" for a, _ in ls[-ZONE:]}, **{a: "su" for a, _ in ls[:ZONE]}} if paged else {} for ls in lines]
     often, heads = _heads(lines, zones)
-    nums, days = [], []
+    nums, odd, days, cases = [], [], [], 0
     for p, ls in enumerate(lines):
         lead = 0  # testo della pagina prima di questa riga, intestazioni escluse
         for i, (at, s) in enumerate(ls):
@@ -192,7 +223,8 @@ def _cues(pages: list[str], paged: bool) -> tuple[list[Cue], list[Cue]]:
             head, numbered = shape in often, shape in heads
             top = not paged or lead < 80
             where, rank = (0 if paged and top else at), (3 if top else 2)
-            lead += 0 if head else len(s)
+            d = day_line(s)
+            lead += 0 if head or d or _PERSON.match(s) else len(s)
             if len(s) > 140 or not re.search(r"(?i)\d|lez|sbob", s):
                 continue
             before, after = (ls[i - 1][1] if i else ""), (ls[i + 1][1] if i + 1 < len(ls) else "")
@@ -203,15 +235,17 @@ def _cues(pages: list[str], paged: bool) -> tuple[list[Cue], list[Cue]]:
             if t:
                 nums.append(Cue(p, 0 if numbered else where, t["n"], 1 if numbered else rank, t["label"], t["sub"] or _subtitle(ls, i)))
             elif numbered and (m := HEAD_RE.search(s)) and (n := _number(m["n"])) and not QUOTED.search(s[:m.start()]):
-                kind = "Sbobina" if m["kind"].lower().startswith("sbob") else "Lezione"
-                nums.append(Cue(p, 0, n, 1, f"{kind} {n}"))
-            d = day_line(s)
-            alone = d and (not paged or zones[p].get(at) == "su")
-            if not d and head and (m := DATE_RE.search(s)):
+                nums.append(Cue(p, 0, n, 1, f"{_kind(m)} {n}"))
+            elif o := _odd_title(s, before, after, paged):
+                odd.append(Cue(p, where, o[0], rank, o[1], _subtitle(ls, i)))
+            alone = d and (not paged or zones[p].get(at) == "su" or top and (DAY_LABEL.match(s) or DAY_LABEL.match(before)))
+            if not d and head and (m := DATE_RE.search(_spell(s))):
                 d = _day(m)
-            if d and (alone or head):
+            if d and _other_day(s, before):
+                cases += 1
+            elif d and (alone or head):
                 days.append(Cue(p, where if alone else 0, d[0].toordinal(), 3 if alone else 1, _on(d[1]), _subtitle(ls, i) if alone else ""))
-    return nums, days
+    return nums, odd, days if cases < 2 else []  # casi clinici, visite e appelli d'esame hanno una data anche loro
 
 
 def _on(said: str) -> str:
@@ -220,19 +254,23 @@ def _on(said: str) -> str:
 
 def _marks(marks, pages: list[str], paged: bool) -> list[tuple[int, str, int, int]]:
     """Segnalibri del PDF o titoli di Word come (livello, titolo, indice della pagina, posizione nel testo)."""
-    out, pos = [], 0
+    out, lines, nxt = [], {}, 0
     for level, name, page in marks or ():
         name, p = " ".join(str(name).split()), (int(page) - 1 if paged else 0)
         if not name or not 0 <= p < len(pages):
             continue
-        at = next((a for a, s in _lines(pages[p][pos:] if not paged else pages[p]) if s.lower() == name.lower()), None)
-        if not paged:
-            if at is None:
+        if p not in lines:
+            rows = _lines(pages[p])
+            lines[p] = [a for a, _ in rows], [" ".join(s.lower().split()) for _, s in rows]
+        try:
+            i = lines[p][1].index(name.lower(), 0 if paged else nxt)
+            at = lines[p][0][i]
+        except ValueError:
+            if not paged:
                 continue
-            at, pos = at + pos, at + pos + 1
-        elif at is not None and at < 80:
-            at = 0
-        out.append((int(level), name, p, at or 0))
+            i = at = 0
+        nxt = i + 1  # nel testo senza pagine i titoli vengono uno dopo l'altro
+        out.append((int(level), name, p, 0 if paged and at < 80 else at))
     return out
 
 
@@ -313,6 +351,8 @@ def _no_index(cs: list[Cue], text: _Text, least: int) -> tuple[list[Cue], list[C
 
 def _no_digest(gs: list[Cue], text: _Text) -> list[Cue]:
     """Toglie un programma con i riassunti: gli stessi numeri di un altro blocco, ma con pezzi molto più corti."""
+    if len(gs) > MANY:
+        return []
     blocks: list[list[int]] = []
     for i, g in enumerate(gs):
         if blocks and g.key > gs[blocks[-1][-1]].key:
@@ -341,7 +381,7 @@ def _by_day(a: Cue, b: Cue) -> float:
 
 def _sequence(gs: list[Cue], step) -> list[Cue]:
     """La sequenza più lunga e regolare. Vuota se lascia fuori troppi indizi: allora i numeri non sono quelli delle lezioni."""
-    if not 1 < len(gs) <= 400:
+    if not 1 < len(gs) <= MANY:
         return []
     best, prev = [1.0] * len(gs), [-1] * len(gs)
     for i, g in enumerate(gs):
@@ -366,13 +406,25 @@ def _sequence(gs: list[Cue], step) -> list[Cue]:
     return [gs[i] for i in idx] if len(idx) > 1 and regular else []
 
 
+def _long(gs: list[Cue], text: _Text) -> bool:
+    return median(p if text.paged else c for p, c in text.sizes(gs)) >= (2 if text.paged else 1500)
+
+
+def _in_a_row(gs: list[Cue], text: _Text) -> list[Cue]:
+    """Titoli insoliti: bastano solo se sono almeno tre, con i numeri in fila (ne può mancare uno su quattro) e pezzi lunghi.
+    Così restano fuori i rimandi e i numeri di pagina scritti sotto «Sbobine»."""
+    steps = [b.key - a.key for a, b in zip(gs, gs[1:])]
+    return gs if len(steps) > 1 and min(steps) > 0 and steps.count(1) >= 0.75 * len(steps) and _long(gs, text) else []
+
+
 def _no_print_date(days: list[Cue]) -> list[Cue]:
     """Toglie la data di stampa: sta su tutte le pagine, quindi scavalca le date delle lezioni."""
     first, last = {}, {}
     for c in days:
         first.setdefault(c.key, c.page)
         last[c.key] = c.page
-    return [c for c in days if sum(first[c.key] < p < last[c.key] for k, p in first.items() if k != c.key) < 2]
+    starts = sorted(first.values())
+    return [c for c in days if bisect_left(starts, last[c.key]) - bisect_right(starts, first[c.key]) < 2]
 
 
 def _chapters(marks: list, text: _Text) -> list[Cue]:
@@ -396,7 +448,7 @@ def find(pages: list[str], marks=(), paged: bool = True, name: str = "") -> list
         return []
     text = _Text(pages, paged)
     marks = _marks(marks, pages, paged)
-    nums, days = _cues(pages, paged)
+    nums, odd, days = _cues(pages, paged)
     for _, m, p, at in marks:
         if t := title(tidy(m), loose=True):
             nums.append(Cue(p, at, t["n"], 3, t["label"], t["sub"]))
@@ -406,13 +458,16 @@ def find(pages: list[str], marks=(), paged: bool = True, name: str = "") -> list
         *size, (left, chars) = text.sizes(seq)
         if left <= 1 and (chars < SHORT or seq[-1].rank == 2 and chars * 10 < median(c for _, c in size)):
             seq = seq[:-1]
-    whole = HEAD_RE.search(name.replace("_", " "))  # «Lezione 5.pdf»: i suoi capitoli non sono lezioni
+    whole = (m := HEAD_RE.search(name.replace("_", " "))) and m["kind"].lower() not in ("lezioni", "sbobine")  # «Lezione 5.pdf»: i suoi capitoli non sono lezioni
     chapters = _chapters(marks, text) if not whole else []
     if len(chapters) > 2 * len(seq):
         seq, index = chapters, []
+    if len(seq) < 2 and not whole:
+        seq, index = _clean(nums + odd, text)
+        seq = _in_a_row(seq, text)
     if len(seq) < 2:
         seq, index = _sequence(_clean(_no_print_date(days), text)[0], _by_day), []
-        if seq and median(p if paged else c for p, c in text.sizes(seq)) < (2 if paged else 1500):
+        if seq and not _long(seq, text):
             seq = []  # una data su ogni pagina: casi clinici, non lezioni
     return _build(seq, index, text) if len(seq) > 1 else []
 
@@ -503,10 +558,13 @@ class Where:
     def _of(self, page: int, quote: str, found: bool) -> str | None:
         here = [x for x in self.ls if x["page"] == page and x["at"]]
         top = [x for x in self.ls if (x["page"], x["at"]) <= (page, 0)][-1]
-        if not here:
-            return top["k"]
+        if not here:  # la pagina è tutta di una lezione; senza pagine né posizioni (materia importata) non si può sapere
+            return top["k"] if page or len(self.ls) == 1 else None
         if page not in self.pieces:
-            pages = self.load()
+            try:
+                pages = self.load()
+            except (OSError, ValueError):  # testo sparito o rovinato
+                return None
             text = pages[max(page - 1, 0)] if page <= len(pages) else ""
             cuts = [0, *(x["at"] for x in here), len(text)]
             self.pieces[page] = [(x["k"], self.norm(text[a:b])) for x, a, b in zip([top, *here], cuts, cuts[1:])]
@@ -558,11 +616,11 @@ def place(t: dict, mats: dict, figs: dict, where, rank: dict) -> list[str]:
 
 def order(name: str) -> list:
     """Ordine naturale: «Lezione 2» prima di «Lezione 10», «Lez. 3» e «Sbobina 4» nella stessa fila, le date per data."""
-    s = re.sub(r"(?<=\d)_(?=\d)", "-", str(name)).replace("_", " ")
+    s = re.sub(r"(?<=\d)_(?=\d)", "-", str(name)[:200]).replace("_", " ")
     s = DATE_RE.sub(lambda m: f" {d[0]:%Y%m%d} " if (d := _day(m)) else m[0], s)
     s = re.sub(rf"(?i)(?<!\w)(?:{_KIND})\s*(?:del\s+)?(?=\d{{8}})", " ", HEAD_RE.sub(lambda m: f" {_number(m['n']) or m['n']} ", s))
     s = "".join(c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c))
-    return [int(x) if x.isdigit() else x.strip() for x in re.split(r"(\d+)", re.sub(r"[\W_]+", " ", s).strip())]
+    return [int(x) if i % 2 else x.strip() for i, x in enumerate(re.split(r"(\d+)", re.sub(r"[\W_]+", " ", s).strip()))]
 
 
 def arrange(mats: list[dict], topics: list[dict], figs: dict, where) -> tuple[list[dict], dict]:

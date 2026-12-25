@@ -201,17 +201,20 @@ class App:
         mats, tops, figs = self.store.all("materials"), self.store.all("topics"), {f["id"]: f for f in self.store.all("figures")}
         sections, places = {}, {}
         for s in self.store.all("subjects"):
-            sections[s["id"]], mine = lezioni.arrange([m for m in mats if m.get("subjectId") == s["id"]],
-                                                      [t for t in tops if t.get("subjectId") == s["id"]], figs, self._where)
-            places.update(mine)
+            try:
+                sections[s["id"]], mine = lezioni.arrange([m for m in mats if m.get("subjectId") == s["id"]],
+                                                          [t for t in tops if t.get("subjectId") == s["id"]], figs, self._where)
+                places.update(mine)
+            except Exception:  # senza lezioni la materia si vede per argomento: un errore qui non deve impedire di aprire i propri dati
+                traceback.print_exc()
         return {"sections": sections, "places": places}
 
     def _where(self, mat: dict) -> lezioni.Where:
         ls = lezioni.of(mat)
-        sig = [(x["k"], x["page"], x["at"]) for x in ls]
-        if self.wheres.get(mat["id"], (None,))[0] != sig:
-            self.wheres[mat["id"]] = (sig, lezioni.Where(ls, lambda: self._pages(mat["id"]), _page_norm, _qnorm))
-        return self.wheres[mat["id"]][1]
+        sig, known = [(x["k"], x["page"], x["at"]) for x in ls], self.wheres.get(mat["id"])
+        if not known or known[0] != sig:
+            known = self.wheres[mat["id"]] = (sig, lezioni.Where(ls, lambda: self._pages(mat["id"]), _page_norm, _qnorm))
+        return known[1]
 
     def state(self) -> dict:
         """Tutto quello che la pagina mostra."""
@@ -219,8 +222,9 @@ class App:
             for m in self.store.all("materials"):  # caricati prima della 1.7.0: le lezioni si cercano adesso, una volta sola
                 if m.get("lessons") is None and m.get("kind") in ("pdf", "docx", "testo"):
                     self._mark(m["id"], lessons={"list": self._look_again(m)})
+            now = {**self.store.snapshot(), **self.arrange()}  # insieme: ogni scheda ha il suo posto
         job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)
-        return {**self.store.snapshot(), **self.arrange(), "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
+        return {**now, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
 
     def edit_lessons(self, mid: str, op: dict) -> dict:
         """Una correzione dalla finestra «Controlla». Resta anche dopo «Rianalizza»: da qui in poi decide lo studente."""

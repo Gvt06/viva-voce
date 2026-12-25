@@ -1,6 +1,7 @@
 """Collaudo delle lezioni dentro i materiali: trovarle senza AI in PDF, Word e testo, correggerle, dire a quale va ogni scheda,
 tagliare l'analisi al confine giusto, portarle nel pacchetto e nelle materie già caricate. I PDF sono costruiti qui; nessuna AI vera."""
 import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import datetime
 import io
 import json
 import re
@@ -167,6 +168,34 @@ ok(pagine(ls) == [1, 21, 41], "scansioni senza testo: bastano i segnalibri")
 ls = cerca([["Appunti", "Lezione 1", righe, "come visto nella", "lezione 1", righe, "Lezione 2 - Il polmone", righe]], paged=False)
 ok(nomi(ls) == ["Lezione 1", "Lezione 2: Il polmone"], f"testo con una citazione andata a capo: {nomi(ls)}")
 
+print("titoli come li scrivono gli sbobinatori")
+corso_di = lambda titolo, n=4: [x for k in range(1, n + 1) for x in ([titolo(k), righe], [righe], [righe])]
+giorno = lambda k: f"{[2, 9, 16, 23][k - 1]}/10"
+for nome, titolo in (("materia davanti", lambda k: f"Fisiologia umana - Lezione {k}"), ("in maiuscolo", lambda k: f"FISIOLOGIA LEZIONE {k} PROF. VERDI"),
+                     ("«Lezione 5 di Fisiologia»", lambda k: f"Lezione {k} di Fisiologia"), ("«Lezione n°: 5»", lambda k: f"Docente: Prof. Verdi\nData: {giorno(k)}/2026\nLezione n°: {k}"),
+                     ("tabella «N. lezione | 5»", lambda k: f"Materia\nFisiologia\nN. lezione\n{k}\nData\n{giorno(k)}/2026"), ("«Sbobina lezione #5»", lambda k: f"Sbobina lezione #{k}"),
+                     ("«5º lezione»", lambda k: f"{k}º lezione"), ("«V lezione»", lambda k: f"{lezioni._roman(k)} LEZIONE"), ("«Lezione 5 del 12/10»", lambda k: f"Lezione {k} del {giorno(k)}")):
+    for paged in (True, False):
+        p = corso_di(titolo)
+        ls = cerca(p) if paged else cerca([sum(p, [])], paged=False)
+        ok(nomi(ls) == [f"Lezione {k}" for k in range(1, 5)] and (not paged or pagine(ls) == [1, 4, 7, 10]), f"{nome}{'' if paged else ', nel testo'}: {nomi(ls)}")
+ls = cerca(corso_di(lambda k: f"Lezione del {giorno(k)}"))
+ok(nomi(ls) == [f"Lezione del {d} ottobre" for d in (2, 9, 16, 23)], f"giorno e mese, senza anno: {nomi(ls)}")
+ls = cerca([x for k in (1, 2, 3) for x in ([f"Lezione {k}A - Prof. Verdi", righe], [righe], [f"Lezione {k}B - Prof. Verdi", righe], [righe])])
+ok(numeri(ls) == [1, 2, 3] and pagine(ls) == [1, 5, 9], f"1A e 1B sono la stessa lezione: {pagine(ls)}")
+ls = cerca(corso_di(lambda k: f"Lezione {k}\n{['Profilassi antibiotica', 'Dotti biliari', 'Materia grigia', 'Dottor Verdi'][k - 1]}"))
+ok(nomi(ls) == ["Lezione 1: Profilassi antibiotica", "Lezione 2: Dotti biliari", "Lezione 3: Materia grigia", "Lezione 4"], f"«Profilassi» non è un professore: {nomi(ls)}")
+ls = cerca(corso_di(lambda k: f"Lezione {k}\nSbobinatore: Rossi\nArgomenti: Tema {k}"))
+ok(nomi(ls) == [f"Lezione {k}: Tema {k}" for k in range(1, 5)], f"il titolo dopo «Argomenti:»: {nomi(ls)}")
+ok(len(cerca(corso_di(lambda k: f"Fisiologia - Lezione {k}"), name="Lezioni 1-4.pdf")) == 4 and not cerca(corso_di(lambda k: f"Esercizi - Lezione {k}"), name="Lezione 5.pdf"),
+   "«Lezioni 1-4.pdf» si divide, «Lezione 5.pdf» no")
+for nome, titolo in (("casi clinici con la data", lambda k: f"Caso clinico {k}\n{giorno(k)}/2026"), ("appelli d'esame", lambda k: f"Appello del {giorno(k)}/2026"),
+                     ("numeri in disordine", lambda k: f"Fisiologia - Lezione {[3, 1, 4, 2][k - 1]}"), ("rimandi sparsi", lambda k: f"Approfondimento: lezione {[2, 4, 7, 11][k - 1]}"),
+                     ("rimandi tra parentesi", lambda k: f"Il nefrone (Lezione {k})"), ("«si veda»", lambda k: f"Si veda Lezione {k}"), ("capitoli", lambda k: f"Capitolo {k}")):
+    ok(not cerca(corso_di(titolo)) and not cerca([sum(corso_di(titolo), [])], paged=False), f"{nome}: il file resta intero")
+ok(not cerca([["Sbobine", str(k), righe] for k in range(1, 30)]) and not cerca([[x for k in range(1, 30) for x in ("Sbobine", str(k), righe)]], paged=False), "il numero di pagina sotto «Sbobine» non è una lezione")
+ok(not cerca(corso_di(lambda k: f"Fisiologia - Lezione {k}", 2)), "due soli titoli insoliti non bastano")
+
 print("Word e testo")
 import docx  # noqa: E402
 
@@ -253,6 +282,22 @@ for k in [10, 2, *[x for x in range(1, 21) if x not in (2, 10)]]:
 st = A.state()
 ok([x["name"] for x in st["sections"]["s"]] == [f"Lezione {k}" for k in range(1, 21)] + ["Lezione non riconosciuta", "Dal programma"], "una sezione per file, da 1 a 20, non in ordine di caricamento")
 ok(all(v == [f"Lezione {t.split()[1]}"] for t, v in dove(A).items()) and len(dove(A)) == 20, "ogni scheda sta nella sua lezione")
+
+print("si elimina un file le cui schede stanno anche altrove")
+Z = app_nuova()
+uno = pdf([["Lezione 1", tema("Shock", "la gittata cardiaca scende molto", "la cute diventa fredda e sudata"), tema("Edema", "aumenta la pressione idrostatica"), *[RIGA] * 6]])
+due = Z.ingest("s", "Corso.pdf", pdf([["Lezione 2", tema("Shock", "nella sepsi la cute resta calda a lungo"), *[RIGA] * 25], ["Lezione 3", tema("Febbre", "la prostaglandina alza il punto di regolazione"), *[RIGA] * 25]]))["material"]
+analizza(Z, due["id"])
+for giro in (1, 2):  # anche ricaricando lo stesso file
+    m1 = Z.ingest("s", "Lezione 1.pdf", uno)["material"]
+    analizza(Z, m1["id"])
+    d = dove(Z)
+    ok(sorted(d["Shock"]) == ["Lezione 1", "Lezione 2"] and d["Edema"] == ["Lezione 1"], f"giro {giro}: la scheda sta in due lezioni ({d['Shock']})")
+    Z.store.patch("topics", next(t["id"] for t in Z.store.all("topics") if t["title"] == "Shock"), {"mastery": 61})
+    Z.delete_material(m1["id"])
+    d = dove(Z)
+    ok(d == {"Shock": ["Lezione 2"], "Febbre": ["Lezione 3"]}, f"giro {giro}: tolto il file, resta nell'altra lezione ({d})")
+    ok(next(t["mastery"] for t in Z.store.all("topics") if t["title"] == "Shock") == 61 and [x["name"] for x in Z.state()["sections"]["s"]][:2] == ["Lezione 2", "Lezione 3"], "con i suoi progressi, e la sezione vuota sparisce")
 
 print("un file con più lezioni")
 B = app_nuova()
@@ -406,6 +451,41 @@ for caso in ("ripresa", "con lezioni corrette", "da capo"):
         ok(0 < fatte < tutte and j2["status"] == "done" and len(G.chiamate) == tutte - fatte, f"{caso}: riprende dalla parte {fatte + 1} di {tutte}, {len(G.chiamate)} richieste")
     ok(len(ora) == 36 and all(ora[t]["id"] == i for t, i in schede.items()) and sum(t["mastery"] == 55 for t in ora.values()) == 1, f"{caso}: tutte le schede, con i progressi, e nessun doppione ({len(ora)})")
 
+print("nomi e testi che non devono fermare niente")
+K = app_nuova()
+for i, nome in enumerate(("❶", "12 ſettembre", "Lezione İ", "Lezione ²", "１２", "9" * 119, "Lezione ٣", "31 febbraio", "._.")):
+    K.ingest("s", nome + ".txt", f"{nome}\n{RIGA} {i}\n".encode() * 3)
+    try:
+        n = len(K.state()["sections"]["s"])
+    except Exception as e:
+        n = f"{type(e).__name__}: {e}"
+    ok(n == i + 3, f"un file di nome {nome[:14]!r} non blocca l'apertura ({n})")
+sano = lezioni.arrange
+lezioni.arrange = lambda *a: 1 / 0
+try:
+    st = K.state()
+finally:
+    lezioni.arrange = sano
+ok(len(st["materials"]) == 9 and st["sections"] == {} and not K.arrange()["places"], "se le lezioni non si calcolano, i dati si aprono lo stesso")
+t0 = time.time()
+puntini = "a" + ". " * 20000 + "x"
+giorno = datetime.date(1990, 1, 1)
+lezioni.find([RIGA] * 5, [[1, puntini, 1], [1, puntini, 3]], True)
+lezioni.find(["\n".join(f"{giorno + datetime.timedelta(k):%d/%m/%Y}" for k in range(12000))], [], False)
+lezioni.find(["\n".join(f"Titolo {k}\n{RIGA}" for k in range(3000))], [[1, f"Titolo {k}", 0] for k in range(3000)], False)
+for x in ("data", "Lezione", "Lezione n", "caso", "Fisiologia - Lezione", "12 ottobre", "(", "V"):
+    lezioni.find(["\n".join(f"{x}{c * 100000}x" for c in (" ", ".", ": ", "# "))], [(1, x + " " * 100000 + "x", 0)], False)
+lezioni.find([("Lezione 1\n" + "x " * 200 + "\nLezione 2\n" + "x " * 200 + "\n") * 4000], [], False)
+dt = time.time() - t0
+ok(dt < 6, f"puntini, date, titoli e numeri a migliaia: {dt:.1f} s")
+w = K.ingest("s", "Appunti.docx", word(["Lezione 1", tema("Alfa", "il primo punto della prima lezione"), *[RIGA] * 30, "Lezione 2", tema("Beta", "il primo punto della seconda lezione"), *[RIGA] * 30]))["material"]
+analizza(K, w["id"])
+ok(dove(K) == {"Alfa": ["Lezione 1"], "Beta": ["Lezione 2"]}, "un Word diviso")
+for f in (K.store.pages_path(w["id"]), K.store.text_path(w["id"])):
+    f.unlink(missing_ok=True)
+K.wheres.clear()
+ok(set(map(tuple, dove(K).values())) == {("Lezione non riconosciuta",)}, "il suo testo sparisce dal disco: i dati si aprono, la lezione non si sa più")
+
 print("pacchetto")
 B.store.patch("subjects", "s", {"groups": {}})
 B.store.put("topics", {**base, "id": "t-prog", "title": "Dal programma d'esame", "src": "programma", "materialId": None, "materials": [], "points": ["x"], "sources": {}, "extra": {}})
@@ -415,6 +495,11 @@ ok(pk["versione"] == 1 and set(pk) == {"formato", "versione", "app", "materia", 
 H = app_nuova()
 new = H.import_pack(data)["subject"]
 ok(dove(H) == dove(B), f"reimportato: ogni scheda nella stessa lezione ({dove(H)['Ciclo cardiaco']})")
+imp = next(x["id"] for x in H.store.all("materials") if lezioni.of(x))
+H.store.put("figures", {"id": "f-imp", "materialId": imp, "subjectId": new, "page": 2, "file": "x.png", "at": 1})
+H.store.put("topics", {**base, "id": "t-imp", "title": "Solo un grafico", "subjectId": new, "materialId": imp, "materials": [imp], "points": ["x"], "sources": {}, "extra": {}, "figures": ["f-imp"]})
+ok(dove(H)["Solo un grafico"] == ["Lezione non riconosciuta"], "importata senza posizione: un grafico non basta a scegliere una lezione")
+H.store.delete("topics", "t-imp")
 ok([(x["name"], x["file"]) for x in H.state()["sections"][new]] == [(x["name"], x["file"]) for x in B.state()["sections"]["s"]], "stesse sezioni nello stesso ordine")
 again = H.export_pack(new)[1]
 I = app_nuova()

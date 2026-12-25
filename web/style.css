@@ -167,7 +167,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .empty{padding:22px;border:2px dashed var(--line);border-radius:18px;display:grid;gap:12px;justify-items:start}
 @media(max-width:620px){.sh{grid-template-columns:1fr}.th{grid-template-columns:minmax(0,1fr) 52px}.th .bar{grid-column:1/-1;order:3}}
 
-@media(max-width:620px){.gt{grid-template-columns:auto minmax(0,1fr) 46px;min-height:0}.gt .bar{display:none}.gh .btn{min-width:0;min-height:32px;padding:3px 12px}.gh .btn,.gh .linkbtn{margin:0 0 10px 38px}}
+@media(max-width:860px){.gh h3{flex-basis:100%}.gt{grid-template-columns:auto minmax(0,1fr) 46px;min-height:0}.gt .bar{display:none}.gh .btn{min-width:0;min-height:32px;padding:3px 12px}.gh .btn,.gh .linkbtn{margin:0 0 10px 38px}}
 
 /* preparazione */
 .setup{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
