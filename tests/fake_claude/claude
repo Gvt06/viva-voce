@@ -53,7 +53,14 @@ if "-p" in args:
         sys.exit(1)
     delay = os.environ.get("FAKE_CLAUDE_DELAY") or 0  # per i test che agiscono mentre l'analisi è a metà
     if os.environ.get("FAKE_CLAUDE_DELAY_FILE") and os.path.exists(os.environ["FAKE_CLAUDE_DELAY_FILE"]):
-        delay = open(os.environ["FAKE_CLAUDE_DELAY_FILE"]).read().strip() or 0  # il collaudo nel browser lo cambia a metà
+        while True:  # il collaudo nel browser lo cambia a metà; «ferma la parte 2 di» trattiene quella domanda finché non lo cambia di nuovo, «ferma» tutte
+            delay = open(os.environ["FAKE_CLAUDE_DELAY_FILE"]).read().strip() or "0"
+            if not delay.startswith("ferma"):
+                break
+            if delay[6:] not in text:
+                delay = 0
+                break
+            time.sleep(0.05)
     time.sleep(float(delay))
     out = respond(sysprompt, text, n_img)
     acc = ""

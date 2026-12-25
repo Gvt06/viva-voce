@@ -134,7 +134,7 @@ try:
 
         print("== un PDF da 600 pagine")
         apri("f")
-        DELAY.write_text("0.2", "utf-8")
+        DELAY.write_text("ferma la parte 2 di", "utf-8")  # prima si guarda con calma la pagina con una lezione sola
         carica(salva("Sbobine complete.pdf", grosso()))
         page.wait_for_selector("#note:has-text('Ho trovato 25 lezioni')", timeout=10000)
         ok(page.is_visible("#note [data-act=lessonsNew]") and not page.is_visible("#modal") and not page.is_visible("#alert"), f"one line, nothing blocked: {page.inner_text('#note')!r}")
@@ -153,6 +153,7 @@ try:
         page.evaluate("window.scrollBy(0, 300)")
         y0, n0 = y(row), page.locator("#v-subject .sec").count()
         req("PUT", "api/doc/subjects/f?patch=1", {"notes": "Il docente chiede sempre i grafici.\n" * 6})  # la testata si allunga sopra quello che si legge
+        DELAY.write_text("0.2", "utf-8")
         page.wait_for_function("n => document.querySelectorAll('#v-subject .sec').length > n + 3", arg=n0, timeout=60000)
         ok(page.locator("#v-subject .notes").count() == 1 and abs(y(row) - y0) < 2, f"six lines more above, lessons more below: the row stays where it was ({y0:.0f} → {y(row):.0f})")
         ok(page.locator("#v-subject .sec:nth-child(1) .tb").count() == 1 and page.locator("#v-subject .sec:nth-child(4) .topics").count() == 0, "the lesson being read stays open, the new ones start closed")
