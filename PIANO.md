@@ -18,7 +18,7 @@ Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`
 | G | Suite completa su Windows, prove vere, revisione ECC delle sole modifiche | fatta il 24 dicembre, e di nuovo il 25 sulle correzioni della parte I |
 | H | Prova generale su GitHub (Mac vero), poi pubblicazione | riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51779171028, commit 1b9d676); dopo sono cambiati solo i testi. **1.6.0 pubblicata il 25 dicembre** con il sì di Gaetano (run 51785613923, commit 39c9004): tutti i passaggi verdi, tre file nella Release |
 | I | Correzioni dopo la prova di Gaetano del 25 dicembre | fatta: suite completa sul PC e su GitHub |
-| L | 1.6.1: «Più modelli gratuiti» per OpenRouter | codice, collaudi e prove vere fatti; pubblicazione da fare, **con il sì di Gaetano** |
+| L | 1.6.1: «Più modelli gratuiti» per OpenRouter | fatta: suite completa sul PC (27 su 27) e prova generale su GitHub riuscita su Windows, Mac e Linux, installatori compresi, il 25 dicembre (run 51804833052, commit 184422f); dopo sono cambiati solo i testi. Pubblicazione da fare, **con il sì di Gaetano** |
 
 ## A. Scelta delle domande (fatta)
 

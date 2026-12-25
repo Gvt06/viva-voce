@@ -11,7 +11,7 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - Corretta la frase sulla privacy di OpenRouter. La 1.6.0 diceva «solo fornitori che non conservano i testi», ma il filtro `deny` esclude solo chi si addestra: Google, per i modelli Gemma, conserva i testi 55 giorni (`retentionDays` nella pagina pubblica del modello, 25 dicembre 2026). Con il filtro rispondono solo Gemma (Google) e GLM (Decart, che non li conserva); Nemotron, Intellect e Particle gratuiti si addestrano. Nessuno dei gratuiti può pubblicarli (`canPublish`).
 - Impostazioni: un messaggio d'errore non sparisce più quando la finestra si ridisegna da sola (`rerender`).
 - Prove vere con OpenRouter, 10 domande, con una materia inventata: a interruttore acceso, con Gemma e GLM pieni, un'interrogazione fino al verbale. Domande in 2-7 secondi, verbale in 40. L'ultima con il codice definitivo: risposta al primo giro. Il contatore ufficiale segnava 10 richieste dopo almeno 15 fatte nella giornata: quelle rifiutate perché i server sono pieni non consumano il limite.
-- Collaudi: nuove parti in `test_formato.py` ed `e2e_gratis.py`. Suite completa sul PC: 27 su 27. Un rosso casuale di `test_edge` veniva dall'Edge finto: due fili scrivevano insieme nel suo registro e su Windows si coprivano (134 righe rotte su 22.515 in una prova apposta, zero dopo la correzione).
+- Collaudi: nuove parti in `test_formato.py` ed `e2e_gratis.py`. Suite completa: 27 su 27 sul PC e, su GitHub, su Windows, Mac e Linux (run 51804833052). Un rosso casuale di `test_edge` veniva dall'Edge finto: due fili scrivevano insieme nel suo registro e su Windows si coprivano (134 righe rotte su 22.515 in una prova apposta, zero dopo la correzione).
 
 ## Versione 1.6.0 (25 dicembre 2026)
 
