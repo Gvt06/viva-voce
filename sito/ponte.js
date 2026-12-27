@@ -68,7 +68,7 @@
     keep: async (file, path) => {
       navigator.storage?.persist?.().catch(() => {});  // chiede al browser di non cancellare i dati quando gli manca spazio
       const key = `a${Date.now()}-${++seq}`;
-      try { await DB.put('arrivi', key, {file, path, at: 0, tries: 0}); return key; } catch { return ''; }
+      try { await DB.put('arrivi', key, {file, path}); return key; } catch { return ''; }
     },
     kept: key => worker ? DB.get('arrivi', key).then(Boolean, () => false) : false
   };

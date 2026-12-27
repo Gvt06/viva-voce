@@ -35,12 +35,17 @@ const helper = job => new Promise(done => {
   w.postMessage(job);
 });
 
+/* In Safari l'errore della rete che manca non ha «stack»: Python non lo riconosce come errore e aspetterebbe fino al tempo massimo */
+const vero = p => p.catch(e => { throw 'stack' in Object(e) ? e : Object.assign(new Error(String(e?.message || e)), {name: e?.name || 'Error'}); });
 const sito = {
   leggi,
   byte: async (key, a, b) => new Uint8Array(await files.get(key).slice(a, b).arrayBuffer()),
   subito: (key, a, b) => new Uint8Array(new FileReaderSync().readAsArrayBuffer(files.get(key).slice(a, b))),
   figure: async names => { const v = await DB.tx('figure', 'readonly', t => names.map(k => t.objectStore('figure').get(k))); return names.map((k, i) => [k, v[i]]).filter(x => x[1]); },
   salva: rows => DB.save(mine, rows),
+  chiama: (url, opts) => vero(fetch(url, opts)),
+  tutto: res => vero(res.arrayBuffer()),
+  tratto: stream => vero(stream.read()),
   inizio: (n, status, heads) => say({n, inizio: [status, heads]}),
   pezzo: (n, data) => say({n, pezzo: data}, [data.buffer]),
   rotto: (n, why) => say({n, rotto: why}),
@@ -72,9 +77,9 @@ onmessage = async ({data: m}) => {
   let key = '', size = 0;
   const was = m.key && await DB.get('arrivi', m.key).catch(() => null);  // messo da parte dalla pagina prima di leggerlo (ponte.js)
   if (was) {
-    const [at] = await DB.get('arrivi', m.key + '/pagina') || [0];
-    Object.assign(was, {tries: at > was.at ? 1 : was.tries + 1, at});
-    if (was.tries > 3) stuck.add(m.key); else await DB.put('arrivi', m.key, was);
+    // i tentativi stanno a parte: riscriverli insieme al file vorrebbe dire ricopiarlo tutto ogni volta
+    const [at] = await DB.get('arrivi', m.key + '/pagina') || [0], [n, from] = await DB.get('arrivi', m.key + '/volte') || [0, 0], tries = at > from ? 1 : n + 1;
+    if (tries > 3) stuck.add(m.key); else await DB.put('arrivi', m.key + '/volte', [tries, at]);
     m.file = was.file;
   }
   if (m.file) { key = m.key || `a${Date.now()}-${m.n}`; size = m.file.size; files.set(key, m.file); }

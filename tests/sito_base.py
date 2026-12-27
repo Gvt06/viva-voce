@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pymupdf
@@ -51,8 +51,8 @@ def site(packs: dict | None = None, swap: dict | None = None):
         (out / "app" / name).write_text(text, "utf-8")
     if swap:
         costruisci.worker(out / "app")
-    h = out / "_headers"  # le AI finte stanno su questo computer: solo nei collaudi la pagina può chiamarle
-    h.write_text(re.sub(r"connect-src 'self'", "connect-src 'self' http://127.0.0.1:*", h.read_text("utf-8")), "utf-8")
+    h = out / "_headers"  # le AI finte stanno su questo computer; quelle vere nei collaudi non si possono chiamare nemmeno per sbaglio
+    h.write_text(re.sub(r"connect-src [^;]+", "connect-src 'self' http://127.0.0.1:*", h.read_text("utf-8")), "utf-8")
     srv = servi.serve(out, handler=Seen)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
@@ -71,6 +71,13 @@ def browser(name: str = "chromium", **opts):
         ctx.set_default_timeout(90000)
         try:
             yield ctx
+        except Exception:  # che cosa si vedeva quando la prova si è fermata
+            for i, p in enumerate(ctx.pages):
+                f = Path(tempfile.gettempdir()) / f"vv-fermo-{name}-{i}.png"
+                with suppress(PageError):
+                    p.screenshot(path=str(f))
+                    print("  schermata:", f, flush=True)
+            raise
         finally:
             ctx.close()
     shutil.rmtree(tmp, ignore_errors=True)
@@ -79,8 +86,8 @@ def browser(name: str = "chromium", **opts):
 def watch(page) -> list[str]:
     """Gli errori della pagina e degli aiutanti: alla fine non ce ne devono essere. In Safari una pagina chiusa mentre carica dà «access control checks»."""
     bad: list[str] = []
-    # Safari scrive tra gli errori anche le risposte 401 e 429 delle AI finte
-    fine = re.compile(r"access control checks|Load failed|Failed to load resource: the server responded with a status of 4(01|29)")
+    # «juggler» è Playwright dentro Firefox. Safari scrive tra gli errori anche le risposte 401 e 429 delle AI finte, e quelle che non arrivano perché la prova ha tolto la rete
+    fine = re.compile(r"juggler|access control checks|Load failed|Failed to load resource: (the server responded with a status of 4(01|29)|Server returned nothing|WebKit encountered an internal error)")
     note = lambda kind, text: None if fine.search(text) else bad.append(f"{kind}: {text[:300]}")
     page.on("pageerror", lambda e: note("errore", str(e)))
     page.on("console", lambda m: note(m.type, m.text) if m.type == "error" or m.text.startswith("lettore") else None)

@@ -17,10 +17,11 @@ import sys
 import time
 import types
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import sito  # le funzioni di nucleo.js
-from js import AbortController, Object, fetch
+from js import AbortController, Object, navigator
 from pyodide.ffi import JsException, to_js
 
 sys.modules["pymupdf"] = types.ModuleType("pymupdf")
@@ -85,15 +86,15 @@ async def open_(req, timeout):
     opts = {"method": req.get_method(), "headers": heads, "signal": ctl.signal, "credentials": "omit", "cache": "no-store", "referrerPolicy": "no-referrer"}
     if req.data is not None:
         opts["body"] = req.data
-    res = await _within(fetch(req.full_url, _js(opts)), timeout, ctl)
+    res = await _within(sito.chiama(req.full_url, _js(opts)), timeout, ctl)
     if not res.ok:
-        raw = (await _within(res.arrayBuffer(), 20, ctl)).to_bytes()
+        raw = (await _within(sito.tutto(res), 20, ctl)).to_bytes()
         raise urllib.error.HTTPError(req.full_url, res.status, "", {k: v for k in ("Retry-After", "X-RateLimit-Reset") if (v := res.headers.get(k))}, io.BytesIO(raw))
     return Reply(res, ctl)
 
 
 async def read(res):
-    return (await _within(res.res.arrayBuffer(), 60, res.ctl)).to_bytes()
+    return (await _within(sito.tutto(res.res), 60, res.ctl)).to_bytes()
 
 
 class Lines(attesa.Lines):
@@ -105,7 +106,7 @@ class Lines(attesa.Lines):
         while not self.rows:
             if self.end:
                 return None
-            self.step = self.step or _task(self.stream.read())
+            self.step = self.step or _task(sito.tratto(self.stream))
             done, _ = await asyncio.wait({self.step}, timeout=0.2)
             if not done:
                 raise queue.Empty
@@ -124,6 +125,34 @@ class Lines(attesa.Lines):
 
     def close(self):
         self.ctl.abort()
+
+
+async def fetch_google(link, cancel=None, on_pct=None):
+    """Come quella di vv/domande.py. Qui i passaggi da un indirizzo all'altro li fa il browser, e quelli ammessi li decide la CSP del sito.
+    Se il documento è privato Google porta alla pagina d'accesso, che a una pagina è vietata: si vede solo che non è arrivato niente."""
+    url, fmt = domande.google_export(link)
+    try:
+        res = await open_(urllib.request.Request(url), domande.GOOGLE_TIMEOUT)
+        if "text/html" in (res.res.headers.get("Content-Type") or ""):
+            raise ValueError(domande.PRIVATE)
+        rows, got, size, end = [], None, 0, time.time() + 60
+        lines = Lines(res, cancel, lambda: end)
+        try:
+            while (got := await lines.next()) is not None:
+                rows.append(got)
+                size += len(got) + 1
+                if size > domande.MAX_FILE:
+                    raise ValueError(domande.TOO_BIG)
+        finally:
+            lines.close()
+    except attesa.Cancelled:
+        raise domande.Cancelled from None
+    except urllib.error.HTTPError as e:
+        raise ValueError(domande.PRIVATE if e.code in (401, 403, 404) else f"Google ha risposto con un errore ({e.code}): riprova tra poco.") from None
+    except OSError as e:
+        private = type(e) is urllib.error.URLError and navigator.onLine
+        raise ValueError(domande.PRIVATE if private else "Non riesco a raggiungere Google: controlla la connessione e riprova.") from None
+    return f"google.{fmt}", b"\n".join(rows)
 
 
 async def together(coros):
@@ -150,7 +179,10 @@ class File:
         return self.size
 
     async def slice(self, a: int, b: int) -> bytes:
-        return (await sito.byte(self.key, a, b)).to_bytes()
+        try:
+            return (await sito.byte(self.key, a, b)).to_bytes()
+        except JsException:  # il browser lascia leggere un file solo finché sul disco resta com'era
+            raise ValueError("Il file è cambiato dopo che l'hai scelto, o non c'è più: sceglilo di nuovo.") from None
 
 
 class Disk(io.RawIOBase):
@@ -339,7 +371,7 @@ def _bridge():
             if self.live:
                 return
             if isinstance(self.body, File):  # letto, o impossibile da leggere: non va ripreso
-                PENDING["arrivi"].update({self.body.key + x: None for x in ("", "/letto", "/pagina")})
+                PENDING["arrivi"].update({self.body.key + x: None for x in ("", "/letto", "/pagina", "/volte")})
             openrouter = APP.router.openrouter
             if openrouter._try != APP.store.settings.get("openrouterTry"):  # la pagina va sul sito di OpenRouter e poi torna: il tentativo deve restare
                 APP.store.update_settings({"openrouterTry": openrouter._try})
@@ -375,13 +407,13 @@ def abort(n: int) -> None:
 # ------------------------------------------------------------------ avvio
 async def boot(rows, back: str, env) -> str:
     """rows: quello che c'è in archivio. back: l'indirizzo a cui torna OpenRouter. Restituisce i nomi dei grafici ancora in uso."""
-    global APP, BRIDGE, AIError, segnala, server
+    global APP, BRIDGE, AIError, domande, segnala, server
     os.environ.update(env.to_py())
     for name, fn in {"wait": wait, "open": open_, "read": read, "Lines": Lines, "together": together, "start": start, "digest": digest,
                      "seekable": seekable, "reader": reader, "figures": figures}.items():
         setattr(attesa, name, fn)
     store.atomic_write, store.remove = write, remove  # prima di importare il resto, che prende questi nomi
-    from vv import segnala, server
+    from vv import domande, segnala, server
     from vv.ai import AIError, Router
     Router.ORDER, Router.QUICK = ("openrouter", "groq"), ("groq", "openrouter")  # per l'analisi prima chi vede i grafici
     for d in ("materiali", "figure", "sessioni", "backup", "ai-lavoro"):
@@ -399,6 +431,7 @@ async def boot(rows, back: str, env) -> str:
     APP.back = back
     APP.router.by_name = {n: p for n, p in APP.router.by_name.items() if n in Router.ORDER}
     APP.router.openrouter._try = APP.store.settings.get("openrouterTry")
+    domande.fetch_google = fetch_google
     server.open_url = lambda *a, **k: False  # la pagina di OpenRouter la apre il browser
     BRIDGE = _bridge()
     return json.dumps([f.get("file") for f in APP.store.all("figures")])

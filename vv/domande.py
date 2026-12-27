@@ -35,6 +35,7 @@ XLSX_MAX_RATIO = 150
 TEXTS = ("txt", "md", "markdown", "csv")
 IMAGES = ("png", "jpg", "jpeg")
 OLD = {"doc": "Word", "xls": "Excel"}
+TOO_BIG = "Il file Google è troppo grande: tieni solo le domande."
 PRIVATE = ("Il file Google non è condiviso con «Chiunque abbia il link». Aprilo, poi File > Scarica > Word o Excel, "
            "e trascinalo qui.")
 
@@ -534,6 +535,6 @@ def fetch_google(link: str, cancel=None, on_pct=None) -> tuple[str, bytes]:
         except (TimeoutError, OSError, http.client.HTTPException):
             raise ValueError("Google non ha finito di mandare il file: riprova tra poco.") from None
         if len(data) > MAX_FILE:
-            raise ValueError("Il file Google è troppo grande: tieni solo le domande.")
+            raise ValueError(TOO_BIG)
         return f"google.{fmt}", data
     raise ValueError("Troppi reindirizzamenti da Google: scarica il file e trascinalo qui.")

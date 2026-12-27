@@ -45,6 +45,7 @@ def same(a: dict, b: dict) -> str:
 def data_page(ctx, url):
     """La pagina del sito ferma sui dati: niente app.js, che farebbe richieste sue."""
     page = ctx.new_page()
+    page.add_init_script("delete Navigator.prototype.serviceWorker")  # dopo una ricarica app.js arriverebbe da lì, e riprenderebbe da solo le letture
     page.route("**/app.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
     page.goto(url)
     return page
@@ -95,6 +96,14 @@ def reading(page, url, folder):
     st, got = upload(page, url + "rotto.pdf", "rotto.pdf", "/api/upload?subject=s1&name=rotto.pdf")
     ok(st == 400 and "danneggiato o protetto" in got["error"], f"un file rovinato si spiega: {got.get('error')}")
     ok(page.evaluate("DB.keys('arrivi')") == [], "nessun file resta da parte dopo la lettura")
+    if WHICH == "chromium":  # un file cambiato sul disco dopo averlo scelto: il browser non lo lascia più leggere
+        page.evaluate("document.body.insertAdjacentHTML('beforeend', '<input type=file id=scelto>')")
+        page.set_input_files("#scelto", str(folder / "slide.pdf"))
+        (folder / "slide.pdf").write_bytes(b"%PDF-1.4 un altro file")
+        t = time.time()
+        st, got = page.evaluate("""async () => { const r = await Promise.race([VV_NET('/api/upload?subject=s1&name=cambiato.pdf', {method: 'POST', body: document.querySelector('#scelto').files[0]}),
+          new Promise(ok => setTimeout(ok, 25000))]); return r ? [r.status, await r.json()] : [0, {error: 'nessuna risposta'}]; }""")
+        ok(st == 400 and time.time() - t < 20, f"un file che non si riesce più a leggere si spiega subito: {got.get('error')}")
 
 
 def resume(page, url, folder):

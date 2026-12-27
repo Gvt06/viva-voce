@@ -2,6 +2,7 @@
 nella stessa scheda, chiavi che restano nel browser, ripiego da un'AI all'altra, tutto pieno, rete che cade, pagina chiusa a metà interrogazione.
 Uso: python tests/sito_ai.py [chromium|webkit|firefox] [chiavi|ripiego|rete]"""
 import json
+import time
 
 from sito_base import browser, call, end, ok, servi, site, sys, until, watch
 
@@ -138,6 +139,13 @@ def fallback(page, url, bad):
     page.click("[data-act=resume]")
     said(page, 3, "dopo la ripresa")
     ok("La mia seconda risposta." in page.inner_text("#ss-log") and page.inner_text("#ss-log").count("La mia seconda risposta.") == 1, "riparte dallo stesso punto, senza rifare la risposta")
+    call(page, "DELETE", "/api/current")
+    both(page, url)
+    exam(page); said(page, 1)
+    groq["mode"] = "giù"
+    t = time.time()
+    answer(page); said(page, 2, "da OpenRouter")
+    ok(time.time() - t < 10, f"un servizio che non risponde per niente: passa subito all'altra AI ({time.time() - t:.0f} s)")
     ok(not bad, f"nessun errore nella pagina {bad}")
 
 
@@ -145,9 +153,11 @@ def network(ctx, page, url, bad):
     both(page, url)
     exam(page); said(page, 1)
     ctx.set_offline(True)
+    groq["mode"] = orr["mode"] = "giù"  # in WebKit set_offline non vale per gli aiutanti della pagina
     answer(page, "Risposta data senza rete.")
     until(lambda: page.is_visible("#ss-err"), "senza rete lo dice", 40)
     ok("connessione" in page.inner_text("#ss-err span"), f"senza rete lo dice in parole semplici: {page.inner_text('#ss-err span')!r}")
+    groq["mode"] = orr["mode"] = "ok"
     ctx.set_offline(False)
     said(page, 2, "appena torna la rete, da sola")
     ok("Risposta data senza rete." in page.inner_text("#ss-log"), "tornata la rete continua da sola, con la risposta già data")

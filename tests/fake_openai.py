@@ -122,6 +122,9 @@ def make(key: str, models: list[str]):
             state["paths"].append(self.path)
             n = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(n)
+            if state["mode"] == "giù":  # nessuna risposta, come quando cade la rete
+                self.close_connection = True
+                return
             if self.path.endswith("/audio/transcriptions"):
                 return self._listen(raw)
             body = json.loads(raw or b"{}")

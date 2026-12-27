@@ -2493,7 +2493,7 @@ function renderHome() {
   if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico le tue materie…</p></div></div>'; return; }
   const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
   const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
-    : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(S.current.items.filter(i => i.who === 'stu').length, 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
+    : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(answersOf(S.current), 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
   if (!subs.length) {
     el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
@@ -3662,7 +3662,8 @@ $('#tell').addEventListener('input', e => { if (e.target.id === 'tl-said') { tol
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
 $('#ss-fig').addEventListener('click', () => lightbox(S.figures.get($('#ss-fig').dataset.id)));
 $('#ai-chip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modalSettings(true); } });
-document.addEventListener('focusout', e => { const d = e.target.closest?.('details.more[open]'); if (d && !d.contains(e.relatedTarget)) d.open = false; });
+// in Safari il pulsante premuto non prende il fuoco (relatedTarget è vuoto): chiudere qui il menu gli toglierebbe il clic
+document.addEventListener('focusout', e => { const d = e.target.closest?.('details.more[open]'); if (d && e.relatedTarget && !d.contains(e.relatedTarget)) d.open = false; });
 document.addEventListener('keydown', e => {
   const more = $('details.more[open]');
   if (e.key === 'Escape' && more) { more.open = false; more.querySelector('summary').focus(); return; }
