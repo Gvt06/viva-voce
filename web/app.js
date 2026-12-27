@@ -63,14 +63,16 @@ const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
 const NAME = $('meta[name="vv-name"]').content;  // il nome mostrato sta in vv/nome.py
-const OFFLINE = `${NAME} non risponde: si è chiuso. Riaprilo dalla sua icona.`;
-const net = window.VV_NET || ((path, o) => fetch(path, o));  // nel sito risponde un aiutante nella pagina (sito/ponte.js)
-async function api(method, path, body, raw, keepalive) {
+const SITE = window.VV_SITE || null;  // nel sito il programma gira dentro la pagina (sito/ponte.js)
+const OFFLINE = SITE ? `${NAME} si è fermato un momento e riparte da solo: riprova tra qualche secondo.` : `${NAME} non risponde: si è chiuso. Riaprilo dalla sua icona.`;
+const net = window.VV_NET || ((path, o) => fetch(path, o));
+const ONLY_PC = `<p class="small" id="only-pc">Hai un abbonamento a ChatGPT o Claude? Si usa solo nel <a href="../#pc">programma per computer</a>: qui non ti chiediamo mai quegli accessi.</p>`;
+async function api(method, path, body, raw, keepalive, key) {  // key: solo nel sito, un file già messo da parte
   const headers = {'X-VV-Token': TOKEN};
   if (raw) headers['Content-Type'] = 'application/octet-stream';
   else if (body !== undefined) headers['Content-Type'] = 'application/json';
   let r;
-  try { r = await net(path, {method, headers, keepalive: !!keepalive, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
+  try { r = await net(path, {method, headers, key, keepalive: !!keepalive, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
   catch { throw {code: 'offline', message: OFFLINE}; }
   let j = {};
   try { j = await r.json(); } catch {}
@@ -244,6 +246,18 @@ function closeErr() {
   if (back?.isConnected) back.focus();
 }
 
+const PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+let copyFile = null;  // la copia da salvare o da caricare, finché la finestra è aperta
+const COPY_HOW = `Portala sull'altro dispositivo, per esempio con Drive o una mail a te, e lì premi «Carica una copia». Le chiavi delle AI non ci sono: lì le ricolleghi.`;
+function copyAsk(f, c) {
+  if (S.sess) { note("Prima finisci l'interrogazione in corso.", true); return; }
+  copyFile = f; $('#note').hidden = true;
+  openModal(`<h2 id="m-title">Carico questa copia?</h2>
+    <p>${c.at ? `È del ${fdate(c.at)}: ` : ''}${plural(c.subjects.length, 'materia', 'materie')}, ${plural(c.topics, 'argomento', 'argomenti')}, ${plural(c.sessions, 'verbale', 'verbali')}.</p>
+    <ul class="copy-l">${c.subjects.slice(0, 12).map(s => `<li><b>${esc(s.name)}</b>, ${plural(s.topics, 'argomento', 'argomenti')}${s.here ? ': qui c\'è già, si uniscono' : ''}</li>`).join('')}${c.subjects.length > 12 ? `<li>e altre ${c.subjects.length - 12}</li>` : ''}</ul>
+    <p>Si aggiunge a quello che hai qui e non toglie niente. Di ogni argomento resta il progresso più recente.</p>
+    <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="copyGo">Carica</button></div>`);
+}
 function saveFile(name, blob) {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
@@ -1380,7 +1394,7 @@ async function profTurn() {
     if (SR && !$('#ss-me').classList.contains('typing')) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
-    s.status = 'error'; s.err = aiFail(e); updSession();
+    s.status = 'error'; s.off = e?.code === 'offline'; s.err = aiFail(e); updSession();
   } finally { clearTimeout(slow); }
 }
 /* L'AI è cambiata a metà interrogazione: se la domanda (o il verbale) non è ancora arrivata la chiedo a quella nuova, dallo stesso punto. */
@@ -1389,6 +1403,13 @@ function askAgain() {
   if (s.status === 'error' || (s.status === 'thinking' && !s.streaming)) { s.ctl?.abort(); profTurn(); }
   else if (s.status === 'repfail' || (s.status === 'report' && s.rctl)) { s.rctl?.abort(); s.status = 'repfail'; finish(); }
 }
+// tornata la rete (o riaperta la pagina sul telefono) si riparte da soli
+const backOn = () => {
+  if (document.hidden || !navigator.onLine) return;
+  if (S.sess?.off) { S.sess.off = false; askAgain(); }
+  if (!S.job && queueOf().length) runQueue();
+};
+addEventListener('online', backOn); document.addEventListener('visibilitychange', backOn);
 // solo se la risposta intera è la richiesta: «ripetere» dentro una risposta vera non conta
 const PLEASE = String.raw`(?:[,\s]*per\s+(?:favore|piacere|cortesia))?`;
 const REPEAT_RE = new RegExp(String.raw`^(?:(?:mi\s+)?scusi|scusa)?[,.\s]*(?:non\s+ho\s+(?:capito|sentito)[,.\s]*)?(?:(?:me\s+la|la|mi)\s+)?(?:(?:pu[oò]|potrebbe|puoi|potresti)\s+)?(?:(?:me\s+la|la|mi)\s+)?(?:ripetere|ripeta|ripeti)(?:\s*la\s+domanda)?${PLEASE}(?:[,.\s]*non\s+ho\s+(?:capito|sentito))?[\s?.!]*$`, 'i');
@@ -1411,6 +1432,7 @@ async function sendAnswer(kind) {
   s.turns.push({role: 'user', content, pr: s.principale});
   ta.value = ''; $('#partial').textContent = '';
   renderLog(); edWarm();
+  saveCurrent();  // prima di chiedere: un telefono può chiudere la pagina mentre il docente pensa
   profTurn();
 }
 async function askReport(subj, s, signal) {
@@ -1445,7 +1467,7 @@ async function finish() {
     S.sess = null; S.rep = doc; S.repFresh = doc.id; go('report');
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
-    s.status = 'repfail'; s.err = aiFail(e); updSession();
+    s.status = 'repfail'; s.off = e?.code === 'offline'; s.err = aiFail(e); updSession();
   } finally { clearTimeout(slow); }
 }
 function quitSession() { const s = S.sess; if (!s) return; try { s.ctl?.abort(); s.rctl?.abort(); } catch {} stopVoice(); S.sess = null; clearCurrent(); go('home'); }
@@ -1478,17 +1500,43 @@ async function uploadFiles(subj, files, msg) {
       if (imgs.length > 80) warns.push('Caricate le prime 80 immagini: aggiungi le altre in un secondo momento.');
     } catch (e) { fails.push(e.message); }
   }
-  for (const f of files) {
+  const got = {made, warns, fails}, path = f => `/api/upload?subject=${encodeURIComponent(subj.id)}&name=${encodeURIComponent(f.name)}`, keys = [];
+  if (SITE) for (const f of files) keys.push(await SITE.keep(f, path(f)));  // tutti subito: se la pagina si chiude riprende da readLeft
+  for (const [i, f] of files.entries()) {
     msg(`Leggo ${f.name}: estraggo testo e grafici…`);
+    await readFile(path(f), f, keys[i], got, (n, of) => msg(`Leggo ${f.name}: pagina ${n} di ${of}…`));
+  }
+  return got;
+}
+let onPage = null;
+if (SITE) addEventListener('vv', ({detail: m}) => { if (m.pagina) onPage?.(m.pagina, m.di); });
+async function readFile(path, f, key, {made, warns, fails}, page) {
+  onPage = page;
+  for (;;) {
     try {
-      const res = await api('POST', `/api/upload?subject=${encodeURIComponent(subj.id)}&name=${encodeURIComponent(f.name)}`, f, true);
+      const res = await api('POST', path, f, true, false, key);
       S.materials.set(res.material.id, res.material);
       for (const fg of res.figures || []) S.figures.set(fg.id, fg);
       made.push(res.material); warns.push(...(res.warnings || []));
-    } catch (e) { fails.push(e.message); }
+    } catch (e) {
+      if (key && e.code === 'offline' && await SITE.kept(key)) continue;  // l'aiutante si è fermato: riparte dall'ultima pagina, e dopo tre volte ferme lo dice lui
+      fails.push(e.message);
+    }
+    return;
   }
-  return {made, warns, fails};
 }
+/* Solo nel sito: i file rimasti a metà quando la pagina si è chiusa. */
+async function readLeft() {
+  const left = await SITE.left, got = {made: [], warns: [], fails: []};
+  for (const {key, path} of left) {
+    const name = new URLSearchParams(path.split('?')[1]).get('name').replace(/\.[^.]+$/, '');
+    S.reading = {name}; schedule();
+    await readFile(path, undefined, key, got, (at, of) => { S.reading = {name, at, of}; schedule(); });
+  }
+  S.reading = null; schedule();
+  if (got.made.length) afterAdd(got, true); else if (got.fails.length) note(got.fails.join(' '), true);
+}
+const readBand = () => S.reading ? `<section class="band resume" id="read-band"><div class="wrap"><p><b>Riprendo la lettura di «${esc(S.reading.name)}»</b>${S.reading.of ? `: pagina ${S.reading.at} di ${S.reading.of}` : ''}. Tieni aperta questa pagina.</p></div></section>` : '';
 /* Un'analisi alla volta: le altre aspettano in coda («queued» nel materiale, così la coda resta anche chiudendo Viva voce). */
 const queueOf = () => [...S.materials.values()].filter(m => m.queued && m.id !== S.job?.materialId).sort((a, b) => a.queued - b.queued);
 async function enqueue(mid) {
@@ -1544,12 +1592,17 @@ async function follow(job, mid) {
   schedule();
   if (!queueOf().length) realSyncAll();  // con altre lezioni in coda si aspetta l'ultima: una chiamata sola all'AI
   if (st.status === 'done') {
-    const r = st.result || {};
+    const r = st.result || {}; S.offTold = false;
     note(`Analisi completata: ${plural(r.topics || 0, 'argomento nuovo', 'argomenti nuovi')}` + (r.updated ? `, ${plural(r.updated, 'argomento arricchito', 'argomenti arricchiti')}` : '') + (r.figures ? `, ${plural(r.figures, 'grafico collegato', 'grafici collegati')}` : '') + '.');
     return true;
   }
   const kept = S.materials.get(mid)?.partial ? ` Gli argomenti già pronti restano: con «Riprendi l'analisi» continui da dove si è fermata.` : '';
   if (st.status === 'cancelled') { note('Analisi fermata.' + kept); return 'fermata'; }
+  if (st.code === 'offline') {  // resta in coda: riparte appena torna la rete, e finché manca riprova senza ripetere l'avviso
+    setTimeout(backOn, 10000);
+    if (!S.offTold) note(`${st.error} L'analisi riprende da sola appena torna la rete.`, true);
+    S.offTold = true; return false;
+  }
   note((st.error || 'Analisi non riuscita.') + kept, true);
   if (NEEDS_SETUP.includes(st.code)) { refreshProviders(true); }
   if (st.code === 'claude_billing') modalBilling();
@@ -1994,7 +2047,7 @@ function modalGptFirst() {
 }
 const FREE = {
   openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. A volte i suoi server gratuiti sono pieni: tieni pronta anche un'altra AI.", privacy: `${NAME} chiede solo fornitori che non usano i testi per addestrare l'AI. Google, per i modelli Gemma, può conservarli fino a 55 giorni.`, privacyMore: "«Più modelli gratuiti» è acceso, quindi alcuni fornitori possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti."},
-  groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande.', clean: true, help: 'Se Groq scrive «Invalid session token» il problema è del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter: Groq non è indispensabile.', privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
+  groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande. Legge solo il testo: per i grafici tieni collegata anche OpenRouter.', clean: true, help: 'Se Groq scrive «Invalid session token» il problema è del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter: Groq non è indispensabile.', privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
   gemini: {title: 'Gemini', old: true, limits: "Non la consigliamo più: dal 23 marzo 2026 Google chiede alle app offerte in Europa di usare solo i suoi servizi a pagamento. Se l'hai già collegata per ora funziona ancora, ma tieni pronta anche un'altra AI.", privacy: 'Google conserva i testi per un periodo limitato, per controllare gli abusi. In Europa dice di non usarli per migliorare i suoi prodotti.'},
 };
 const FREE_ORDER = Object.keys(FREE);
@@ -2058,7 +2111,7 @@ function provCard(p, active) {
     : one ? (st.login === 'waiting'
       ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza ${NAME}.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
       : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="orLogin">Collega OpenRouter</button></div><details class="small"><summary>Ho già una chiave</summary>${field}</details>`)
-    : `<ol class="keysteps"><li>${f.clean ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${f.help ? `<p class="small">${esc(f.help)}</p>` : ''}`;
+    : `<ol class="keysteps"><li>${f.clean && !SITE ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean && !SITE ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${f.help ? `<p class="small">${esc(f.help)}</p>` : ''}`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b>${f.old ? '' : '<span class="tag free">gratis</span>'}${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
     <p class="small">${esc(f.limits || '')}</p>
     ${body}${one && set ? moreModels(st) : ''}
@@ -2076,9 +2129,10 @@ function aiPicker(cur) {
 async function modalSettings(refresh) {
   const st = S.settings; S.aiMsg = ''; S.altreOpen = false;
   const body = () => `<h2 id="m-title">Impostazioni</h2>
-  <h3>Quale AI hai già?</h3>
+  <h3>${SITE ? 'Con quale AI ti fai interrogare?' : 'Quale AI hai già?'}</h3>
   <p class="small mute">Ne basta una, ma con due non resti mai fermo: se una è piena o non risponde, ${NAME} continua con l'altra e te lo dice.</p>
-  ${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => S.prov.providers.find(p => p.name === k)).filter(Boolean).map(p => provCard(p, S.prov.active)).join('')}
+  ${S.prov && SITE ? aiPicker(st.provider || 'auto') + provs().map(p => provCard(p, S.prov.active)).join('') + ONLY_PC
+    : S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => S.prov.providers.find(p => p.name === k)).filter(Boolean).map(p => provCard(p, S.prov.active)).join('')}
   <details class="altre" id="altre-ai"${S.showFree || S.altreOpen || provs().some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>AI gratuite, senza abbonamento</summary>${provs().filter(p => !SUBS.includes(p.name)).sort((x, y) => FREE_ORDER.indexOf(x.name) - FREE_ORDER.indexOf(y.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
   <div class="row">${(S.prov?.providers || []).filter(p => p.ready).length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
@@ -2090,7 +2144,10 @@ async function modalSettings(refresh) {
   <h3>Ritmo predefinito del docente</h3>
   <label class="sr" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
   <h3>Dati</h3>
-  <p class="small">Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>. Per spostarti su un altro PC copia quella cartella. I testi del materiale e le tue risposte vanno all'AI che usi, che li legge per interrogarti.</p>
+  <p class="small">${SITE ? 'Materie, progressi, voti e chiavi restano in questo browser, su questo dispositivo: nessuno li riceve. Se cancelli i dati del browser spariscono: ogni tanto salva una copia.'
+    : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`} I testi del materiale e le tue risposte vanno all'AI che usi, che li legge per interrogarti.</p>
+  <div class="row"><button class="btn sm" type="button" data-act="copySave">Salva una copia</button><button class="btn sm" type="button" data-act="importPack">Carica una copia</button></div>
+  <p class="small mute">Per passare da un dispositivo all'altro: computer, telefono, programma e sito usano lo stesso file. Le chiavi delle AI non entrano nella copia.</p>
   <h3>Programma</h3>
   <label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
   <p class="small mute" id="st-news-d">Hai la ${esc(S.version || '')}. Una volta al giorno il programma guarda su GitHub qual è l'ultima: non manda niente di tuo e non installa niente da solo.</p>
@@ -2204,6 +2261,10 @@ const newsBand = () => !S.news || S.sess ? '' : `<section class="band resume" id
 const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}%;background:${colorFor(v || 0)}"></i></span>`;
 function setupAIBand() {
   if (!S.prov || aiReady()) return '';
+  if (SITE) return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
+    <div class="card"><h3>La più semplice: OpenRouter</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Torni qui da solo, già collegato.</li></ol><p class="small mute">Gratis: basta per una o due interrogazioni al giorno.</p><button class="btn pri" type="button" data-act="connectOr">Collega OpenRouter</button></div>
+    <div class="card"><h3>La più veloce: Groq</h3><ol><li>Crea una chiave gratuita sul sito di Groq e copiala.</li><li>Torna qui e incollala.</li></ol><p class="small mute">Gratis: di solito tre o quattro interrogazioni al giorno. Con tutte e due non resti fermo: se una è piena, continua l'altra.</p><button class="btn" type="button" data-act="freeAI">Usa Groq</button></div>
+  </div>${ONLY_PC}</div></section>`;
   return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
     <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Gratis: basta per una o due interrogazioni al giorno. Per farne di più collega anche Groq: se una è piena, continua l'altra.</p><div class="row"><button class="btn" type="button" data-act="connectOr">Collega OpenRouter</button><button class="btn" type="button" data-act="freeAI">Usa Groq</button></div></div>
     <div class="card"><h3>Hai ChatGPT Plus o Pro?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più. ${GPT_NEED}: con l'account gratuito OpenAI non lo permette.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
@@ -2218,11 +2279,11 @@ function renderHome() {
   const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
     : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(S.current.items.filter(i => i.who === 'stu').length, 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
   if (!subs.length) {
-    el.innerHTML = `${resumeBand}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
+    el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
       <p class="lead">Dai a ${NAME} le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
       <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}"><b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span></label>
-      <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia pronta</button></div>
+      <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia o una copia</button></div>
     </div><div class="art">${ART}</div></div></section>
     ${setupAIBand()}
     <section class="band"><div class="wrap steps">
@@ -2230,6 +2291,8 @@ function renderHome() {
       <div><b>2</b><h3>Argomenti, punti e grafici</h3><p>L'AI divide il materiale in argomenti da una domanda, con i punti attesi, e descrive ogni grafico: assi, fasi, valori.</p></div>
       <div><b>3</b><h3>Rispondi a voce</h3><p>Il docente legge le domande, ti mostra i grafici e tu rispondi col microfono. Esame, allenamento, ripasso lacune o domande flash.</p></div>
     </div></section>`;
+    // sul campo, non sul documento: mentre si sceglie il file la pagina può ridisegnarsi, e il campo non c'è più
+    $('#h-files').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) startFiles(fs); };
     return;
   }
   const t0 = today(), allT = subs.flatMap(s => topicsOf(s.id));
@@ -2241,7 +2304,7 @@ function renderHome() {
   const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
   const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
   const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
-  el.innerHTML = `${resumeBand}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
+  el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
     <h1>${esc(title)}</h1>
     <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
     <div class="quick">
@@ -2786,6 +2849,7 @@ function renderReport() {
 }
 function renderHistory() {
   const el = $('#v-history');
+  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico…</p></div></div>'; return; }
   const ss = [...S.sessions.values()].sort((a, b) => b.at - a.at);
   const tr = ss.filter(graded).slice(0, 14).reverse();
   el.innerHTML = `<section class="band"><div class="wrap">
@@ -2991,7 +3055,8 @@ const ACT = {
   },
   provTestAll: async () => { for (const p of (S.prov?.providers || []).filter(x => x.ready)) await ACT.provTest({dataset: {k: p.name}}); },
   orLogin: async () => {
-    try { await api('POST', '/api/openrouter/login'); } catch (e) { note(e.message, true); return; }
+    let url; try { ({url} = await api('POST', '/api/openrouter/login')); } catch (e) { note(e.message, true); return; }
+    if (SITE) { location.assign(url); return; }  // si torna in questa pagina, con SITE.ritorno
     const card = () => S.prov?.providers?.find(p => p.name === 'openrouter'), until = Date.now() + 10 * 60000;
     await refreshProviders(); S.rerenderSettings?.();
     if (S.orWait) return;  // già in attesa: è solo un nuovo tentativo
@@ -3000,20 +3065,50 @@ const ACT = {
     S.orWait = false; S.rerenderSettings?.(); schedule();
     if (card()?.ready) { S.settings.openrouterKeySet = true; note('OpenRouter collegato: puoi farti interrogare.'); }
   },
-  connectOr: async () => { S.showFree = true; await modalSettings(); S.showFree = false; $('[data-prov=openrouter]')?.scrollIntoView({block: 'center'}); ACT.orLogin(); },
+  connectOr: async () => { if (SITE) { ACT.orLogin(); return; } S.showFree = true; await modalSettings(); S.showFree = false; $('[data-prov=openrouter]')?.scrollIntoView({block: 'center'}); ACT.orLogin(); },
+  /* Una materia pronta o una copia di tutto: il file si riconosce da solo, da qualunque pulsante si arrivi. */
   importPack: () => {
     const inp = document.createElement('input');
-    inp.type = 'file'; inp.accept = '.vivavoce,.zip';
+    inp.type = 'file'; inp.hidden = true; if (!PHONE) inp.accept = '.vivavoce,.zip';  // l'iPhone spegne i file che non conosce
+    document.body.append(inp);
     inp.onchange = async () => {
-      const f = inp.files?.[0]; if (!f) return;
-      note(`Importo «${f.name}»…`);
+      const f = inp.files?.[0]; inp.remove(); if (!f) return;
+      note(`Apro «${f.name}»…`);
       try {
+        const c = await api('POST', '/api/copia/guarda', f, true);
+        if (c.kind === 'copia') { copyAsk(f, c); return; }
         const r = await api('POST', '/api/import', f, true);
         await loadState(); go('subject', r.subject); realSyncAll();
         note(`Importata «${r.name}»: ${plural(r.topics, 'argomento', 'argomenti')}, ${plural(r.figures, 'grafico', 'grafici')}. Puoi farti interrogare subito.`);
       } catch (e) { note(e.message, true); }
     };
     inp.click();
+  },
+  copySave: async () => {
+    note('Preparo la copia: resta su questa pagina…');
+    try {
+      const r = await net('/api/copia', {headers: {'X-VV-Token': TOKEN}}), blob = await r.blob(), end = new Uint8Array(await blob.slice(-22).arrayBuffer());
+      if (!r.ok || end[0] !== 0x50 || end[2] !== 5) throw 0;  // la fine di uno zip: se manca, la copia si è interrotta
+      const name = `${NAME} copia ${today()}.vivavoce`;
+      copyFile = new File([blob], name, {type: 'application/zip'});
+      if (!PHONE) { saveFile(name, blob); note(`Salvata nella cartella Download: «${name}». ${COPY_HOW}`); return; }
+      openModal(`<h2 id="m-title">La copia è pronta</h2><p>${COPY_HOW}</p><p class="small mute">${esc(name)}, ${(blob.size / 1e6).toFixed(1).replace('.', ',')} MB</p>
+        <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button><button class="btn pri" type="button" data-act="copyOut">Salva o invia</button></div>`);
+    } catch { note('Copia non riuscita: riprova.', true); }
+  },
+  // sul telefono serve un tocco apposta: il menu di condivisione non si apre da solo
+  copyOut: async () => {
+    if (navigator.canShare?.({files: [copyFile]})) try { await navigator.share({files: [copyFile]}); return; } catch (e) { if (e.name === 'AbortError') return; }
+    saveFile(copyFile.name, copyFile);
+  },
+  copyGo: async b => {
+    b.disabled = true; b.textContent = 'Carico…';
+    try {
+      const r = await api('POST', '/api/copia', copyFile, true);
+      closeModal(true); await loadState(); go('home'); realSyncAll();
+      const n = [r.subjects && plural(r.subjects, 'materia', 'materie'), r.topics > 0 && plural(r.topics, 'argomento', 'argomenti'), r.sessions && plural(r.sessions, 'verbale', 'verbali')].filter(Boolean);
+      note(`Copia caricata. ${n.length ? `In più qui: ${n.join(', ')}.` : 'Avevi già tutto: i progressi sono i più recenti.'}`);
+    } catch (e) { closeModal(true); note(e.message, true); }
   },
   exportPack: () => {
     const s = S.subjects.get(S.subj); if (!s) return;
@@ -3029,7 +3124,7 @@ const ACT = {
     const figs = !!$('#ex-figs')?.checked;
     closeModal(); note('Preparo il file della materia…');
     try {
-      const r = await fetch(`/api/export/${encodeURIComponent(s.id)}${figs ? '?figure=1' : ''}`, {headers: {'X-VV-Token': TOKEN}});
+      const r = await net(`/api/export/${encodeURIComponent(s.id)}${figs ? '?figure=1' : ''}`, {headers: {'X-VV-Token': TOKEN}});
       if (!r.ok) throw new Error();
       const m = (r.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/);
       const name = m ? decodeURIComponent(m[1]) : 'materia.vivavoce';
@@ -3310,7 +3405,6 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'su-subj') { setCfg({subjectId: t.value, style: S.subjects.get(t.value)?.style || 'equilibrato'}); renderSetup(true); }
   else if (t.id === 'h-subj') S.homeQ.sid = t.value;
-  else if (t.id === 'h-files') { const fs = [...t.files]; t.value = ''; if (fs.length) startFiles(fs); }
   else if (t.id === 'rq-files') { const fs = [...t.files]; t.value = ''; if (fs.length) realFiles(fs); }
   else if (t.dataset.rp !== undefined && t.type === 'checkbox') realCount();
   else if (t.dataset.ls) { const x = lessonsOf(S.materials.get(t.dataset.ls)).find(x => x.k === t.dataset.k), name = t.value.trim(); if (x && !name) t.value = x.name; else if (x && name !== x.name) lessonOp(t.dataset.ls, {op: 'rename', k: x.k, name}); }
@@ -3384,21 +3478,33 @@ new MutationObserver(() => { for (const c of document.querySelectorAll('.stack t
 
 /* ================================================================ vita del programma */
 // Battito: il programma resta acceso finché la finestra è aperta, e si chiude da solo poco dopo.
-const beat = setInterval(() => { fetch('/api/alive', {headers: {'X-VV-Token': TOKEN}}).catch(() => {}); }, 15000);
+const beat = !SITE && setInterval(() => { fetch('/api/alive', {headers: {'X-VV-Token': TOKEN}}).catch(() => {}); }, 15000);
 addEventListener('pagehide', () => { stopVoice(); flushSettings(); });  // chi esce subito non perde le impostazioni in sospeso
-addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)); } catch {} });
+if (!SITE) addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)); } catch {} });
 
 /* ================================================================ avvio */
+/* Nel sito si torna da OpenRouter nella stessa scheda: il codice, già tolto dall'indirizzo, si scambia con la chiave. */
+async function orBack({state, code}) {
+  await net(`/openrouter/ritorno/${state}?code=${encodeURIComponent(code)}`).catch(() => {});
+  await loadState(); await refreshProviders();
+  const c = S.prov?.providers.find(p => p.name === 'openrouter');
+  if (c?.ready) note('OpenRouter collegato: puoi farti interrogare.'); else note(c?.loginError || c?.detail || 'Collegamento scaduto: premi di nuovo «Collega OpenRouter».', true);
+}
+if (SITE) SITE.app = {S, ACT, saveSettings};  // per gli avvisi di sito/pagina.js
 (async () => {
   go('home');
-  try { await loadState(); }
-  catch (e) { note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true; }
+  while (!S.loaded) try { await loadState(); }
+  catch (e) {
+    if (SITE && e.code === 'offline') { await sleep(500); continue; }  // l'aiutante riparte: una pagina vuota farebbe pensare di aver perso tutto
+    note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true;
+  }
   schedule();
-  kvLoad();
-  await refreshProviders(false);
+  if (!SITE) kvLoad();
+  if (SITE?.ritorno) await orBack(SITE.ritorno); else await refreshProviders(false);
   schedule();
   followRunning();
-  newsLoad(); setInterval(newsLoad, 6 * 36e5);  // il programma chiede a GitHub al massimo una volta al giorno
+  if (SITE) readLeft();
+  if (!SITE) { newsLoad(); setInterval(newsLoad, 6 * 36e5); }  // il programma chiede a GitHub al massimo una volta al giorno
   if (!aiReady() && !S.settings.onboarded) { saveSettings({onboarded: true}, true); }
 })();
 }

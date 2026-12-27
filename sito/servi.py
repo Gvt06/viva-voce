@@ -41,8 +41,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def serve(folder: Path, port: int = 0) -> _Server:
-    return _Server(("127.0.0.1", port), functools.partial(Handler, directory=str(folder)))
+def serve(folder: Path, port: int = 0, handler=Handler) -> _Server:
+    return _Server(("127.0.0.1", port), functools.partial(handler, directory=str(folder)))
 
 
 if __name__ == "__main__":

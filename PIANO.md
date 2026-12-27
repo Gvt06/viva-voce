@@ -96,6 +96,21 @@ Provati su Chromium, WebKit (il motore di Safari) e Firefox, con slide, testo, W
 - I dati stanno in IndexedDB, un documento per volta, e si scrivono prima di rispondere alla pagina. I grafici stanno lì come file, fuori dalla memoria.
 - `sito/` contiene solo quello che nel browser è diverso: avvio, archivio, rete, voci, costruzione delle pagine.
 
+### A che punto è
+
+Fatto e provato su Chromium, WebKit e Firefox:
+
+- **Dati** (`tests/sito_dati.py`): ogni scrittura confermata resta anche se la pagina si chiude di colpo; spazio finito senza dati a metà.
+- **Lettura dei file:** i file scelti si mettono da parte tutti subito. Se la pagina si chiude la lettura riprende dall'ultima pagina, da sola; dopo tre blocchi nello stesso punto il file si lascia perdere e lo si dice.
+- **Analisi:** un materiale resta in coda finché non è finito. Chiusa la pagina, o caduta la rete, riprende da sola dalla parte interrotta. Vale anche per il programma sul PC.
+- **AI** (`tests/sito_ai.py`): OpenRouter con un clic e Groq con la chiave; ripiego, tempi massimi, rete che cade, telefono che si addormenta. I grafici vanno a OpenRouter solo con i modelli che li vedono; gli altri sanno che c'è un grafico che non vedono.
+- **Senza rete e aggiornamenti** (`sito/sw.js`, `tests/sito_pagina.py`): il sito si apre anche senza rete; ogni file ha la sua impronta e due versioni non si mescolano; la versione nuova si propone con «Aggiorna», mai durante un'interrogazione.
+- **Una scheda per volta:** la seconda si ferma e offre «Usa qui».
+- **Avvisi** (`sito/pagina.js`), uno per volta: spazio finito, pagina aperta dentro Instagram o TikTok, versione nuova, icona sulla Home dell'iPhone.
+- **Copie** (`vv/copia.py`, `tests/test_copia.py`, `tests/sito_copia.py`): lo stesso file per programma e sito.
+
+Scelte sulle copie: caricarne una **aggiunge e non toglie niente**. Di un file vale l'analisi più recente, di un argomento il progresso più recente, i verbali si uniscono. Quello che era stato eliminato qui, se nella copia c'è, torna. Entrano solo cinque impostazioni elencate per nome: mai chiavi, accessi, cartelle o file originali. Prima di scrivere si ricontrolla tutto il file.
+
 ### Misure e prove fatte
 
 - **Rete dal browser:** Groq e OpenRouter accettano le chiamate, anche gli errori si leggono (provato con chiavi finte, senza domande alle AI). I link Google condivisi si scaricano.

@@ -32,6 +32,7 @@ CHUNK = 4 << 20
 TEXTS = ("txt", "md", "markdown", "html", "htm", "srt", "vtt", "csv", "rtf", "xlsx")  # si leggono qui, senza PyMuPDF
 PC_ONLY = re.compile(r"/api/(claude|chatgpt|edge|voce|azure|novita|quit|bye|keypage)\b")
 TOO_HEAVY = "«%s» è troppo pesante per la memoria di questo dispositivo: dividilo in più file, o caricalo da un computer."
+NO_READER = "Per leggere il primo file devo scaricare il lettore, una volta sola: controlla la connessione e riprova."
 FULL = "Lo spazio di questo browser è finito: quello che fai adesso non resta. Salva una copia, poi elimina qualche materiale o libera spazio."
 ELSEWHERE = "Viva voce è aperto in un'altra scheda: continua lì."
 
@@ -152,6 +153,36 @@ class File:
         return (await sito.byte(self.key, a, b)).to_bytes()
 
 
+class Disk(io.RawIOBase):
+    """Lo stesso file, come un file aperto di Python."""
+
+    def __init__(self, f: File):
+        self.f, self.at = f, 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.at
+
+    def seek(self, n, whence=0):
+        self.at = n + (0, self.at, self.f.size)[whence]
+        return self.at
+
+    def readinto(self, b):
+        got = sito.subito(self.f.key, self.at, min(self.at + len(b), self.f.size)).to_bytes()
+        b[:len(got)] = got
+        self.at += len(got)
+        return len(got)
+
+
+def seekable(data):
+    return io.BufferedReader(Disk(data), 1 << 20) if isinstance(data, File) else io.BytesIO(data)
+
+
 async def digest(data):
     if not isinstance(data, File):
         return hashlib.sha1(data).hexdigest()
@@ -171,7 +202,7 @@ async def reader(fn, *args):
         out, files = (await sito.leggi(data.key, to_js(job))).to_py()
     except JsException as e:
         segnala.note(f"lettore: {e.name}")
-        raise ValueError(TOO_HEAVY % (name or "Il file")) from None
+        raise ValueError(NO_READER if e.name == "NetworkError" else TOO_HEAVY % (name or "Il file")) from None
     for path, raw in files:  # le foto delle domande vere: servono tra un momento, poi si buttano
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(raw)
@@ -274,7 +305,7 @@ def _bridge():
             self.headers = {"Host": "localhost", "X-VV-Token": APP.token, "Content-Length": str(len(body))}
             self.wfile, self.status, self.heads, self.out = self, 0, {}, []
 
-        def _body(self):
+        def _body(self, most=0):
             return self.body
 
         def send_response(self, code, message=None):
@@ -284,7 +315,7 @@ def _bridge():
             self.heads[k] = v
 
         def end_headers(self):
-            self.live = "event-stream" in self.heads.get("Content-Type", "")
+            self.live = "Content-Length" not in self.heads  # arriva poco per volta
             if self.live:
                 sito.inizio(self.n, self.status, _js(self.heads))
 
@@ -295,6 +326,7 @@ def _bridge():
                 sito.pezzo(self.n, to_js(b))
             else:
                 self.out.append(b)
+            return len(b)
 
         def flush(self):
             pass
@@ -307,7 +339,7 @@ def _bridge():
             if self.live:
                 return
             if isinstance(self.body, File):  # letto, o impossibile da leggere: non va ripreso
-                PENDING["arrivi"].update({self.body.key: None, self.body.key + "/letto": None})
+                PENDING["arrivi"].update({self.body.key + x: None for x in ("", "/letto", "/pagina")})
             openrouter = APP.router.openrouter
             if openrouter._try != APP.store.settings.get("openrouterTry"):  # la pagina va sul sito di OpenRouter e poi torna: il tentativo deve restare
                 APP.store.update_settings({"openrouterTry": openrouter._try})
@@ -315,7 +347,7 @@ def _bridge():
                 await APP.store.saved()
             except AIError as e:  # il lavoro resta in memoria: si riprova alla prossima richiesta. Chi legge soltanto ha comunque la sua risposta
                 if self.command != "GET":
-                    self._err(507, e.message, e.code)
+                    self._err(507 if e.code == "full" else 409, e.message, e.code)
             sito.inizio(self.n, self.status, _js(self.heads))
             sito.pezzo(self.n, to_js(b"".join(self.out)))
     return Bridge
@@ -346,7 +378,7 @@ async def boot(rows, back: str, env) -> str:
     global APP, BRIDGE, AIError, segnala, server
     os.environ.update(env.to_py())
     for name, fn in {"wait": wait, "open": open_, "read": read, "Lines": Lines, "together": together, "start": start, "digest": digest,
-                     "reader": reader, "figures": figures}.items():
+                     "seekable": seekable, "reader": reader, "figures": figures}.items():
         setattr(attesa, name, fn)
     store.atomic_write, store.remove = write, remove  # prima di importare il resto, che prende questi nomi
     from vv import segnala, server

@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import http.client
 import inspect
+import io
 import queue
 import threading
 import time
@@ -123,6 +124,11 @@ def start(coro) -> None:
 async def digest(data: bytes) -> str:
     """L'impronta di un file. Nel sito data è il file scelto dallo studente, che non passa dalla memoria del programma."""
     return hashlib.sha1(data).hexdigest()
+
+
+def seekable(data: bytes):
+    """Un file scelto dallo studente, da leggere avanti e indietro. Nel sito si legge dal disco, a pezzi."""
+    return io.BytesIO(data)
 
 
 async def reader(fn, *args):

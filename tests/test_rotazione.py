@@ -2,6 +2,7 @@
 Passaggio da un modello all'altro con la stessa chiave, pause brevi e giornaliere, testo troppo lungo, risposta interrotta,
 collegamento di OpenRouter con un clic, «Prova» con una domanda vera. Uso: python tests/test_rotazione.py"""
 import isola  # noqa: F401  (per primo: niente programmi veri nei collaudi)
+import base64
 import json
 import os
 import sys
@@ -50,8 +51,8 @@ def ok(c, m):
         FAILS.append(m)
 
 
-def call(method, path, body=None):
-    req = urllib.request.Request(B + path, data=json.dumps(body).encode() if body is not None else None, method=method,
+def call(method, path, body=None, raw=None):
+    req = urllib.request.Request(B + path, data=raw or (json.dumps(body).encode() if body is not None else None), method=method,
                                  headers={"X-VV-Token": app.token, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
@@ -243,6 +244,46 @@ try:
     ok(str(back(f"/openrouter/ritorno/{state}?code=falso")).endswith("/openrouter/no"), "codice falso: pagina «Non collegato»")
     st = next(p for p in call("GET", "/api/providers?refresh=1")[1]["providers"] if p["name"] == "openrouter")
     ok(not st["ready"] and "non è riuscito" in st["loginError"] and "openrouterKey" not in app.store.settings, "e spiegazione nelle Impostazioni")
+
+    print("== i grafici: OpenRouter li guarda con chi li legge, gli altri lo sanno")
+    SEES = {"architecture": {"input_modalities": ["text", "image"]}}
+    orr["meta"] = {"google/gemma-4-31b-it:free": SEES, "google/gemma-4-26b-a4b-it:free": SEES}
+    OR.extend(orr["meta"])
+    fresh(openrouterKey=KEYS["openrouterKey"], groqKey=KEYS["groqKey"])
+    call("POST", "/api/providers/test/openrouter")  # si rilegge l'elenco dei modelli
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+    (app.root / "figure" / "m-x-0.png").write_bytes(png)
+    call("PUT", "/api/doc/figures/fig1", {"id": "fig1", "file": "m-x-0.png", "materialId": "m-x", "subjectId": "s", "page": 1})
+
+    def look(tier="default", system="Spieghi il grafico."):
+        req = urllib.request.Request(B + "/api/ai", data=json.dumps({"system": system, "messages": [{"role": "user", "content": "Che cosa mostra?"}], "tier": tier, "figures": ["fig1"]}).encode(),
+                                     method="POST", headers={"X-VV-Token": app.token, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return [json.loads(line[5:]) for line in r if line.startswith(b"data:")][-1]
+    ev, c = look(), orr["calls"]
+    ok(ev["t"] == "done" and len(c) == 1 and c[0]["images"] == 1 and all("gemma" in m for m in c[0]["models"]), f"con un grafico si chiede solo a chi lo vede, e il grafico parte: {c[0]['models']} {ev.get('message', '')}")
+    ok("non puoi vederl" not in c[0]["text"] and not groq["calls"], "e Groq, che non vede, viene dopo")
+    fresh(openrouterKey=KEYS["openrouterKey"])
+    orr["per"] = {"google/gemma-4-31b-it:free": "pieno", "google/gemma-4-26b-a4b-it:free": "pieno"}
+    ev, c = look(), orr["calls"]
+    ok(ev["t"] == "done" and c[-1]["images"] == 0 and "non puoi vederl" in c[-1]["text"], f"chi vede è pieno: risponde un altro, che sa di non avere il grafico ({len(c)} richieste)")
+    ok(not R.openrouter._gone, "nessun modello viene escluso per questo")
+    fresh(groqKey=KEYS["groqKey"])
+    ev, c = look(), groq["calls"]
+    ok(ev["t"] == "done" and c[0]["images"] == 0 and "non puoi vederl" in c[0]["text"], "Groq da solo: lavora sul testo e sa di non vedere")
+    photo = lambda: call("POST", "/api/real/file?subject=s1&name=foto.png", None, raw=png)
+    call("PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Microbiologia", "notes": "", "style": "equilibrato", "at": 1})
+    s, r = photo()
+    ok(s == 400 and "OpenRouter" in r["error"] and not c[1:], f"una foto di domande con il solo Groq: lo spiega, senza inventare ({r.get('error')})")
+    fresh(openrouterKey=KEYS["openrouterKey"], groqKey=KEYS["groqKey"])
+    s, r = photo()
+    ok(s == 200 and r["via"] == "immagine" and orr["calls"][0]["images"] == 1, f"con OpenRouter si legge davvero ({r.get('error', 'letta')})")
+    fresh(openrouterKey=KEYS["openrouterKey"], groqKey=KEYS["groqKey"])
+    orr["per"] = {"google/gemma-4-31b-it:free": "pieno", "google/gemma-4-26b-a4b-it:free": "pieno"}
+    s, r = photo()
+    ok(s != 200 and all(c["images"] for c in orr["calls"]) and not groq["calls"], f"se chi vede è pieno non risponde chi non vede: {r.get('error')}")
+    orr["meta"] = {}
+    del OR[-2:]
 
     print("== «Prova»: una domanda vera")
     fresh(**KEYS)

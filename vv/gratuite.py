@@ -29,6 +29,9 @@ DAY = re.compile(r"per[ _-]?day|\bdaily\b|\(rpd\)|\(tpd\)|limit: 0\b")
 LONG = re.compile(r"request too large|reduce your message size|reduce the length|context[ _]length|maximum context|too many tokens")
 RESET = re.compile(r'x-ratelimit-reset":\s*"?(\d{13})\b', re.I)
 SLEPT = "La connessione si è interrotta: riprova."
+# in coda alla domanda, per chi non legge le immagini: senza questo descriverebbe grafici che non vede
+NO_EYES = ("\n\n[Nota: le immagini non sono allegate, non puoi vederle. Usa solo titoli, didascalie e testo, senza inventare quello che mostrano "
+           "(assi, valori, curve). Se ti chiedo se una figura è utile e non hai abbastanza per descriverla, scrivi \"utile\": false.]")
 NAPS = 5  # quante volte si rifà una richiesta persa perché il telefono o il computer si è addormentato
 
 
@@ -229,10 +232,14 @@ class FreeAI:
                 if e.code != "slept" or nap == NAPS:
                     raise
 
+    def sees(self, model: str) -> bool:
+        """Il modello legge anche le immagini."""
+        return self.vision
+
     async def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
                        want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: float = 0, patient: bool = True,
-                       shape: Shape | None = None) -> str:
-        """patient=False: se nessun modello risponde non aspetta, perché c'è un'altra AI pronta."""
+                       shape: Shape | None = None, blind: bool = True) -> str:
+        """patient=False: se nessun modello risponde non aspetta, perché c'è un'altra AI pronta. blind=False: solo chi vede le immagini."""
         if not self.key():
             raise AIError("not_configured", f"Manca la chiave di {self.label}.")
         t0, errs = time.time(), {}
@@ -240,7 +247,10 @@ class FreeAI:
             tried: set[str] = set()
             for _ in range(self.TRIES):
                 await self.models()
-                names = self.group([n for n in self.order(tier) if n not in tried], tier)
+                names = [n for n in self.order(tier) if n not in tried]
+                if images:  # con dei grafici prima chi li vede; gli altri lavorano su didascalie e testo, e lo sanno (NO_EYES)
+                    names = [n for n in names if self.sees(n)] or (names if blind else [])
+                names = self.group(names, tier)
                 if not names or (errs and time.time() - t0 > self.SPEND[tier]):
                     break
                 try:
@@ -270,6 +280,8 @@ class FreeAI:
             if turn == 2 or not waits or min(waits) > self.PATIENCE[tier] or time.time() - t0 + min(waits) > self.SPEND[tier]:
                 break
             await pause(min(waits) + 0.5, cancel)  # un modello si libera tra poco: aspetto quello, una volta sola
+        if not errs:
+            raise AIError("no_vision", f"{self.label} ora non ha modelli gratuiti che leggono le immagini.")
         raise self._tired(errs)
 
     def _rest_for(self, e: AIError) -> float:
@@ -383,6 +395,9 @@ class Compat(FreeAI):
         self.info = {m["id"]: m for m in data.get("data", []) if isinstance(m, dict) and m.get("id")}
         return [n for n, m in self.info.items() if m.get("active") is not False and not self.BAD.search(n)]
 
+    def sees(self, model: str) -> bool:
+        return "image" in ((self.info.get(model, {}).get("architecture") or {}).get("input_modalities") or [])
+
     def rank(self, tier: str) -> list[str]:
         def place(n):
             return next((i for i, want in enumerate(self.prefer) if want in n), len(self.prefer))
@@ -392,9 +407,14 @@ class Compat(FreeAI):
         return {}
 
     async def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
-        # chi non legge le immagini lavora sul testo (descrizioni e didascalie): meglio che fermarsi
         t0, begun, used, acc = time.time(), False, "", ""
-        body = {"model": names[0], "messages": [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages],
+        asked = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages]
+        if images and self.sees(names[0]):
+            asked[-1]["content"] = [{"type": "text", "text": asked[-1]["content"]}] + [
+                {"type": "image_url", "image_url": {"url": f"data:image/{'png' if p.suffix.lower() == '.png' else 'jpeg'};base64,{base64.b64encode(p.read_bytes()).decode()}"}} for p in images]
+        elif images:
+            asked[-1]["content"] += NO_EYES
+        body = {"model": names[0], "messages": asked,
                 "stream": True, "temperature": 0.5, **self.extra(names, tier)}
         if want_json:
             body["response_format"] = {"type": "json_object"}
@@ -481,6 +501,11 @@ class OpenRouter(Compat):
         self._try: dict | None = None
         self.blocked = False  # «Più modelli gratuiti» è acceso, ma l'account su OpenRouter non lo permette
 
+    @property
+    def vision(self) -> bool:
+        """Tra i modelli gratuiti di oggi c'è chi legge le immagini (finché non si sa l'elenco, si prova)."""
+        return self._models is None or any(map(self.sees, self._models))
+
     def _more(self) -> bool:
         """«Più modelli gratuiti», spento finché non lo accende lo studente: vanno bene anche i fornitori che possono usare i testi per addestrare l'AI."""
         return self.settings.get("openrouterMore") is True
@@ -532,6 +557,8 @@ class OpenRouter(Compat):
         if code == 404 and "data policy" in low:
             return AIError("bad_model", "Il tuo account OpenRouter non permette questi modelli gratuiti: guarda in Impostazioni, alla voce OpenRouter." if self._more()
                            else "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
+        if code == 404 and "image input" in low:
+            return AIError("upstream", "OpenRouter ora non ha chi legge le immagini.", wait=3)
         if code == 429 and "upstream" in low:  # non è il limite dello studente: sono pieni i server del modello
             return AIError("upstream", "OpenRouter è sovraccarico.", wait=_wait(raw, headers) or 3)
         return super().error(code, raw, headers)

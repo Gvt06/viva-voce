@@ -21,8 +21,9 @@ function openFile(py, file) {
 }
 onmessage = async ({data: {file, key, job, mine}}) => {
   try {
-    const [py, zip] = await Promise.all([loadPyodide({indexURL: 'py/'}), fetch('programma.zip').then(r => r.arrayBuffer())]);
+    const [py, zip] = await Promise.all([loadPyodide({indexURL: 'py/'}), fetch('programma.zip').then(r => r.arrayBuffer())]).catch(e => { throw Object.assign(e, {net: true}); });
     await py.loadPackage(WHEELS.map(w => new URL('py/' + w, location.href).href), {messageCallback: () => {}, checkIntegrity: false});
+    if (Object.keys(py.loadedPackages).length < WHEELS.length) throw Object.assign(new Error('librerie'), {net: true});  // senza rete loadPackage non dà errore
     py.registerJsModule('sito', {
       letto: () => DB.get('arrivi', key + '/letto'),
       salva: rows => DB.save(mine, rows),
@@ -34,5 +35,5 @@ onmessage = async ({data: {file, key, job, mine}}) => {
     openFile(py, file);
     const out = await py.pyimport('lettore').go(key, job);
     postMessage(out ? {out} : {why: 'memoria'});
-  } catch (e) { postMessage({why: String(e?.message || e).slice(-400)}); }
+  } catch (e) { postMessage({why: String(e?.message || e).slice(-400), net: !!e?.net}); }
 };

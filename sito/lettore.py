@@ -50,7 +50,7 @@ async def _pdf(key: str, folder: Path, prefix: str):
         if time.time() - last < EVERY or len(ex.pages) == doc.page_count:
             continue
         figs = list(folder.iterdir())
-        await sito.salva(to_js([["arrivi", key + "/letto", pickle.dumps(ex)], *_rows(figs)]))
+        await sito.salva(to_js([["arrivi", key + "/letto", pickle.dumps(ex)], ["arrivi", key + "/pagina", [len(ex.pages)]], *_rows(figs)]))
         for p in figs:
             p.unlink()
         pymupdf.TOOLS.store_shrink(100)

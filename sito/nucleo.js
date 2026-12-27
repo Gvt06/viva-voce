@@ -9,10 +9,13 @@ let mine = 0, nucleo = null, ready = null;
 /* Un file per volta, in un aiutante che poi si spegne: la memoria che prende non la restituisce.
    Se si ferma (memoria finita) ne riparte un altro dall'ultima pagina salvata, finché ogni volta fa un passo avanti. */
 let line = Promise.resolve();
+const stuck = new Set();  // file che hanno chiuso la pagina tre volte nello stesso punto
 const leggi = (key, job) => line = line.catch(() => {}).then(async () => {
+  if (stuck.delete(key)) throw new Error('bloccato');
   for (let page = -1; ;) {
     const r = await helper({file: files.get(key), key, job, mine});
     if (r.out) return r.out;
+    if (r.net) throw new DOMException(r.why, 'NetworkError');
     if (r.page <= page) { console.warn('lettore', r.why); throw new Error(r.why); }
     page = r.page;
   }
@@ -35,6 +38,7 @@ const helper = job => new Promise(done => {
 const sito = {
   leggi,
   byte: async (key, a, b) => new Uint8Array(await files.get(key).slice(a, b).arrayBuffer()),
+  subito: (key, a, b) => new Uint8Array(new FileReaderSync().readAsArrayBuffer(files.get(key).slice(a, b))),
   figure: async names => { const v = await DB.tx('figure', 'readonly', t => names.map(k => t.objectStore('figure').get(k))); return names.map((k, i) => [k, v[i]]).filter(x => x[1]); },
   salva: rows => DB.save(mine, rows),
   inizio: (n, status, heads) => say({n, inizio: [status, heads]}),
@@ -51,7 +55,7 @@ async function start({back, env}) {
   nucleo = py.pyimport('nucleo');
   const used = new Set(JSON.parse(await nucleo.boot(await DB.all('dati'), back, env)));
   const left = (await DB.keys('arrivi')).filter(k => !k.includes('/'));
-  if (left.length) return left;
+  if (left.length) return Promise.all(left.map(async key => ({key, path: (await DB.get('arrivi', key)).path})));
   const lost = (await DB.keys('figure')).filter(k => !used.has(k));  // grafici di una lettura rimasta a metà e mai ripresa
   if (lost.length) await DB.del('figure', ...lost);
   return [];
@@ -66,14 +70,14 @@ onmessage = async ({data: m}) => {
   try { await ready; } catch { say({n: m.n, rotto: 'non partito'}); return; }
   if (m.op === 'basta') { nucleo.abort(m.n); return; }
   let key = '', size = 0;
-  if (m.key) { const was = await DB.get('arrivi', m.key); if (was) { key = m.key; m.file = was.file; } }
-  if (m.file) {
-    key ||= `a${Date.now()}-${m.n}`; size = m.file.size;
-    files.set(key, m.file);
-    // si mette da parte: se il telefono chiude la pagina, la lettura riprende. Senza spazio si legge lo stesso.
-    if (!m.key && m.path.startsWith('/api/upload?')) await DB.put('arrivi', key, {file: m.file, path: m.path}).catch(() => {});
-    say({n: m.n, chiave: key});
+  const was = m.key && await DB.get('arrivi', m.key).catch(() => null);  // messo da parte dalla pagina prima di leggerlo (ponte.js)
+  if (was) {
+    const [at] = await DB.get('arrivi', m.key + '/pagina') || [0];
+    Object.assign(was, {tries: at > was.at ? 1 : was.tries + 1, at});
+    if (was.tries > 3) stuck.add(m.key); else await DB.put('arrivi', m.key, was);
+    m.file = was.file;
   }
+  if (m.file) { key = m.key || `a${Date.now()}-${m.n}`; size = m.file.size; files.set(key, m.file); }
   try { await nucleo.request(m.n, m.method, m.path, m.body || '', key, size); }
   catch (e) { say({guasto: 'fermo', why: String(e?.message || e).slice(-400)}); }  // request risponde sempre: se arriva qui, Python si è fermato
   files.delete(key);

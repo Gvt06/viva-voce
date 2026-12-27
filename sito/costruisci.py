@@ -26,6 +26,7 @@ from vv.nome import NOME  # noqa: E402
 
 PYODIDE = ("https://registry.npmjs.org/pyodide/-/pyodide-0.29.5.tgz", "6749b10ee515a1458ecea36d860c8ce2a48366e85b3f92d749ad1840e4aff181")
 CDN = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/"
+RUNTIME = ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json")
 WHEELS = [  # nell'ordine in cui si caricano
     ("https://files.pythonhosted.org/packages/58/8c/d897dcd32a25b58186c968b15ce4324ca029e9d96460de12325314e390be/pymupdf-1.28.2-cp313-abi3-pyemscripten_2025_0_wasm32.whl",
      "2e1b574c0fd2cb238021033fd3c0f9c4388816638df064e4bfb56d9d81736dc8"),
@@ -55,7 +56,7 @@ def python_in(app: Path) -> None:
     py = app / "py"
     py.mkdir()
     with tarfile.open(fileobj=io.BytesIO(fetch(*PYODIDE))) as t:
-        for n in ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"):
+        for n in RUNTIME:
             (py / n).write_bytes(t.extractfile(f"package/{n}").read())
     for url, sha in WHEELS:
         (py / url.rsplit("/", 1)[-1]).write_bytes(fetch(url, sha))
@@ -70,19 +71,44 @@ def program(app: Path) -> None:
             z.writestr(info, f.read_bytes())
 
 
+HEAD = f"""<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icona-192.png">
+<link rel="apple-touch-icon" href="icona-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{html.escape(NOME)}">
+<meta name="theme-color" content="#fff8f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#150b24" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Il docente ti interroga a voce sulle tue slide e sbobine. Gratis, senza installare.">"""
+SCRIPTS = "\n".join(f'<script src="{n}"></script>' for n in ("db.js", "ponte.js", "pagina.js", "app.js"))
+
+
 def page(name: str) -> str:
     return (REPO / "web" / name).read_text("utf-8").replace("__VV_NAME__", html.escape(NOME)).replace("__VV_TOKEN__", "")
 
 
 def pages(app: Path) -> None:
-    (app / "index.html").write_text(page("index.html").replace('<script src="app.js">', '<script src="db.js"></script>\n<script src="ponte.js"></script>\n<script src="app.js">'), "utf-8")
+    text = page("index.html").replace('<link rel="stylesheet" href="style.css">', HEAD).replace('<script src="app.js"></script>', SCRIPTS)
+    (app / "index.html").write_bytes(text.encode("utf-8"))
+    (app / "app.webmanifest").write_text(json.dumps({
+        "name": NOME, "short_name": NOME, "lang": "it", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#fff8f3", "theme_color": "#fff8f3",
+        "icons": [{"src": "icona-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icona-512.png", "sizes": "512x512", "type": "image/png"},
+                  {"src": "icona-piena.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}, ensure_ascii=False), "utf-8")
     for n in ("app.js", "style.css"):
         shutil.copyfile(REPO / "web" / n, app / n)
     shutil.copytree(REPO / "web" / "font", app / "font")
-    for n in ("db.js", "ponte.js", "nucleo.js"):
-        shutil.copyfile(HERE / n, app / n)
+    for f in [HERE / n for n in ("db.js", "ponte.js", "pagina.js", "nucleo.js")] + sorted((HERE / "icone").iterdir()):
+        shutil.copyfile(f, app / f.name)
     names = json.dumps([u.rsplit("/", 1)[-1] for u, _ in WHEELS])
     (app / "lettore.js").write_text((HERE / "lettore.js").read_text("utf-8").replace("const WHEELS = [];", f"const WHEELS = {names};"), "utf-8")
+
+
+def worker(app: Path) -> None:
+    """sw.js con l'impronta di ogni file: si aggiorna da solo quando ne cambia uno."""
+    files = {f.relative_to(app).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()[:20] for f in sorted(app.rglob("*")) if f.is_file() and f.name != "sw.js"}
+    files[""] = files.pop("index.html")
+    core = [f"py/{n}" for n in RUNTIME]
+    (app / "sw.js").write_text((HERE / "sw.js").read_text("utf-8").replace("const FILES = {}, CORE = [];", f"const FILES = {json.dumps(files)}, CORE = {json.dumps(core)};"), "utf-8")
 
 
 def build(out: Path) -> Path:
@@ -95,6 +121,7 @@ def build(out: Path) -> Path:
     python_in(app)
     program(app)
     pages(app)
+    worker(app)
     shutil.copyfile(HERE / "_headers", out / "_headers")
     for f in out.rglob("*"):
         if f.is_file() and f.stat().st_size >= MAX:

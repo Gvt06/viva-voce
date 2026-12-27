@@ -22,7 +22,26 @@ def draw() -> Image.Image:
     return im
 
 
+def full(n: int) -> Image.Image:
+    """L'icona della schermata Home (telefono): il colore arriva ai bordi, perché gli angoli li taglia il telefono."""
+    im = Image.new("RGB", (S, S), CORAL)
+    d, u = ImageDraw.Draw(im), S / 32
+    for x, y, h in ((8.9, 13.2, 5.6), (12.8, 9.6, 12.8), (16.7, 6.8, 18.4), (20.6, 11.4, 9.2)):
+        d.rounded_rectangle((x * u, y * u, (x + 2.6) * u, (y + h) * u), 1.3 * u, fill=INK)
+    return im.resize((n, n), Image.LANCZOS)
+
+
+def site() -> None:
+    out = HERE.parent / "sito" / "icone"
+    out.mkdir(exist_ok=True)
+    for n in (192, 512):
+        draw().resize((n, n), Image.LANCZOS).save(out / f"icona-{n}.png", optimize=True)
+    full(180).save(out / "icona-180.png", optimize=True)
+    full(512).save(out / "icona-piena.png", optimize=True)
+
+
 def main() -> None:
+    site()
     big = draw().resize((1024, 1024), Image.LANCZOS)
     big.save(HERE / "icona.png")
     big.save(HERE / "icona.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])

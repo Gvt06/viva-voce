@@ -53,7 +53,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 #alert{z-index:70}#tell{z-index:80}
 #tl-out{white-space:pre-wrap;overflow:auto;max-height:36vh;overflow-wrap:anywhere;margin:0}
 .errbox{border:2px solid var(--hot);border-radius:14px;padding:12px 14px;margin-bottom:14px;background:var(--card)}#a-body .errbox{border:0;padding:0;margin:0;background:none}
-.err-h{font-size:22px;margin:0 0 8px}.errsteps{padding-left:22px;display:grid;gap:8px}
+.err-h{font-size:22px;margin:0 0 8px}.errsteps{padding-left:22px;display:grid;gap:8px}.copy-l{padding-left:20px;display:grid;gap:4px;margin:8px 0}
 
 /* home */
 .hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}

@@ -25,6 +25,7 @@ ERR = {
     "404": (404, {"error": {"message": "The model does not exist", "code": "model_not_found"}}, {}),
     # chi può conservare i testi o usarli per addestrare risponde solo se lo permettono la richiesta e l'account (state["vieta"])
     "privacy": (404, {"error": {"message": "No endpoints found matching your data policy (Free model training). Configure: https://openrouter.ai/settings/privacy", "code": 404}}, {}),
+    "cieco": (404, {"error": {"message": "No endpoints found that support image input", "code": 404}}, {}),
     "pieno": (429, {"error": {"message": "Provider returned error", "code": 429, "metadata": {
         "raw": "z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly.", "limit_source": "upstream_provider_shared_pool"}}}, {"Retry-After": "1"}),
     "al minuto": (429, {"error": {"message": "Rate limit exceeded: free-models-per-min.", "code": 429}}, {"X-RateLimit-Limit": "20", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "tra 2 s"}),
@@ -38,11 +39,22 @@ GREZZO = "RAGIONAMENTO: lo studente comincia ora. Devo salutarlo e fargli la pri
 
 def make(key: str, models: list[str]):
     # meta: {modello: altri campi dell'elenco}; vieta: l'account non permette i modelli gratuiti che si addestrano; keys: quante volte si è letto /key
-    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}, "vieta": False, "keys": 0}
+    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}, "vieta": False, "keys": 0, "asks": [], "paths": [], "wait": 0}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
+
+        def end_headers(self):  # come i servizi veri: rispondono anche a una pagina di un altro sito
+            self.send_header("Access-Control-Allow-Origin", "*")
+            super().end_headers()
+
+        def do_OPTIONS(self):
+            state["asks"].append(self.headers.get("Access-Control-Request-Headers") or "")
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", "authorization, content-type")
+            self.end_headers()
 
         def _json(self, code, obj, headers=None):
             b = json.dumps(obj).encode()
@@ -62,12 +74,14 @@ def make(key: str, models: list[str]):
 
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
+            state["paths"].append(self.path)
             if u.path == "/auth":  # la pagina di OpenRouter: qui lo studente autorizza subito e torna indietro con il codice
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
                 code = f"codice-{len(state['logins']) + 1}"
                 state["logins"][code] = q
                 self.send_response(302)
-                self.send_header("Location", q["callback_url"] + "?code=" + code)
+                back = q["callback_url"]
+                self.send_header("Location", back + "?error=access_denied" if state["mode"] == "rifiuta" else back + ("&" if "?" in back and state["mode"] != "?code" else "?") + "code=" + code)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -86,6 +100,7 @@ def make(key: str, models: list[str]):
                 self._json(200, {"data": [{"id": m, **state["meta"].get(m, {})} for m in models]})
 
         def do_POST(self):
+            state["paths"].append(self.path)
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}")
             if self.path.endswith("/auth/keys"):
@@ -96,23 +111,33 @@ def make(key: str, models: list[str]):
                 return self._json(200, {"key": state["key"], "user_id": "u1"})
             if not self._auth():
                 return
-            msgs = body.get("messages", [])
+            msgs, imgs = [dict(m) for m in body.get("messages", [])], []
+            for m in msgs:  # testo e immagini nello stesso messaggio, come nelle API vere
+                if isinstance(m["content"], list):
+                    imgs += [x["image_url"]["url"] for x in m["content"] if x["type"] == "image_url"]
+                    m["content"] = "".join(x["text"] for x in m["content"] if x["type"] == "text")
+            if not all(base64.b64decode(u.removeprefix("data:image/png;base64,"), validate=True).startswith(b"\x89PNG") for u in imgs):
+                return self._json(400, {"error": {"message": "Invalid image", "code": 400}})
             system = "".join(m["content"] for m in msgs if m["role"] == "system")
             text = "\n".join(m["content"] for m in msgs if m["role"] != "system")
             state["calls"].append({"model": body.get("model"), "models": body.get("models"), "provider": body.get("provider"), "json": body.get("response_format"),
-                                   "effort": body.get("reasoning_effort"), "reasoning": body.get("reasoning"), "chars": len(system) + len(text), "text": text})
+                                   "effort": body.get("reasoning_effort"), "reasoning": body.get("reasoning"), "chars": len(system) + len(text), "text": text, "images": len(imgs)})
             # come OpenRouter con «models»: il primo che va risponde
             names = body.get("models") or [body.get("model")]
             modes = [state["mode"] if state["mode"] != "ok" else state["per"].get(m, "ok") for m in names]
             if (body.get("provider") or {}).get("data_collection") == "allow" and not state["vieta"]:
                 modes = ["ok" if m == "privacy" else m for m in modes]
+            sees = lambda m: "image" in ((state["meta"].get(m) or {}).get("architecture") or {}).get("input_modalities", [])
+            if imgs:
+                modes = [mode if sees(m) else "cieco" for m, mode in zip(names, modes)]
             k = next((i for i, m in enumerate(modes) if m not in ERR), len(names) - 1)
             mode, model = modes[k], names[k]
             if mode == "nojson" and (body.get("response_format") or body.get("reasoning_effort") or body.get("reasoning")):
                 return self._json(400, {"error": {"message": "response_format json_object is not supported by this model"}})
             if mode in ERR:
                 return self._json(*ERR[mode])
-            out = respond(system, text, 0)
+            time.sleep(state["wait"])
+            out = respond(system, text, len(imgs))
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()

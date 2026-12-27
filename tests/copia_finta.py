@@ -1,0 +1,82 @@
+"""Un archivio finto e completo, con chiavi e accessi finti in ogni posto dove possono stare: serve ai collaudi delle copie, nel programma e nel sito."""
+import isola  # noqa: F401  (per primo)
+import copy
+import hashlib
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from vv import attesa, copia, server  # noqa: E402
+
+KEYS = {"geminiKey": "AIzaFINTA-0123456789abcdef", "groqKey": "gsk_FINTA0123456789abcdef", "openrouterKey": "sk-or-v1-FINTA0123456789", "azureKey": "FINTAazure0123456789abcdef012345"}
+TOKEN = "eyJFINTO.accesso-chatgpt.0123456789"
+DAY = 86_400_000
+T0 = 1_760_000_000_000
+
+
+def app():
+    root = Path(tempfile.mkdtemp(prefix="vv-copia-"))
+    for d in ("materiali", "figure", "sessioni", "backup", "ai-lavoro"):
+        (root / d).mkdir()
+    return server.App(root)
+
+
+png = lambda tag: b"\x89PNG\r\n\x1a\n" + hashlib.sha256(tag.encode()).digest() * 40
+
+
+def topic(tid, **more):
+    return {"id": tid, "subjectId": "s1", "materialId": "m1", "materials": ["m1"], "src": "materiale", "title": f"Argomento {tid}", "summary": "s", "points": ["uno", "due"],
+            "questions": ["q"], "links": [], "figures": [], "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [],
+            "at": T0, "sources": {"uno": {"material": "m1", "page": 3, "quote": "àèì «x» 🫀", "found": True}}, **more}
+
+
+def fill(a):
+    """Quello che ha uno studente dopo un po' d'uso, con chiavi e accessi (finti) in ogni posto dove possono stare."""
+    s = a.store
+    s.put("subjects", {"id": "s1", "name": "Fisiologia", "notes": "Chiede i grafici", "style": "severo", "at": T0, "exam": "2027-02-01", "real": ["Domanda vera?"],
+                       "realLinks": {"k1": {"t": ["t1"], "asked": 1}}, "realSeen": {"t1": "x"}, "groups": {"t1": "Cuore"}, "view": "lezione"})
+    s.put("subjects", {"id": "s2", "name": "Anatomia", "notes": "", "style": "equilibrato", "at": T0 + 1})
+    s.put("materials", {"id": "m1", "subjectId": "s1", "name": "Dispensa", "kind": "pdf", "pages": 3, "chars": 90, "figures": 2, "at": T0, "analyzedAt": T0 + 5, "topicCount": 2,
+                        "warnings": [], "digest": "abc", "lessons": {"list": [{"k": "l1", "name": "Lezione 1", "page": 1, "at": 0}, {"k": "l2", "name": "Lezione 2", "page": 2, "at": 0}], "hand": True}})
+    s.put("topics", topic("t1", mastery=70, attempts=2, last=7, lastAt=T0 + DAY, due="2026-01-02", interval=3, gaps=["due"], hist=[[1, 7]], asked={"q1": 5}, figures=["f1"]))
+    s.put("topics", topic("t2"))
+    for k in (1, 2):
+        (a.root / "figure" / f"m1-p{k}.png").write_bytes(png(f"f{k}"))
+        s.put("figures", {"id": f"f{k}", "materialId": "m1", "subjectId": "s1", "page": k, "file": f"m1-p{k}.png", "w": 10, "h": 10, "kind": "immagine", "caption": "", "context": "",
+                          "useful": True, "title": f"Grafico {k}", "desc": "assi", "questions": [], "at": T0})
+    (a.root / "materiali" / "m1.txt").write_text("Il ciclo cardiaco è …", "utf-8")
+    (a.root / "materiali" / "m1.pagine.json").write_text(json.dumps(["pagina 1", "pagina 2", "pagina 3"]), "utf-8")
+    (a.root / "materiali" / "m1.segni.json").write_text("{}", "utf-8")
+    (a.root / "materiali" / "m1.pdf").write_bytes(b"%PDF-1.7 il file originale")
+    s.put_session({"id": "x1", "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "at": T0 + DAY, "report": {"voto": 27}, "items": [{"who": "stu", "text": "la mia risposta"}]})
+    s.set_current({"id": "x9", "subjectId": "s1", "items": [], "cfg": {"mode": "esame"}})
+    s.update_settings({**KEYS, "provider": "groq", "openrouterTry": {"state": "FINTOstato0123456789", "verifier": "FINTOverifier0123456789"}, "azureRegion": "westeurope",
+                       "tts": False, "rate": 1.25, "autoSend": False, "tier": "default", "hideDays": True, "claudeAuth": {"x": "FINTAimpronta"}, "voice": "Voce di questo PC"})
+    (a.root / "chatgpt").mkdir(exist_ok=True)
+    (a.root / "chatgpt" / "accesso.json").write_text(json.dumps({"access_token": TOKEN}), "utf-8")
+    return a
+
+
+def save(a) -> bytes:
+    out = io.BytesIO()
+    attesa.run(copia.write(a, out))
+    return out.getvalue()
+
+
+def load(a, data):
+    return attesa.run(copia.load(a, data))
+
+
+def dump(a) -> dict:
+    """Tutto quello che si vede, senza le impostazioni."""
+    s = a.store
+    texts = {p.name: p.read_text("utf-8") for p in (a.root / "materiali").iterdir() if p.suffix != ".pdf"}
+    return copy.deepcopy({**{c: dict(sorted(s.data[c].items())) for c in ("subjects", "materials", "topics", "figures")}, "sessions": dict(sorted(s.sessions.items())), "current": s.current,
+                          "texts": texts, "figure": {p.name: p.read_bytes() for p in (a.root / "figure").iterdir()}})
+
+
+def same(x, y):
+    return ", ".join(k for k in x if x[k] != y[k])

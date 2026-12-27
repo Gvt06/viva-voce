@@ -1,7 +1,7 @@
 """I dati nel sito: restano anche se la pagina si chiude di colpo; i file letti nel browser danno le stesse cose del programma per computer;
 una lettura interrotta riprende; con lo spazio finito non si perde e non si rovina niente; due schede non si pestano i piedi.
 Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio]"""
-from sito_base import ROOT, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
+from sito_base import ROOT, big_pdf, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
 import hashlib
 import json
 import sys
@@ -16,24 +16,6 @@ from vv import ingest, lezioni
 WHICH, *PARTS = [*sys.argv[1:], "chromium"][:max(1, len(sys.argv) - 1)]
 KEY = "sk-or-v1-0123456789abcdefFINTA"
 BASE = {"id": "s1", "name": "Fisiologia", "notes": "", "style": "equilibrato", "at": 1}
-
-
-def big_pdf(n: int) -> bytes:
-    """Tante pagine con testo, un grafico ogni quattro e una lezione ogni dodici."""
-    doc = pymupdf.open()
-    for i in range(n):
-        p = doc.new_page(width=595, height=842)
-        head = f"Lezione {i // 12 + 1} - Argomento numero {i // 12 + 1}" if i % 12 == 0 else f"Pagina {i + 1}"
-        for k, line in enumerate([head, *(f"Riga {i}.{k}: il docente spiega con calma e porta molti esempi presi dalla vita." for k in range(24))]):
-            p.insert_text((40, 40 + 14 * k), line, fontsize=16 if k == 0 and i % 12 == 0 else 10)
-        if i % 4 == 0:
-            sh = p.new_shape()
-            for k in range(30):
-                sh.draw_line((60 + 14 * k, 700 - (k * 37 + i * 11) % 180), (74 + 14 * k, 700 - ((k + 1) * 37 + i * 11) % 180))
-            sh.draw_rect((55, 500, 520, 710))
-            sh.finish(color=(0.1, 0.2, 0.7), width=2)
-            sh.commit()
-    return doc.tobytes(deflate=True)
 
 
 def on_pc(name: str, data: bytes) -> dict:
@@ -120,15 +102,15 @@ def resume(page, url, folder):
     data = big_pdf(260)
     (folder / "grosso.pdf").write_bytes(data)
     page.evaluate("""async url => { const b = await (await fetch(url)).blob(); window.seen = [];
-      VV_SITE.on = m => { if (m.pagina) seen.push(m.pagina); };
-      VV_NET('/api/upload?subject=s1&name=grosso.pdf', {method: 'POST', body: new File([b], 'grosso.pdf')}).catch(() => {}); }""", url + "grosso.pdf")
+      addEventListener('vv', ({detail: m}) => { if (m.pagina) seen.push(m.pagina); });
+      const path = '/api/upload?subject=s1&name=grosso.pdf', key = await VV_SITE.keep(new File([b], 'grosso.pdf'), path);
+      VV_NET(path, {method: 'POST', key}).catch(() => {}); }""", url + "grosso.pdf")
     until(lambda: page.evaluate("seen.length"), "le prime pagine lette")
     page.reload()  # come se il telefono avesse chiuso la pagina
-    left = page.evaluate("new Promise(ok => { const old = VV_SITE.on; VV_SITE.on = m => { if (m.pronto) ok(m.pronto); }; })")
-    done = page.evaluate("async k => (await DB.get('arrivi', k + '/letto'))?.length || 0", left[0] if left else "")
-    ok(len(left) == 1 and done > 1000, f"alla riapertura c'è una lettura da riprendere ({len(left)}, {done} byte già pronti)")
-    got = page.evaluate("""async k => { window.seen = []; VV_SITE.on = m => { if (m.pagina) seen.push(m.pagina); };
-      const r = await VV_NET((await DB.get('arrivi', k)).path, {method: 'POST', key: k}); return [r.status, await r.json(), seen]; }""", left[0])
+    left = page.evaluate("VV_SITE.left")
+    done = page.evaluate("async k => (await DB.get('arrivi', k + '/pagina'))[0]", left[0]["key"])
+    ok(len(left) == 1 and done > 5, f"alla riapertura c'è una lettura da riprendere, da pagina {done}")
+    got = page.evaluate("""async ({key, path}) => { const r = await VV_NET(path, {method: 'POST', key}); return [r.status, await r.json()]; }""", left[0])
     diff = same(on_pc("grosso.pdf", data), in_site(page, got[1])) if got[0] == 200 else got[1]
     ok(got[0] == 200 and not diff, f"260 pagine lette in due volte: uguali al computer {diff}")
     ok(page.evaluate("DB.keys('arrivi')") == [], "finita la lettura il file messo da parte si toglie")
@@ -164,11 +146,15 @@ def full(page, url, out):
 
 
 def two_tabs(ctx, page, url):
+    """Dove il browser non sa tenere una scheda per volta (senza Web Locks: con, vedi sito_pagina.py)."""
+    page.add_init_script("delete Navigator.prototype.locks")
+    page.reload()
     call(page, "GET", "/api/state")
+    ctx.add_init_script("delete Navigator.prototype.locks")
     other = data_page(ctx, url)
     st, _ = call(other, "PUT", "/api/doc/subjects/s4", {**BASE, "id": "s4", "name": "Dalla seconda"})
     st1, got = call(page, "PUT", "/api/doc/subjects/s5", {**BASE, "id": "s5", "name": "Dalla prima"})
-    ok(st == 200 and st1 == 507 and got["code"] == "elsewhere", f"due schede: scrive solo l'ultima aperta, l'altra lo dice ({st}, {st1} {got.get('code')})")
+    ok(st == 200 and st1 == 409 and got["code"] == "elsewhere", f"due schede: scrive solo l'ultima aperta, l'altra lo dice ({st}, {st1} {got.get('code')})")
     other.reload()
     ids = {s["id"] for s in call(other, "GET", "/api/state")[1]["subjects"]}
     ok("s4" in ids and "s5" not in ids, "niente dati mescolati")

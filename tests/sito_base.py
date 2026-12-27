@@ -12,6 +12,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import pymupdf
+from playwright.sync_api import Error as PageError
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,12 +22,23 @@ import costruisci  # noqa: E402
 import servi  # noqa: E402
 
 FAILS: list[str] = []
+PATHS: list[str] = []  # quello che le pagine hanno chiesto al sito
+DOWN = threading.Event()  # il sito non risponde: come senza rete, ma uguale in tutti i browser
 
 
 def ok(c, m):
     print(("  ok: " if c else "  FAIL: ") + m, flush=True)
     if not c:
         FAILS.append(m)
+
+
+class Seen(servi.Handler):
+    def do_GET(self):
+        if DOWN.is_set():
+            self.close_connection = True
+            return
+        PATHS.append(self.path)
+        super().do_GET()
 
 
 @contextmanager
@@ -35,7 +48,7 @@ def site():
     out = costruisci.build(tmp / "sito")
     h = out / "_headers"  # le AI finte stanno su questo computer: solo nei collaudi la pagina può chiamarle
     h.write_text(re.sub(r"connect-src 'self'", "connect-src 'self' http://127.0.0.1:*", h.read_text("utf-8")), "utf-8")
-    srv = servi.serve(out)
+    srv = servi.serve(out, handler=Seen)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{srv.server_address[1]}/app/", out
@@ -61,7 +74,9 @@ def browser(name: str = "chromium", **opts):
 def watch(page) -> list[str]:
     """Gli errori della pagina e degli aiutanti: alla fine non ce ne devono essere. In Safari una pagina chiusa mentre carica dà «access control checks»."""
     bad: list[str] = []
-    note = lambda kind, text: None if "access control checks" in text or "Load failed" in text else bad.append(f"{kind}: {text[:300]}")
+    # Safari scrive tra gli errori anche le risposte 401 e 429 delle AI finte
+    fine = re.compile(r"access control checks|Load failed|Failed to load resource: the server responded with a status of 4(01|29)")
+    note = lambda kind, text: None if fine.search(text) else bad.append(f"{kind}: {text[:300]}")
     page.on("pageerror", lambda e: note("errore", str(e)))
     page.on("console", lambda m: note(m.type, m.text) if m.type == "error" or m.text.startswith("lettore") else None)
     return bad
@@ -90,10 +105,33 @@ def until(fn, what: str, secs: float = 60):
     """fn() finché dà qualcosa. Non wait_for_function di Playwright: usa eval, che la CSP del sito vieta."""
     stop = time.time() + secs
     while time.time() < stop:
-        if x := fn():
-            return x
+        try:
+            if x := fn():
+                return x
+        except PageError as e:  # la pagina sta cambiando: si guarda tra un momento
+            if "context was destroyed" not in str(e) and "navigat" not in str(e):
+                raise
         time.sleep(0.15)
     raise AssertionError(f"non è successo in {secs:.0f} s: {what}")
+
+
+def big_pdf(n: int, sheets: bool = False) -> bytes:
+    """Tante pagine con testo, un grafico ogni quattro e una lezione ogni dodici. sheets: ogni lezione ha una riga che per l'AI finta è un argomento."""
+    doc = pymupdf.open()
+    for i in range(n):
+        p = doc.new_page(width=595, height=842)
+        head = f"Lezione {i // 12 + 1} - Argomento numero {i // 12 + 1}" if i % 12 == 0 else f"Pagina {i + 1}"
+        extra = [f"§L Argomento numero {i // 12 + 1} :: punto primo del {i // 12 + 1}; punto secondo del {i // 12 + 1}"] if sheets and i % 12 == 0 else []
+        for k, line in enumerate([head, *extra, *(f"Riga {i}.{k}: il docente spiega con calma e porta molti esempi presi dalla vita." for k in range(24))]):
+            p.insert_text((40, 40 + 14 * k), line, fontsize=16 if k == 0 and i % 12 == 0 else 10)
+        if i % 4 == 0:
+            sh = p.new_shape()
+            for k in range(30):
+                sh.draw_line((60 + 14 * k, 700 - (k * 37 + i * 11) % 180), (74 + 14 * k, 700 - ((k + 1) * 37 + i * 11) % 180))
+            sh.draw_rect((55, 500, 520, 710))
+            sh.finish(color=(0.1, 0.2, 0.7), width=2)
+            sh.commit()
+    return doc.tobytes(deflate=True)
 
 
 def end():
