@@ -4,6 +4,8 @@ Simulatore d'esame orale per studenti di Medicina. Legge PDF, immagini, Word e t
 
 È un programma locale: un server Python con stdlib + PyMuPDF + python-docx, e un'interfaccia web senza build, aperta in una finestra di Chrome (Edge se Chrome manca: la sua dettatura in Italia dal 2026 spesso non trascrive). I testi dell'interfaccia e i prompt sono in italiano.
 
+Lo stesso codice (`vv/` e `web/`) fa anche il **sito**, da telefono e PC: Python gira dentro il browser (Pyodide), i dati stanno nel browser, nessun server. In `sito/` c'è solo quello che lì è diverso. Non è ancora online: metterlo online lo decide Gaetano.
+
 Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` su Mac. Python e le librerie sono già dentro.
 
 ## Comandi
@@ -22,6 +24,10 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
   - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
   - Per i tempi dell'interfaccia (apertura, cambio schermata, avvio dell'interrogazione): `uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/misura_tempi.py`. Gli ultimi valori sono in `docs/STORICO.md`.
+- **Sito:** `python sito/costruisci.py` lo prepara in `dist-sito/` (la prima volta scarica librerie e modelli in `build/sito`, con impronte fisse; `--senza-pacchi` lascia fuori voce e trascrizione). `python sito/servi.py` lo apre su http://127.0.0.1:8790/ con le stesse intestazioni di Cloudflare Pages.
+  - Collaudi: `uv run tests/run_all.py --sito chromium` (o `webkit`, `firefox`; la prima volta `playwright install webkit firefox`). Un file `tests/sito_*.py` per argomento, la base è `tests/sito_base.py`. Costruiscono il sito in una cartella temporanea e non possono chiamare le AI vere.
+  - `tests/test_attesa.py --sospesa` fa girare il motore sul PC come nel sito, con un filo solo.
+  - A mano, con i pacchetti veri di `dist-sito`: `tests/voce_vera.py`.
 - **Eseguibile:** `python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build`.
   - Va lanciato sul sistema di destinazione, con pyinstaller, `pymupdf<2` e python-docx installati.
   - Per provarlo: `python packaging/smoke_test.py <eseguibile> tests/fixtures/prova_grafici.pdf`.
@@ -50,6 +56,10 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vv/chatgpt.py` | ChatGPT con «Sign in with ChatGPT» (guida ufficiale di OpenAI per app open source e locali): registrazione dinamica (`dynamic_agent_client`), PKCE, ritorno su `127.0.0.1:1455/auth/callback` (porta variabile), controllo dell'`id_token` con il JWKS (RS256 con la sola stdlib), permesso `chatgpt.tokens.use.direct`. Token solo in `~/VivaVoce/chatgpt/accesso.json` (0600), mai in `dati.json`, nel registro o nella pagina. Richieste a `/v1/responses` con `store: false` e `stream: true`. Rotte `/api/chatgpt/login`, `/logout`, `/seen`. Sostituisce Codex dalla 1.5.0 |
 | `vv/domande.py` | Domande vere da file e da link Google, solo in anteprima (`/api/real/file`, `/api/real/google`, `App.real_from`): PDF, Word, testo, CSV, Excel (zip e XML della libreria standard, con limiti), PNG e JPG. Un elenco già pronto si legge senza AI; altrimenti l'AI estrae e il server tiene solo le domande ritrovate nel file (`_qnorm`). Toglie i nomi (`strip_names`, `FIRST_NAMES`). Non conserva nulla del file. `VIVAVOCE_GOOGLE_BASE` vale solo su 127.0.0.1, per il Google finto dei collaudi |
 | `vv/azure.py` | Voce naturale Azure AI Speech (Isabella, Diego) con la chiave e la regione dello studente, via REST (`/api/azure/parla`). Conta i caratteri del mese e si ferma a 500.000 (livello gratuito F0), anche con una risorsa a pagamento. Facoltativa dalla 1.6.0. Nella pagina la voce scelta ripiega frase per frase: Azure, Edge, Kokoro (se scaricata), browser (`voiceChain`, `kvSpeak`, `edSpeak`) |
+| `vv/copia.py` | «Salva una copia» e «Carica una copia»: lo stesso file per programma e sito. Entra solo quello che è elencato lì per nome (mai chiavi, accessi, cartelle, file originali). Caricarla aggiunge e non toglie niente; si controlla tutta prima di scrivere, e se qualcosa va storto torna com'era |
+| `vv/attesa.py` | Rete, pause, lavori lunghi, thread, lettura dei file: l'unico punto dove programma e sito sono diversi. Nel codice in comune si aspetta solo da qui (`await attesa.…`), mai con un lock preso |
+| `sito/` | Il sito. `costruisci.py` mette tutto insieme; `ponte.js` prende il posto della rete (`VV_NET`) e passa le richieste a `nucleo.js` e `nucleo.py`, l'aiutante sempre acceso che fa girare `vv/`; `lettore.js` e `lettore.py` leggono un file e poi si spengono (la memoria di PyMuPDF non si restituisce); `db.js` è l'archivio (IndexedDB); `sw.js` lo fa aprire senza rete e tiene insieme i file della stessa versione; `pagina.js` gli avvisi solo del sito; `voce.js` con i `*-lavoro.mjs` la voce e la trascrizione da scaricare (`pacchi.py`, `riduci.py`); `_headers` CSP e isolamento |
+| `sito/ingresso/` | La pagina che si apre dal QR (`/`), con «Prova una domanda» (`domande.js`, contenuti nostri, niente AI), i download, la privacy e le licenze. I segnaposti `__VV_…__` li riempie `front()` in `costruisci.py`. Le voci in `audio/` sono fatte con Supertonic: se cambi una domanda vanno rifatte |
 | `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`) |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
 | `.github/workflows/costruisci.yml` | Collaudi separati per Windows, Mac e Linux. Poi eseguibili, prova, installatore (installato, provato e disinstallato su Windows) e `.dmg`. A ogni push su `main` pubblica la Release della `VERSION` corrente: prima il Setup per Windows, poi i `.dmg` Apple Silicon e Intel appena pronti. I `.dmg` non aspettano `collaudo-mac`. `rilancia.yml` rilancia da solo i job annullati (nessun server Mac), fino a 8 tentativi; non rilancia se un job è fallito davvero o se c'è un push più recente |
@@ -122,6 +132,12 @@ Versione pubblicata: **1.7.0**. Pronta sul ramo `lavoro-in-corso`, da provare: 1
 A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo. Avviato a mano su un altro ramo («Run workflow») il workflow collauda e costruisce senza pubblicare.
 
 ## Regole da rispettare
+
+- **Sito**:
+  - Mai chiedere lì l'accesso a Claude o ChatGPT: solo OpenRouter e Groq. Le chiavi restano nel browser: mai in indirizzi, registri, copie o segnalazioni.
+  - Un collaudo che passa sul PC non basta: `vv/` e `web/` girano anche lì. Dopo una modifica lancia anche `--sito chromium`.
+  - Ogni scrittura si conferma alla pagina solo quando è nell'archivio. Nessun file può superare 25 MB.
+  - `light-dark()` nello stile solo in `:root` (`old_phones` in `costruisci.py` lo traduce per gli iPhone meno recenti).
 
 - **Claude Code**:
   - Si usa solo il `claude` ufficiale, installato con l'installer di Anthropic e collegato dall'utente con il proprio account, tramite `claude auth login` nel suo terminale.

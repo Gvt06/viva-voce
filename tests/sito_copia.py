@@ -9,6 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import fake_openai
 from copia_finta import DAY, KEYS, T0, app, dump, fill, load, same, save
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
@@ -123,11 +124,13 @@ def faults(ctx, url, out):
     ok(len(page.evaluate("DB.keys('figure')")) == 47, "con lo spazio la stessa copia entra tutta")
 
 
+obase, _ = fake_openai.start("un'altra chiave", [])  # nessuna AI pronta: da sola collegherebbe le domande d'esame agli argomenti, e i dati cambierebbero
 with site() as (URL, OUT):
     print(f"copie nel sito, {WHICH}")
     for name, fn in (("giro", trip), ("guasti", faults)):
         if not PARTS or name in PARTS:
             with browser(WHICH, accept_downloads=True) as ctx:
                 ctx.set_default_timeout(35000)
+                ctx.add_init_script(f"window.VV_ENV = {json.dumps({'VIVAVOCE_OPENROUTER_BASE': obase})}")
                 fn(ctx, URL, OUT)
 end()

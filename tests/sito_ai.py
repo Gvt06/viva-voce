@@ -114,6 +114,7 @@ def both(page, url):
     page.goto(url)
     ready(page)
     topics(page)
+    call(page, "DELETE", "/api/current")  # l'interrogazione lasciata a metà dalla prova di prima
     call(page, "PUT", "/api/settings", {"groqKey": GROQ_KEY, "openrouterKey": OR_KEY, "tts": False, "micChecked": True, "onboarded": True})
     page.goto(url)
     until(lambda: "AI:" in page.inner_text("#ai-chip"), "un'AI è pronta")
@@ -139,7 +140,6 @@ def fallback(page, url, bad):
     page.click("[data-act=resume]")
     said(page, 3, "dopo la ripresa")
     ok("La mia seconda risposta." in page.inner_text("#ss-log") and page.inner_text("#ss-log").count("La mia seconda risposta.") == 1, "riparte dallo stesso punto, senza rifare la risposta")
-    call(page, "DELETE", "/api/current")
     both(page, url)
     exam(page); said(page, 1)
     groq["mode"] = "giù"

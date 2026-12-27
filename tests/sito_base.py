@@ -26,6 +26,11 @@ PATHS: list[str] = []  # quello che le pagine hanno chiesto al sito
 DOWN = threading.Event()  # il sito non risponde: come senza rete, ma uguale in tutti i browser
 
 
+# tutto l'elemento è sullo schermo, e niente gli sta sopra
+seen = lambda page, q: page.evaluate("""q => { const e = document.querySelector(q), r = e.getBoundingClientRect(); if (!r.width || r.top < 0 || r.bottom > innerHeight + 1) return false;
+  const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && (e === top || e.contains(top)); }""", q)
+
+
 def ok(c, m):
     print(("  ok: " if c else "  FAIL: ") + m, flush=True)
     if not c:

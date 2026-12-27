@@ -6,6 +6,7 @@
 
     uv run tests/run_all.py            # la prima volta: uv run --with playwright==1.63.0 playwright install chromium
     uv run tests/run_all.py --no-ui    # senza il collaudo dell'interfaccia nel browser
+    uv run tests/run_all.py --sito webkit   # il sito invece del programma: chromium, webkit (Safari) o firefox
     uv run tests/run_all.py --solo domande --solo chatgpt   # solo i collaudi con quel pezzo nel nome del file
     uv run tests/run_all.py --breve    # solo esito ed errori; tutto il resto nel registro, di cui stampa il percorso
 """
@@ -59,6 +60,19 @@ if "--no-ui" not in sys.argv:
     steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
     steps.append(("argomenti per lezione: 600 pagine, 400 schede", ["e2e_lezioni.py", shots]))
     steps.append(("tanti file, correzioni delle lezioni, pacchetto", ["e2e_tanti_file.py", shots]))
+if "--sito" in sys.argv:
+    b = (sys.argv[sys.argv.index("--sito") + 1:] or [""])[0]
+    if b not in ("chromium", "webkit", "firefox"):
+        sys.exit("Quale browser? --sito chromium, --sito webkit oppure --sito firefox")
+    steps = [(f"sito in {b}: {title}", [f"sito_{name}.py", b]) for name, title in [
+        ("dati", "materiali letti come sul computer, ripresa, spazio finito, due schede"),
+        ("ai", "chiavi al sicuro, passaggio all'altra AI, rete che cade"),
+        ("uso", "PDF, analisi, interrogazione, verbale, domande degli esami"),
+        ("pagina", "senza rete, versione nuova, due schede, avvisi"),
+        ("copia", "copie di sicurezza, anche rovinate"),
+        ("voce", "voce del docente: scaricata, del dispositivo, audio bloccato"),
+        ("microfono", "risposte a voce, microfono muto o negato"),
+        ("telefono", "telefono piccolo")]]
 solo = [a for i, a in enumerate(sys.argv[1:], 1) if sys.argv[i - 1] == "--solo"]
 if solo:
     picked = [st for st in steps if any(n.lower() in st[1][0].lower() for n in solo)]
@@ -92,6 +106,6 @@ for title, (script, *args) in steps:
 print("\n" + ("TUTTO OK" if not failed else "FALLITI: " + ", ".join(failed)))
 if brief:
     print("Registro completo:", log)
-if "--no-ui" not in sys.argv and not solo or any(st[1][0].startswith("e2e") for st in steps):
+if "--no-ui" not in sys.argv and "--sito" not in sys.argv and not solo or any(st[1][0].startswith("e2e") for st in steps):
     print("Screenshot dell'interfaccia:", shots)
 sys.exit(1 if failed else 0)

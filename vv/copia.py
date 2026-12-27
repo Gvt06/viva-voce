@@ -2,7 +2,8 @@
 bene nel programma e nel sito.
 
 Mai una chiave, un accesso o una cartella: entra solo quello che si elenca qui. Caricarla aggiunge e non toglie niente: di un file vale
-l'analisi più recente, di un argomento il progresso più recente. Si controlla tutta prima di scrivere; se qualcosa va storto torna com'era.
+l'analisi più recente (più gli argomenti già studiati dell'altra), di un argomento il progresso più recente. Si controlla tutta prima di
+scrivere; se qualcosa va storto torna com'era.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import time
 import zipfile
 import zlib
 
-from . import attesa
+from . import attesa, segnala
 from .ai import AIError
 from .nome import NOME
 from .store import COLLS, atomic_write, remove
@@ -24,21 +25,24 @@ NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
 ID = re.compile(r"^[\w.~@+-]{1,80}$", re.A)
 BATCH = 20                  # grafici per volta: nel sito passano dalla memoria del telefono
 FIG_MAX = 20 * 1024 ** 2
+ONE_MAX = 100 * 1024 ** 2   # un file della copia: compresso può sembrare piccolissimo, e poi riempire la memoria
 ALL_MAX = 4 * 1024 ** 3
 PROGRESS = ("mastery", "attempts", "last", "lastAt", "due", "interval", "gaps", "hist")
 NOT_ONE = f"Questo file non è una copia di {NOME}."
 BROKEN = "Questa copia è rovinata o incompleta: non ho cambiato niente. Prova a scaricarla o a copiarla di nuovo."
 NUM = (int, float)
-TYPES = {  # quello che la pagina si aspetta: un campo di un altro tipo si scarta, così una copia strana non la blocca
+MARK = {"who": str, "text": str, "score": NUM, "ok": [str], "miss": [str], "wrong": [str], "model": str, "secs": NUM}
+REPORT = {"voto": NUM, "giudizio": str, "forza": [str], "ripasso": [str], "espo": [str], "domande": [str], "args": [{"title": str, "score": NUM, "comment": str, "gaps": [str]}]}
+TYPES = {  # quello che la pagina si aspetta (vedi _fits): un campo di un'altra forma si scarta, così una copia strana non la blocca
     "subjects": {"name": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": list, "realLinks": dict, "realSeen": dict, "groups": dict},
     "materials": {"subjectId": str, "name": str, "kind": str, "digest": str, "chars": NUM, "pages": NUM, "figures": NUM, "at": NUM, "analyzedAt": NUM,
-                  "topicCount": NUM, "warnings": list, "lessons": dict, "segStarts": list, "seenTopics": list, "linkedTopics": list},
+                  "topicCount": NUM, "warnings": list, "lessons": {"list": [{"k": str, "name": str, "page": NUM, "at": NUM}]}, "segStarts": list, "seenTopics": list, "linkedTopics": list},
     "topics": {"subjectId": str, "materialId": str, "title": str, "summary": str, "src": str, "mastery": NUM, "attempts": NUM, "last": NUM, "lastAt": NUM, "due": str,
                "interval": NUM, "at": NUM, "materials": list, "points": list, "questions": list, "links": list, "figures": list, "gaps": list, "hist": list,
                "newPoints": list, "places": list, "sources": dict, "extra": dict, "asked": dict},
     "figures": {"subjectId": str, "materialId": str, "file": str, "title": str, "desc": str, "caption": str, "context": str, "kind": str, "page": NUM, "w": NUM,
                 "h": NUM, "at": NUM, "questions": list},
-    "sessions": {"subjectId": str, "subjectName": str, "mode": str, "at": NUM, "end": NUM, "items": list, "evals": list, "report": dict, "report2": dict},
+    "sessions": {"subjectId": str, "subjectName": str, "mode": str, "at": NUM, "end": NUM, "items": [MARK], "evals": [MARK], "report": REPORT, "report2": REPORT},
 }
 
 
@@ -94,7 +98,7 @@ def _check(z: zipfile.ZipFile) -> tuple[dict, dict]:
     infos = z.infolist()
     if "copia.json" not in z.namelist():
         raise ValueError(NOT_ONE)
-    if sum(i.file_size for i in infos) > ALL_MAX or len(infos) > 100_000:
+    if sum(i.file_size for i in infos) > ALL_MAX or len(infos) > 100_000 or any(i.file_size > ONE_MAX for i in infos):
         raise ValueError("Questa copia è troppo grande.")
     try:
         head = json.loads(z.read("copia.json"))
@@ -114,13 +118,21 @@ def _check(z: zipfile.ZipFile) -> tuple[dict, dict]:
     return head, _clean(docs)
 
 
+def _fits(v, shape) -> bool:
+    """[x]: un elenco di x. {campo: x}: un oggetto, e i campi che ci sono vanno bene. Altrimenti un tipo."""
+    if isinstance(shape, list):
+        return isinstance(v, list) and all(_fits(x, shape[0]) for x in v)
+    if isinstance(shape, dict):
+        return isinstance(v, dict) and all(v.get(k) is None or _fits(v[k], s) for k, s in shape.items())
+    return isinstance(v, shape) and not (shape is NUM and isinstance(v, bool))
+
+
 def _clean(docs: dict) -> dict:
     """{raccolta: {id: documento}}, solo con documenti che hanno senso."""
     out = {}
     for c, types in TYPES.items():
         rows = [d for d in docs[c] if isinstance(d, dict) and ID.match(str(d.get("id") or ""))]
-        out[c] = {d["id"]: {k: v for k, v in d.items() if v is None or k not in types or isinstance(v, types[k]) and not (types[k] is NUM and isinstance(v, bool))}
-                  for d in rows}
+        out[c] = {d["id"]: {k: v for k, v in d.items() if v is None or k not in types or _fits(v, types[k])} for d in rows}
     for d in out["materials"].values():
         d.pop("queued", None)  # un'analisi in attesa di là non parte da sola qui
     sids = out["subjects"]
@@ -152,13 +164,16 @@ async def load(app, data) -> dict:
             res = _join(app, z, names, head, theirs, made, before)
             await s.saved()
             return res
-        except (AIError, OSError):  # spazio finito: torna com'era
+        except Exception as e:  # spazio finito, o dati impossibili: torna com'era
             if before:
                 s.data, s.sessions, s.current = before
             for p in made:
                 remove(p)
             await s.saved()
-            raise
+            if isinstance(e, (AIError, OSError)):
+                raise
+            segnala.crash("copia")
+            raise ValueError(BROKEN) from None
 
 
 def _png(z, names: set, name: str) -> bytes:
@@ -170,29 +185,23 @@ def _join(app, z, names: set, head: dict, theirs: dict, made: list, before: list
     """Unisce e scrive, senza altre richieste in mezzo. made: i file scritti; before: com'erano i dati. Servono se non va a buon fine."""
     s = app.store
     with s.lock:
+        before += [dict(s.data), s.sessions, s.current]
         mine = {**{c: s.data[c] for c in COLLS}, "sessions": s.sessions}
         new = merge(mine, theirs)
-        before += [dict(s.data), s.sessions, s.current]
         texts = [(p, raw) for m in theirs["materials"] if new["materials"][m] is theirs["materials"][m] for p in _texts(s, m)
                  if f"materiali/{p.name}" in names and _readable(p.name, raw := z.read(f"materiali/{p.name}"))]
         fresh = [v for k, v in new["sessions"].items() if k not in s.sessions]
         if s.file.exists():  # sul computer
             atomic_write(app.root / "backup" / "prima-di-una-copia.json", json.dumps(s.data, ensure_ascii=False))
-        try:
-            s.data = {**s.data, **{c: new[c] for c in COLLS}}
-            s.sessions, s.current = new["sessions"], s.current or theirs["current"]
-            app.arrange()  # le lezioni e i posti si ricavano dai dati a ogni apertura: se non si riesce, la copia non va bene
-            for p, raw in [*texts, *((app.root / "sessioni" / f"{x['id']}.json", json.dumps(x, ensure_ascii=False)) for x in fresh)]:
-                made += [] if p.exists() else [p]
-                atomic_write(p, raw)
-            s.set_current(s.current)
-            give = head.get("impostazioni") if isinstance(head.get("impostazioni"), dict) else {}
-            s.update_settings({k: v for k, v in give.items() if k in SETTINGS and k not in s.settings and SETTINGS[k](v)})
-        except OSError:
-            raise
-        except Exception:
-            s.data, s.sessions, s.current = before
-            raise ValueError(BROKEN) from None
+        s.data = {**s.data, **{c: new[c] for c in COLLS}}
+        s.sessions, s.current = new["sessions"], s.current or theirs["current"]
+        app.arrange()  # le lezioni e i posti si ricavano dai dati a ogni apertura
+        for p, raw in [*texts, *((app.root / "sessioni" / f"{x['id']}.json", json.dumps(x, ensure_ascii=False)) for x in fresh)]:
+            made += [] if p.exists() else [p]
+            atomic_write(p, raw)
+        s.set_current(s.current)
+        give = head.get("impostazioni") if isinstance(head.get("impostazioni"), dict) else {}
+        s.update_settings({k: v for k, v in give.items() if k in SETTINGS and k not in s.settings and SETTINGS[k](v)})
         return {c: len(new[c]) - len(mine[c]) for c in ("subjects", "topics", "sessions", "figures")}
 
 
@@ -210,7 +219,8 @@ def merge(mine: dict, theirs: dict) -> dict:
     both = mine["materials"].keys() & theirs["materials"].keys()
     late = {m for m in both if when(theirs, m) > when(mine, m)}  # rianalizzati di là: valgono i loro argomenti e i loro grafici
     early = {m for m in both if when(theirs, m) < when(mine, m)}
-    pick = lambda c: {**{k: d for k, d in theirs[c].items() if d.get("materialId") not in early}, **{k: d for k, d in mine[c].items() if d.get("materialId") not in late}}
+    stays = lambda d, gone: d.get("materialId") not in gone or d.get("attempts")  # un argomento già studiato resta sempre
+    pick = lambda c: {**{k: d for k, d in theirs[c].items() if stays(d, early)}, **{k: d for k, d in mine[c].items() if stays(d, late)}}
     out = {"materials": {**theirs["materials"], **{k: d for k, d in mine["materials"].items() if k not in late}}, "figures": pick("figures"), "topics": pick("topics"),
            "sessions": {**theirs["sessions"], **mine["sessions"]}, "subjects": {**theirs["subjects"], **mine["subjects"]}}
     for k in mine["topics"].keys() & theirs["topics"].keys() & out["topics"].keys():

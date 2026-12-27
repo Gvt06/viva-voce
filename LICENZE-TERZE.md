@@ -25,6 +25,30 @@ Qui sotto c'è il software di altri che contiene o che scarica, con la sua licen
 | Dati di espeak-ng | GPL 3.0 o successiva | https://github.com/espeak-ng/espeak-ng |
 | Modello Kokoro-82M v1.0 | Apache 2.0 | https://huggingface.co/hexgrad/Kokoro-82M |
 
+## Dentro il sito
+
+I testi completi sono nella pagina «Codice e licenze» del sito (`sito/ingresso/licenze/`).
+
+| Componente | Licenza | Dove |
+|---|---|---|
+| Pyodide 0.29.5 | MPL 2.0 | https://github.com/pyodide/pyodide |
+| Python 3.13, typing_extensions | PSF License 2.0 | https://github.com/python/cpython |
+| PyMuPDF 1.28.2 e MuPDF (Artifex) | GNU AGPL 3.0 | https://github.com/pymupdf/PyMuPDF |
+| lxml 6.0.2 (con libxml2 e libxslt) | BSD 3-Clause (libxml2 e libxslt: MIT) | https://github.com/lxml/lxml |
+| python-docx 1.2.0 | MIT | https://github.com/python-openxml/python-docx |
+| Font Bricolage Grotesque | SIL Open Font License 1.1 | https://github.com/ateliertriay/bricolage |
+
+Scaricati solo se lo studente vuole:
+
+| Componente | Licenza | Dove |
+|---|---|---|
+| Modello Supertonic 3 (voce del docente), ridotto a 8 bit | BigScience Open RAIL-M, con limiti d'uso (allegato A) | https://huggingface.co/Supertone/supertonic-3 |
+| Codice di Supertonic | MIT | https://github.com/supertone-inc/supertonic |
+| Modello Whisper base (trascrizione), ridotto a 8 bit | Apache 2.0 | https://huggingface.co/onnx-community/whisper-base |
+| ONNX Runtime 1.31.1 | MIT | https://github.com/microsoft/onnxruntime |
+
+Le voci di «Prova una domanda», nella pagina di ingresso, sono state generate con Supertonic 3.
+
 ## Servizi esterni
 
 Non sono software distribuito con Viva voce. Ognuno ha le sue condizioni, che lo studente accetta con il proprio account: Anthropic (Claude Code), OpenAI (ChatGPT), Google (Gemini), Groq, OpenRouter, Microsoft (Edge, Azure AI Speech).

@@ -54,9 +54,9 @@
       opening.catch(() => { opening = null; });
       return opening;
     }
-    async function use(op, data, signal) {
+    async function use(op, data, signal, ms = WORK_MS) {
       if (down) throw new Error('fermo');
-      const go = () => send(op, data, WORK_MS, signal);
+      const go = () => send(op, data, ms, signal);
       try {
         await open();
         const out = await (fresh ? risky(go) : go());
@@ -137,7 +137,7 @@
     if (id === 'pronta') { p.open(); return reply({ok: true}); }
     try {
       if (id === 'parla') { const {text, voice} = JSON.parse(body); return new Response((await p.use('di', {text, voice}, signal)).wave, {headers: {'Content-Type': 'audio/wav'}}); }
-      return reply({text: await p.use('trascrivi', {sound: body}, signal)});
+      return reply({text: await p.use('trascrivi', {sound: body}, signal, WORK_MS + body.length / 8)});  // 16 campioni sono un millesimo di secondo: il doppio della registrazione, più un minuto
     } catch (e) {
       if (e.name === 'AbortError') throw e;
       return reply({error: 'La voce scaricata non risponde su questo dispositivo.', code: 'voce_errore'}, 503);

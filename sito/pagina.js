@@ -20,7 +20,7 @@
       `<b>Prima di iniziare, metti ${NAME} sulla schermata Home.</b> Tocca Condividi <span aria-hidden="true">(il quadrato con la freccia)</span>, poi «Aggiungi alla schermata Home», e apri ${NAME} da lì. Altrimenti Safari può cancellare le tue materie dopo 7 giorni senza uso.`,
       '', null, 'Continua in Safari'],
     voce: [() => { const a = app(); return a?.S.topics.size && !a.S.sess && !a.S.job && a.S.settings.tts && !a.S.settings.voiceTold && !a.kv.job && !a.kv.err && a.kvOffer(); },
-      () => `<b>Vuoi una voce più naturale per il docente?</b> Si scarica una volta sola, ${app().kv.mb} MB: meglio con il Wi-Fi. Poi funziona anche senza rete.`,
+      () => `<b>Vuoi una voce più naturale per il docente?</b> Si scarica una volta sola, ${app().kv.mb} MB: meglio con il Wi-Fi. Poi funziona anche senza rete. ${app().KV_TERMS}`,
       'Scarica', () => { app().saveSettings({voiceTold: true}, true); app().ACT.kvGet(); draw(); }, 'No, va bene così'],
     lento: [() => is.lento, `<b>Preparo ${NAME}…</b> La prima volta scarica circa 6 MB. Poi parte subito, anche senza rete.`]
   };
@@ -68,7 +68,7 @@
   addEventListener('vv', ({detail: m}) => {
     if (m.altrove) halt(`${NAME} è aperto in un'altra scheda`, 'Per non mescolare i dati lavora una scheda per volta.', 'Usa qui', () => SITE.take());
     if (m.altrove === false) stop.hidden = true;
-    if (m.guasto && m.guasto !== 'fermo') broken(m);
+    if (m.guasto) broken(m);
     if (m.pronto) { is.lento = false; clearTimeout(slow); stay(); }
     if (m.pagina) reading = Date.now();
     if (m.risposta && m.method !== 'GET') is.pieno = m.risposta === 507 || (is.pieno && m.risposta >= 400);

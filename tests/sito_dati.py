@@ -1,6 +1,6 @@
 """I dati nel sito: restano anche se la pagina si chiude di colpo; i file letti nel browser danno le stesse cose del programma per computer;
 una lettura interrotta riprende; con lo spazio finito non si perde e non si rovina niente; due schede non si pestano i piedi.
-Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio]"""
+Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio|fermo]"""
 from sito_base import ROOT, big_pdf, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
 import hashlib
 import json
@@ -126,32 +126,60 @@ def resume(page, url, folder):
 
 
 def full(page, url, out):
-    """Lo spazio finisce mentre si scrive."""
+    """Lo spazio finisce mentre si scrive: prima ci sta ancora qualcosa di piccolo, poi niente."""
     db = out / "db.js"
     good = db.read_text("utf-8")
     db.write_text(good + """
-{ const put = IDBObjectStore.prototype.put; let full = false;
-  new BroadcastChannel('prova').onmessage = e => { full = e.data; };
+{ const put = IDBObjectStore.prototype.put, line = new BroadcastChannel('prova'), size = v => v?.file?.size ?? v?.byteLength ?? v?.length ?? 0;
+  let most = Infinity;  // quello che ci sta ancora; un aiutante nato dopo lo chiede alla pagina
+  line.onmessage = e => { if (e.data !== 'come va?') most = e.data; else if (self.document) line.postMessage(most); };
+  if (!self.document) line.postMessage('come va?');
   IDBObjectStore.prototype.put = function (v, k) { const t = this.transaction, q = put.call(this, v, k);
-    if (full && this.name !== 'meta') q.onsuccess = () => { t.why = new DOMException('pieno', 'QuotaExceededError'); t.abort(); };
+    if (size(v) > most && this.name !== 'meta') q.onsuccess = () => { t.why = new DOMException('pieno', 'QuotaExceededError'); t.abort(); };
     return q; }; }
 """, "utf-8")
     page.reload()
-    call(page, "PUT", "/api/doc/subjects/s2", {**BASE, "id": "s2", "name": "Prima"})
-    page.evaluate("new BroadcastChannel('prova').postMessage(true)")
-    time.sleep(0.3)
+    for k, name in (("s2", "Prima"), ("s6", "Da eliminare")):
+        call(page, "PUT", f"/api/doc/subjects/{k}", {**BASE, "id": k, "name": name})
+    for name, data in (("piena.pdf", (ROOT / "tests" / "fixtures" / "prova_grafici.pdf").read_bytes()), ("lunga.pdf", big_pdf(200))):
+        (out / name).write_bytes(data)
+    keep = "async ([url, path]) => VV_SITE.keep(new File([await (await fetch(url)).blob()], 'x.pdf'), path)"
+    path = "/api/upload?subject=s2&name=piena.pdf"
+    key = page.evaluate(keep, [url + "piena.pdf", path])
+    left = lambda n: (page.evaluate(f"new BroadcastChannel('prova').postMessage({n})"), time.sleep(0.3))
+    left(3000)
+    told = lambda st, got: st == 507 and got["code"] == "full" and "Salva una copia" in got["error"]
+    for name in ("piena.pdf", "lunga.pdf"):  # finisce salvando i grafici alla fine, oppure le prime pagine lette
+        st, got = upload(page, url + name, name, f"/api/upload?subject=s2&name={name}")
+        ok(told(st, got), f"{name}, spazio finito mentre si legge: si dice quello, non che il file è rovinato o pesante ({st}, {got.get('error', '')[:60]!r})")
+    left(-1)
     st, got = call(page, "PUT", "/api/doc/subjects/s2?patch=1", {"name": "Durante"})
-    ok(st == 507 and got["code"] == "full" and "Salva una copia" in got["error"], f"spazio finito: si dice ({st}, {got.get('code')})")
+    ok(told(st, got), f"spazio finito: si dice ({st}, {got.get('code')})")
     st, got = call(page, "GET", "/api/state")
     ok(next(s["name"] for s in got["subjects"] if s["id"] == "s2") == "Durante", "quello che si vede resta in memoria")
     ok(json.loads(page.evaluate("DB.get('dati', 'doc/subjects/s2')"))["name"] == "Prima", "in archivio c'è ancora la versione di prima, intera")
-    page.evaluate("new BroadcastChannel('prova').postMessage(false)")
-    time.sleep(0.3)
+    st, got = page.evaluate("""([path, key]) => Promise.race([VV_NET(path, {method: 'POST', key}).then(async r => [r.status, await r.json()]),
+      new Promise(ok => setTimeout(ok, 40000, [0, {error: 'nessuna risposta'}]))])""", [path, key])
+    ok(told(st, got), f"anche un file messo da parte prima ha la sua risposta ({st}, {got.get('error', '')[:60]!r})")
+    ok(page.evaluate("DB.keys('arrivi')") == [], "e non resta lì a occupare altro spazio")
+    call(page, "DELETE", "/api/doc/subjects/s6")
+    ok(page.evaluate("DB.get('dati', 'doc/subjects/s6')") is None, "eliminare una materia libera davvero spazio, anche se quello di prima non è ancora salvato")
+    left("Infinity")
     st, _ = call(page, "PUT", "/api/doc/subjects/s3", {**BASE, "id": "s3", "name": "Dopo"})
     page.reload()
     names = {s["id"]: s["name"] for s in call(page, "GET", "/api/state")[1]["subjects"]}
-    ok(st == 200 and names["s2"] == "Durante" and names["s3"] == "Dopo", "tornato lo spazio si salva anche quello rimasto indietro")
+    ok(st == 200 and names["s2"] == "Durante" and names["s3"] == "Dopo" and "s6" not in names, "tornato lo spazio si salva anche quello rimasto indietro")
     db.write_text(good, "utf-8")
+
+
+def broken(page):
+    """Python si ferma del tutto, per esempio per la memoria: chi aspettava ha una risposta, e tutto riparte da solo."""
+    call(page, "PUT", "/api/doc/subjects/s7", {**BASE, "id": "s7", "name": "C'era già"})
+    core = next(w for w in page.workers if "nucleo.js" in w.url)
+    core.evaluate("() => { nucleo = {request: () => Promise.reject(new Error('Pyodide already fatally failed and can no longer be used.'))}; }")
+    said = page.evaluate("""() => Promise.race([VV_NET('/api/state').then(() => 'risposta', e => 'errore: ' + e.message), new Promise(ok => setTimeout(ok, 15000, 'nessuna risposta'))])""")
+    names = [s["name"] for s in call(page, "GET", "/api/state")[1]["subjects"]]
+    ok(said == "errore: riavvio" and "C'era già" in names, f"Python si ferma: lo si sa subito, poi riparte con tutti i dati ({said!r}, {names})")
 
 
 def two_tabs(ctx, page, url):
@@ -183,7 +211,9 @@ with site() as (url, out), browser(WHICH) as ctx:
     if part("ripresa"):
         call(page, "PUT", "/api/doc/subjects/s1", BASE)
         resume(page, url, out / "app")
-    if part("spazio"):
+    if part("fermo"):
+        broken(page)
+    if part("spazio"):  # per ultimo: alla fine scrive un'altra scheda, e questa non può più
         full(page, url, out / "app")
         two_tabs(ctx, page, url)
     ok(not bad, f"nessun errore nella pagina {bad[:3]}")

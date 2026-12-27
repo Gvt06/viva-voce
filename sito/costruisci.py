@@ -10,6 +10,7 @@ import hashlib
 import html
 import io
 import json
+import re
 import shutil
 import sys
 import tarfile
@@ -89,6 +90,15 @@ def page(name: str) -> str:
     return (REPO / "web" / name).read_text("utf-8").replace("__VV_NAME__", html.escape(NOME)).replace("__VV_TOKEN__", "")
 
 
+def old_phones(css: str) -> str:
+    """Safari prima della 17.5 (gli iPhone fermi a iOS 16) non conosce light-dark(): senza questa riga la pagina non avrebbe colori."""
+    root = re.search(r":root\{[^}]*\}", css)[0]
+    light = re.sub(r"light-dark\(([^,()]+),[^()]+\)", r"\1", root).replace("color-scheme:light dark", "color-scheme:light")
+    if "light-dark" in light or css.count("light-dark") != root.count("light-dark"):
+        raise SystemExit("style.css usa light-dark() in un modo che i telefoni meno recenti non capirebbero: solo in :root, con due colori semplici.")
+    return css.replace(root, f"{root}\n@supports not (color:light-dark(#fff,#000)){{{light}}}", 1)
+
+
 def pages(app: Path) -> None:
     text = page("index.html").replace('<link rel="stylesheet" href="style.css">', HEAD).replace('<script src="app.js"></script>', SCRIPTS)
     (app / "index.html").write_bytes(text.encode("utf-8"))
@@ -96,8 +106,8 @@ def pages(app: Path) -> None:
         "name": NOME, "short_name": NOME, "lang": "it", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#fff8f3", "theme_color": "#fff8f3",
         "icons": [{"src": "icona-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icona-512.png", "sizes": "512x512", "type": "image/png"},
                   {"src": "icona-piena.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}, ensure_ascii=False), "utf-8")
-    for n in ("app.js", "style.css"):
-        shutil.copyfile(REPO / "web" / n, app / n)
+    shutil.copyfile(REPO / "web" / "app.js", app / "app.js")
+    (app / "style.css").write_bytes(old_phones((REPO / "web" / "style.css").read_text("utf-8")).encode("utf-8"))
     shutil.copytree(REPO / "web" / "font", app / "font")
     for f in [HERE / n for n in (*OURS, "nucleo.js")] + sorted(HERE.glob("*.mjs")) + sorted((HERE / "icone").iterdir()):
         shutil.copyfile(f, app / f.name)

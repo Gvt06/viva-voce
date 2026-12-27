@@ -4,6 +4,8 @@ Simulatore d'esame orale. Carichi slide e sbobine, Viva voce ritaglia i grafici 
 
 Gira sul tuo computer, che conserva materie, progressi e voti. Per leggere il materiale e valutare le risposte, però, i testi e le immagini vanno all'AI che scegli: vedi «Cosa esce dal computer».
 
+C'è anche una versione che funziona nel browser, da telefono e computer, senza installare niente: vedi «Il sito». È pronta, ma non ancora online.
+
 ## Installazione
 
 Non serve installare altro: Python e le librerie sono già dentro.
@@ -93,7 +95,7 @@ Astra AI è un'app di studio molto apprezzata: 4,6 su 5, con circa 20.000 valuta
 | **La voce si paga.** Secondo il [sito di Astra](https://astra-ai.co/it/) la modalità vocale fa parte del piano Plus. | L'interrogazione a voce è gratis per tutti: il docente parla, tu rispondi a voce, e alla fine hai il verbale e, in Esame, una fascia di voto in trentesimi. |
 | **Domande troppo facili o fuori programma.** È un rischio segnalato da una [recensione](https://aiera.blog/astra-ai/). | Puoi dare al docente le domande degli appelli veri: le fa per prime. Sotto ogni punto da sapere vedi la pagina e la frase delle tue slide da cui viene. |
 
-Anche in Viva voce risponde un'AI, e può sbagliare: i punti importanti controllali sulle slide. Funziona su Windows e Mac, non sul telefono.
+Anche in Viva voce risponde un'AI, e può sbagliare: i punti importanti controllali sulle slide. Il programma funziona su Windows e Mac; per il telefono c'è il sito, non ancora online.
 
 Prezzi, valutazioni e recensioni sono stati letti il 25 dicembre 2026 e possono cambiare. Viva voce non ha legami con Astra AI.
 
@@ -110,9 +112,18 @@ Una materia già preparata, con i suoi argomenti, si può passare agli amici.
 - **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti, le domande e le domande vere degli esami; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
 - **Per riceverla:** nella schermata delle materie premi «Importa materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
 
+## Il sito
+
+Fa la stessa interrogazione del programma, ma dentro il browser: materie, PDF, lezioni, scelta delle domande, voce, grafici, voto e verbale.
+
+- **I dati restano nel browser.** Non c'è un nostro server. Per passare dal telefono al computer, o dal sito al programma, apri le Impostazioni e premi «Salva una copia»; poi, dall'altra parte, «Carica una copia». Nella copia le chiavi delle AI non ci sono.
+- **Le AI sono quelle gratuite**, OpenRouter e Groq. Claude e ChatGPT in abbonamento si usano solo con il programma per PC.
+- **Su iPhone** serve iOS 16.4 o successivo. Aggiungi il sito alla schermata Home: altrimenti Safari può cancellare i dati dopo sette giorni senza usarlo.
+- **La voce del docente** è quella naturale di Edge, oppure una da scaricare (circa 100 MB), oppure quella del dispositivo.
+
 ## Dove sono i dati
 
-I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup o per cambiare computer, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.
+I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup, o per cambiare computer, premi «Salva una copia» nelle Impostazioni; se vuoi tenere anche le chiavi e i file originali, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.
 
 ## Cosa esce dal computer
 
@@ -148,7 +159,8 @@ Quando esce una versione nuova, nella pagina delle materie compare una riga con 
 ## Per chi sviluppa
 
 - **Avvio da sorgente:** `uv run vivavoce.py`. In alternativa usa i file «Avvia Viva voce», che scaricano da soli uv e Python.
-- **Collaudi:** `uv run tests/run_all.py`.
+- **Collaudi:** `uv run tests/run_all.py`; per il sito aggiungi `--sito chromium`, `webkit` o `firefox`.
+- **Sito:** `python sito/costruisci.py` lo prepara in `dist-sito`, `python sito/servi.py` lo apre su questo computer.
 - **Installatori:** si costruiscono con `.github/workflows/costruisci.yml` oppure con `packaging/costruisci-windows.ps1` e `packaging/costruisci-mac.sh`.
 
 Tutti i dettagli sono in `CLAUDE.md`.

@@ -94,6 +94,39 @@ jobs:
           path: mac-*.png
           if-no-files-found: ignore
 
+  # il sito nei tre browser (WebKit è il motore di Safari). Non blocca gli installatori: il sito non si pubblica da qui
+  collaudo-sito:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {browser: chromium, os: ubuntu-latest}
+          - {browser: firefox, os: ubuntu-latest}
+          - {browser: webkit, os: macos-15}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - id: browser
+        continue-on-error: true
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install --with-deps ${{ matrix.browser }}
+      - if: steps.browser.outcome == 'failure'
+        timeout-minutes: 5
+        run: uv run --with playwright==1.63.0 playwright install --with-deps ${{ matrix.browser }}
+      - name: Collaudi del sito (AI finte, nessun costo)
+        run: uv run tests/run_all.py --sito ${{ matrix.browser }} --breve
+      - if: failure()
+        shell: bash
+        run: mkdir -p fermo && cp "$(python3 -c 'import tempfile; print(tempfile.gettempdir())')"/vv-fermo-*.png fermo/ || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: schermate-sito-${{ matrix.browser }}
+          path: fermo/*.png
+          if-no-files-found: ignore
+
   windows:
     needs: [collaudo-linux, collaudo-windows]
     runs-on: windows-latest

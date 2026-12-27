@@ -234,6 +234,8 @@ async def reader(fn, *args):
         out, files = (await sito.leggi(data.key, to_js(job))).to_py()
     except JsException as e:
         segnala.note(f"lettore: {e.name}")
+        if e.name == "QuotaExceededError":
+            raise AIError("full", FULL) from None
         raise ValueError(NO_READER if e.name == "NetworkError" else TOO_HEAVY % (name or "Il file")) from None
     for path, raw in files:  # le foto delle domande vere: servono tra un momento, poi si buttano
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -286,7 +288,7 @@ class Archive(store.Store):
     """I dati stanno in memoria; saved() scrive in IndexedDB solo quello che è cambiato, tutto insieme o niente."""
 
     def __init__(self, docs: list, settings: str):
-        self.docs, self.known, self.old_settings = docs, {}, settings
+        self.docs, self.known, self.old_settings, self.late = docs, {}, settings, {}
         self.turn = asyncio.Lock()
         super().__init__(ROOT)
 
@@ -312,16 +314,34 @@ class Archive(store.Store):
             rows += [[s, k, v] for s in files for k, v in files[s].items()]
             if not rows:
                 return
+            late, self.late = self.late, {(s, k): v for s, k, v in rows}
             try:
-                await sito.salva(to_js(rows))
+                await self._write(rows, late)
             except JsException as e:
-                segnala.note(f"archivio: {e.name}")
+                if not late:  # una volta sola: anche il registro occupa spazio, e cambiando ogni volta non farebbe passare le eliminazioni
+                    segnala.note(f"archivio: {e.name}")
                 raise (AIError("elsewhere", ELSEWHERE) if e.name == "NotAllowedError" else AIError("full", FULL)) from None
-            self.known, self.old_settings = now, settings
+            self.known, self.old_settings, self.late = now, settings, {}
             for s in files:
                 for k, v in files[s].items():
                     if PENDING[s].get(k) is v:  # se nel frattempo è cambiato di nuovo, resta da scrivere
                         PENDING[s].pop(k, None)
+
+
+    async def _write(self, rows, late: dict) -> None:
+        """late: quello che l'altra volta non è entrato. Se manca spazio si scrive in tre volte, ognuna tutta o niente: via i file già letti, poi
+        quello di adesso (se lo studente elimina qualcosa, si libera davvero), poi quello rimasto indietro."""
+        try:
+            await sito.salva(to_js(rows))
+            return
+        except JsException as e:
+            if e.name != "QuotaExceededError":
+                raise
+        read = [r for r in rows if r[0] == "arrivi"]
+        behind = [r for r in rows if r not in read and (r[0], r[1]) in late and late[r[0], r[1]] == r[2]]
+        for part in (read, [r for r in rows if r not in read and r not in behind], behind):
+            if part:
+                await sito.salva(to_js(part))
 
 
 # ------------------------------------------------------------------ richieste della pagina
@@ -334,11 +354,14 @@ def _bridge():
 
         def __init__(self, n: int, method: str, path: str, body):
             self.n, self.command, self.path, self.body, self.live, self.gone, self.cancel = n, method, path, body, False, False, None
-            self.headers = {"Host": "localhost", "X-VV-Token": APP.token, "Content-Length": str(len(body))}
+            self.headers, self.unread = {"Host": "localhost", "X-VV-Token": APP.token}, len(body)
             self.wfile, self.status, self.heads, self.out = self, 0, {}, []
 
         def _body(self, most=0):
             return self.body
+
+        def _err(self, status, message, code="error"):
+            super()._err(507 if code == "full" else status, message, code)  # 507: la pagina mostra l'avviso dello spazio (pagina.js)
 
         def send_response(self, code, message=None):
             self.status, self.heads, self.out = code, {}, []
@@ -379,7 +402,7 @@ def _bridge():
                 await APP.store.saved()
             except AIError as e:  # il lavoro resta in memoria: si riprova alla prossima richiesta. Chi legge soltanto ha comunque la sua risposta
                 if self.command != "GET":
-                    self._err(507 if e.code == "full" else 409, e.message, e.code)
+                    self._err(409, e.message, e.code)
             sito.inizio(self.n, self.status, _js(self.heads))
             sito.pezzo(self.n, to_js(b"".join(self.out)))
     return Bridge

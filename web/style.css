@@ -1,7 +1,7 @@
 @font-face{font-family:Bricolage;font-weight:500;font-display:swap;src:url(font/bricolage-500.woff2) format("woff2")}
 @font-face{font-family:Bricolage;font-weight:700 900;font-display:swap;src:url(font/bricolage-800.woff2) format("woff2")}
 /* grafica «Vivace» (1.4.0): corallo e viola, bordi spessi, ombre piene. --hot è un fondo (testo scuro sopra), --hot-t è il corallo per il testo */
-:root{color-scheme:light dark;--bg:light-dark(#fff8f3,#150b24);--ink:light-dark(#1d1030,#fff3ea);--mute:light-dark(#6b5a78,#c3b2d6);--line:light-dark(#ecdcd2,#3b2760);--edge:light-dark(#1d1030,#6c4fa3);--card:light-dark(#fff,#20123a);--wine:light-dark(#3a1f6b,#2d1a4d);--pink:light-dark(#ffe7da,#2d1a4d);--fascia:light-dark(#3a1f6b,#5a3a94);--hot:light-dark(#ff5a36,#ff7a52);--on-hot:#1d1030;--hot-t:light-dark(#c2360f,#ff8f6b);--violet:light-dark(#7b3fe4,#b18cff);--ok:light-dark(#00875a,#3ee0a0);--mid:light-dark(#a35400,#ffb25a);--sh:4px 4px 0 var(--edge)}
+:root{color-scheme:light dark;--bg:light-dark(#fff8f3,#150b24);--ink:light-dark(#1d1030,#fff3ea);--mute:light-dark(#6b5a78,#c3b2d6);--line:light-dark(#ecdcd2,#3b2760);--edge:light-dark(#1d1030,#6c4fa3);--card:light-dark(#fff,#20123a);--wine:light-dark(#3a1f6b,#2d1a4d);--pink:light-dark(#ffe7da,#2d1a4d);--fascia:light-dark(#3a1f6b,#5a3a94);--hot:light-dark(#ff5a36,#ff7a52);--on-hot:#1d1030;--hot-t:light-dark(#c2360f,#ff8f6b);--violet:light-dark(#7b3fe4,#b18cff);--ok:light-dark(#00734c,#3ee0a0);--on-ok:light-dark(#fff,#150b24);--luce:light-dark(#ffffff8c,#ffffff14);--mid:light-dark(#a35400,#ffb25a);--sh:4px 4px 0 var(--edge)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Roboto,sans-serif;overflow-x:clip}
@@ -95,7 +95,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .resume{background:var(--pink)}#news{padding-block:12px}
 .resume .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}
-.steps h3{font-size:21px;margin:10px 0 6px}
+.steps h2{font-size:21px;margin:10px 0 6px}
 .steps b{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--hot);color:var(--on-hot);border:2px solid var(--edge)}
 .setupai{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
 .setupai .card h3{font-size:22px}
@@ -220,6 +220,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 /* interrogazione */
 .sess{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .prof{padding:clamp(20px,4vw,44px);display:flex;flex-direction:column;gap:18px;min-height:min(560px,80vh)}
+.p-top h1{font:inherit;letter-spacing:0}
 .p-top{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;font-size:14px;font-weight:700;opacity:.92}
 .kv-dl{font-weight:500;opacity:.85}
 .p-line{font-size:clamp(21px,2.4vw,30px);line-height:1.3;font-weight:700;white-space:pre-line}
@@ -243,7 +244,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .typing .m-mic{grid-template-columns:auto 1fr;justify-items:start;align-items:center;padding:0}
 .typing .mic.big{width:64px;height:64px;box-shadow:3px 3px 0 var(--edge)}
 .typing .mic.big svg{width:28px;height:28px}
-.typing .m-mic .lvl{display:none}
+.typing .m-mic .lvl,.typing .m-mic:has(#mic[hidden]){display:none}
 .partial{min-height:1.5em;color:var(--mute);font-style:italic}
 .m-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .mic{width:72px;height:72px;border-radius:50%;border:2px solid var(--edge);background:var(--hot);color:var(--on-hot);box-shadow:3px 3px 0 var(--edge);display:grid;place-items:center;flex:none;position:relative}
@@ -361,7 +362,7 @@ th{font-size:14px;color:var(--mute)}
 .ok-t{color:var(--ok);font-weight:700}
 .prov-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pill{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--line);color:var(--ink,#222)}
-.pill.ok{background:var(--ok);color:light-dark(#fff,#150b24)}
+.pill.ok{background:var(--ok);color:var(--on-ok)}
 .tag{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:6px;border:1px solid var(--line);color:var(--mute)}
 .tag.free{border-color:var(--ok);color:var(--ok)}
 .prov a.btn{text-decoration:none}
@@ -422,7 +423,7 @@ th{font-size:14px;color:var(--mute)}
 /* scheletri al posto delle attese: stesse misure del contenuto vero, luce che scorre con transform */
 .skel{display:grid;gap:14px}
 .sk{display:block;position:relative;overflow:hidden;border-radius:14px;background:var(--line)}
-.sk::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,light-dark(rgba(255,255,255,.55),rgba(255,255,255,.08)),transparent);transform:translateX(-100%);animation:luce 1.3s ease-in-out infinite}
+.sk::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--luce),transparent);transform:translateX(-100%);animation:luce 1.3s ease-in-out infinite}
 .sk-h{height:52px;width:min(520px,80%)}.sk-p{height:18px;width:min(360px,60%)}
 .sk-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:10px}
 .sk-c{height:168px;border-radius:22px}.sk-pick{height:150px}.sk-ai{height:180px;border-radius:18px}
@@ -446,3 +447,42 @@ th{font-size:14px;color:var(--mute)}
 .pill.warn{background:var(--pink);flex:none}
 .rp-gone{margin:8px 0}.rp-gone summary{cursor:pointer;font-weight:700}.rp-gone ul{list-style:none;padding:0;display:grid;gap:6px;max-height:30vh;overflow:auto}.rp-gone li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.warn-t{color:var(--mid);font-weight:600}
 .altre{margin:10px 0}.altre>summary{cursor:pointer;font-weight:700;padding:8px 0}
+
+/* 1.8.0: dal telefono. Quello che serve per andare avanti (microfono, «Inizia») sta in basso, sempre sotto il pollice. */
+@media(max-width:620px){
+.top{gap:2px 8px;padding-block:6px}
+.brand{margin-right:auto}
+.top nav{order:1}.top nav button{padding:8px 1.6vw;font-size:clamp(13.5px,3.9vw,16px)}
+.sess-chip:not([hidden])~.ai-chip,body:has(#v-session:not([hidden])) .top nav{display:none}
+.hero .art{max-width:210px}.hero.again .art{display:none}
+.band{padding-block:30px}
+.stats{gap:16px 14px;justify-content:space-between}.stats b{font-size:28px}.stats span{font-size:13px}
+.setup{padding-bottom:140px}
+.ssum{position:fixed;inset:auto 0 0;z-index:15;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;align-items:center;padding:12px max(5vw,16px);border-radius:20px 20px 0 0}
+.ssum h2,.ssum dl{display:none}
+.ssum .small{grid-column:1/-1}
+.su-big{gap:8px}.su-big b{font-size:36px}.su-big span{font-size:15px}.su-big small{font-size:13px}
+.btn.go{min-height:52px;font-size:16px;padding-inline:12px}
+.prof{min-height:0;gap:12px;padding:14px max(5vw,16px) 18px}
+.stage{gap:14px;min-height:60px}
+.orb{width:54px;height:54px;border-width:3px;box-shadow:3px 3px 0 var(--edge)}.orb span{width:38px;height:38px}.orb::after{inset:-9px}
+.p-line{font-size:20px}
+.p-fig img{max-height:36vh}
+.me{padding:14px max(5vw,16px)}
+#v-session{padding-bottom:104px}
+#ss-me:not(.typing) .m-mic{position:fixed;inset:auto 0 0;z-index:15;grid-template-columns:auto minmax(0,1fr);justify-items:start;align-items:center;gap:2px 18px;padding:11px max(5vw,16px) 14px;background:var(--bg);border-top:2px solid var(--edge)}
+#ss-me:not(.typing) .mic.big{grid-row:1/3;width:76px;height:76px;box-shadow:3px 3px 0 var(--edge)}
+#ss-me:not(.typing) .mic.big svg{width:34px;height:34px}
+#ss-me:not(.typing) .mic-l{grid-area:1/2;text-align:left;align-self:end;line-height:1.25}
+#ss-me:not(.typing) .lvl{grid-area:2/2;width:min(100%,180px);align-self:start}
+#ss-me:not(.typing) .m-mic:has(#mic:not([hidden])){padding-inline-end:158px}
+#ss-me:not(.typing) #ss-type{position:fixed;right:max(5vw,16px);bottom:29px;z-index:16;padding-inline:14px}
+.partial{min-height:0}
+/* un aiuto o un errore sta dove si guarda: sopra il microfono, o al suo posto se intanto non serve */
+#ss-me:not(.typing) #mic-help{position:fixed;inset:auto max(5vw,16px) 112px;z-index:16;border:2px solid var(--edge);box-shadow:var(--sh)}
+#ss-err{position:fixed;inset:auto 0 0;z-index:17;padding:16px max(5vw,16px) 18px;border-top:2px solid var(--edge);border-radius:20px 20px 0 0}
+body:has(#v-session:not([hidden])) .note,body:has(#v-setup:not([hidden])) .note{bottom:116px}
+body:has(#ss-me:not(.typing) #mic-help:not([hidden])) .note{bottom:auto;top:66px}
+#m-body>.row.end:last-child{position:sticky;bottom:calc(-1*clamp(18px,3vw,30px));margin:0 -4px;padding:10px 4px;background:var(--bg)}
+}
+@media(pointer:coarse),(max-width:620px){.sheet summary,.sheet .linkbtn{min-height:44px}.sheet summary{padding-block:10px}.sheet .linkbtn{display:inline-flex;align-items:center}input[type=range]{min-height:40px}}

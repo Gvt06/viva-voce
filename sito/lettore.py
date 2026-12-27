@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pymupdf
 import sito
-from pyodide.ffi import to_js
+from pyodide.ffi import JsException, to_js
 
 from vv import domande, ingest  # noqa: F401  (domande.read_file si chiama per nome)
 
@@ -28,7 +28,7 @@ async def go(key: str, job):
                 return None
         else:
             out = getattr(sys.modules[module], name)(*[FILE.read_bytes() if a is None else a for a in args])
-    except MemoryError:
+    except (MemoryError, JsException):  # JsException: lo spazio è finito mentre si mettevano da parte le pagine lette
         raise
     except ValueError as e:
         out = ValueError(str(e))

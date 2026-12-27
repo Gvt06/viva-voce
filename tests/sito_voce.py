@@ -75,6 +75,7 @@ def download() -> None:
         seed(page)
         page.wait_for_selector("#avvisi [data-si]")
         text = page.inner_text("#avvisi")
+        ok(page.get_attribute("#avvisi a", "href") == "../licenze/#voce", "prima di scaricarla si vedono i limiti d'uso della sua licenza")
         ok("voce più naturale" in text and "15 MB" in text and not [p for p in PATHS if "/voce/" in p or "/ort/" in p], f"si propone, dice quanto pesa e non scarica niente da sola: {text!r}")
         DOWN.set()  # la rete cade subito dopo il sì
         page.click("#avvisi [data-si]")
@@ -99,6 +100,7 @@ def download() -> None:
         listen_again.click()
         until(lambda: page.evaluate("LETTO.some(x => x[1].includes('Buongiorno'))"), "parla il dispositivo")
         ok(True, "«Togli» libera lo spazio, e torna la voce del dispositivo")
+        ok(page.locator("#modal .prov a[href='../licenze/#voce']").count() == 1, "i limiti d'uso anche accanto a «Scarica» nelle Impostazioni")
         bad = [b for b in bad if "Failed to load" not in b and "ort.wasm" not in b]  # la rete l'ha tolta il collaudo
         ok(not bad, f"nessun errore nella pagina: {bad[:3]}")
 

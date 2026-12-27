@@ -1528,9 +1528,11 @@ function tooLong(s) {
 }
 const LONG_MS = 12000, LONG_REPORT_MS = 60000;  // dopo questa attesa la pagina dice che c'è un limite
 const slowAfter = (s, ms) => setTimeout(() => { if (S.sess === s && !s.streaming) { s.slow = true; updSession(); } }, ms);
+const narrow = () => window.matchMedia('(max-width:620px)').matches;  // la stessa misura di style.css
 async function profTurn() {
   const s = S.sess; if (!s) return;
   s.status = 'thinking'; s.err = ''; s.streaming = s.slow = false; s.spoke = ''; updSession(); setLine('', true);
+  if (S.view === 'session' && narrow()) window.scrollTo(0, 0);  // sul telefono la domanda è sopra la risposta appena scritta
   const ctl = new AbortController(); s.ctl = ctl;
   const slow = slowAfter(s, LONG_MS);
   try {
@@ -1573,7 +1575,7 @@ async function profTurn() {
     saveCurrent();
     if (s.spoke !== say && S.view === 'session') speak(say, false, 'session');  // uscito? al ritorno «Ripeti la domanda»
     if (data?.fine === true || tooLong(s)) { finish(); return; }
-    if (canMic() && !$('#ss-me').classList.contains('typing')) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
+    if (canMic() && !$('#ss-me').classList.contains('typing')) $('#mic').focus({preventScroll: narrow()}); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
     s.status = 'error'; s.off = e?.code === 'offline'; s.err = aiFail(e); updSession();
@@ -1589,7 +1591,7 @@ function askAgain() {
 const backOn = () => {
   if (document.hidden || !navigator.onLine) return;
   if (S.sess?.off) { S.sess.off = false; askAgain(); }
-  if (!S.job && queueOf().length) runQueue();
+  if (S.offTold && !S.job && queueOf().length) runQueue();  // ferma per altro (un limite finito): non si riprova a ogni cambio di finestra
 };
 addEventListener('online', backOn); document.addEventListener('visibilitychange', backOn);
 // solo se la risposta intera è la richiesta: «ripetere» dentro una risposta vera non conta
@@ -1670,6 +1672,8 @@ async function uploadFiles(subj, files, msg) {
   const made = [], warns = [], fails = [];
   const imgs = files.filter(f => IMG_RE.test(f.name));
   files = files.filter(f => !IMG_RE.test(f.name));
+  const got = {made, warns, fails}, path = f => `/api/upload?subject=${encodeURIComponent(subj.id)}&name=${encodeURIComponent(f.name)}`, keys = [];
+  if (SITE) for (const f of files) keys.push(await SITE.keep(f, path(f)));  // tutti subito: se la pagina si chiude riprende da readLeft
   if (imgs.length) {
     msg(`Preparo ${plural(imgs.length, 'immagine', 'immagini')}…`);
     try {
@@ -1683,8 +1687,6 @@ async function uploadFiles(subj, files, msg) {
       if (imgs.length > 80) warns.push('Caricate le prime 80 immagini: aggiungi le altre in un secondo momento.');
     } catch (e) { fails.push(e.message); }
   }
-  const got = {made, warns, fails}, path = f => `/api/upload?subject=${encodeURIComponent(subj.id)}&name=${encodeURIComponent(f.name)}`, keys = [];
-  if (SITE) for (const f of files) keys.push(await SITE.keep(f, path(f)));  // tutti subito: se la pagina si chiude riprende da readLeft
   for (const [i, f] of files.entries()) {
     msg(`Leggo ${f.name}: estraggo testo e grafici…`);
     await readFile(path(f), f, keys[i], got, (n, of) => msg(`Leggo ${f.name}: pagina ${n} di ${of}…`));
@@ -2104,7 +2106,7 @@ function modalLessons(ids) {
 function drawLessons() {
   const box = $('#ls-body'); if (!box) return;
   box.innerHTML = box.dataset.ids.split(' ').map(id => S.materials.get(id)).filter(Boolean).map(m => {
-    const ls = lessonsOf(m), id = esc(m.id), pages = (x, i) => { const n = ls[i + 1], end = !n ? m.pages : n.at ? n.page : Math.max(x.page, n.page - 1); return end > x.page ? `pagine ${x.page}-${end}` : `pagina ${x.page}`; };
+    const ls = lessonsOf(m), id = esc(m.id), pages = (x, i) => { const n = ls[i + 1], end = !n ? m.pages : n.at ? n.page : Math.max(x.page, n.page - 1); return esc(end > x.page ? `pagine ${x.page}-${end}` : `pagina ${x.page}`); };
     return `<section class="les"><h3>${esc(m.name)}</h3>
     <p class="small mute">${ls.length ? plural(ls.length, 'lezione', 'lezioni') : 'Il file è una lezione sola'}${m.pages ? ` · ${plural(m.pages, 'pagina', 'pagine')}` : ''}</p>
     ${ls.length ? `<ol>${ls.map((x, i) => `<li><input type="text" data-ls="${id}" data-k="${esc(x.k)}" value="${esc(x.name)}" maxlength="100" autocomplete="off" aria-label="Nome della lezione ${i + 1}">${x.page ? `<span class="small mute">${pages(x, i)}</span>` : ''}${i ? `<button class="linkbtn" type="button" data-act="lsMerge" data-id="${id}" data-k="${esc(x.k)}" aria-label="Unisci «${esc(x.name)}» alla lezione precedente">Unisci alla precedente</button>` : ''}</li>`).join('')}</ol>` : ''}
@@ -2149,6 +2151,7 @@ function voiceLine() {  // cosa succede con la voce scelta
 }
 const vOpt = (k, sub) => `<button type="button" class="ai-opt" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}"><b>${k !== 'browser' ? VNAME[k] : SITE ? 'Dispositivo' : 'Browser'}</b><span class="small${/^✓/.test(sub) ? ' ok-t' : ''}">${sub}</span></button>`;
 const EDGE_PAGE = 'https://www.microsoft.com/edge/download';
+const KV_TERMS = 'Scaricandola accetti i <a href="../licenze/#voce" target="_blank" rel="noopener">limiti d\'uso della sua licenza</a>.';  // solo nel sito
 const kvOffer = () => kv.supported && !kv.ready && !voices.some(NATURAL);  // in Edge ci sono già le voci naturali di Microsoft: niente da scaricare
 function voiceSite(st) {
   const vl = voiceLine(), sub = kv.ready ? '✓ naturale' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare', own = kv.supported && (kv.ready || kv.job || kvOffer());
@@ -2159,7 +2162,7 @@ function voiceSite(st) {
     <p class="small ${kv.err ? 'err-t' : 'mute'}" id="kv-line">${esc(kvLine())}</p>
     <div class="row">${kv.job ? '<button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button>'
       : kv.ready ? `<button class="btn sm" type="button" data-act="kvDrop">Togli e libera ${kv.mb} MB</button>`
-      : `<button class="btn sm pri" type="button" data-act="kvGet">${kv.err ? 'Riprova' : `Scarica (${kv.mb} MB)`}</button>`}</div></div>`
+      : `<button class="btn sm pri" type="button" data-act="kvGet">${kv.err ? 'Riprova' : `Scarica (${kv.mb} MB)`}</button>`}</div>${kv.ready || kv.job ? '' : `<p class="small mute">${KV_TERMS}</p>`}</div>`
     : voices.some(NATURAL) ? '<p class="small mute">In Edge il docente parla con le voci naturali di Microsoft, gratis e senza account. Quello che dice passa dai server di Microsoft, le tue risposte no.</p>' : ''}
   <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
   ${kvChoice() === 'browser' || !kv.ready ? '<label>Voce italiana del dispositivo<select id="st-voice"></select></label>' : ''}
@@ -2364,19 +2367,22 @@ async function modalSettings(refresh) {
     : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`} I testi del materiale e le tue risposte vanno all'AI che usi, che li legge per interrogarti.</p>
   <div class="row"><button class="btn sm" type="button" data-act="copySave">Salva una copia</button><button class="btn sm" type="button" data-act="importPack">Carica una copia</button></div>
   <p class="small mute">Per passare da un dispositivo all'altro: computer, telefono, programma e sito usano lo stesso file. Le chiavi delle AI non entrano nella copia.</p>
-  <h3>Programma</h3>
+  ${SITE ? `<h3>Sito</h3>
+  <p class="small mute">Versione ${esc(S.version || '')}. Quando ne arriva una nuova lo dico in alto: basta premere «Aggiorna».</p>
+  <p class="row"><button class="linkbtn" type="button" data-act="tell">Segnala un problema</button><a class="linkbtn" href="../privacy/" target="_blank" rel="noopener">Privacy</a><a class="linkbtn" href="../licenze/" target="_blank" rel="noopener">Codice e licenze</a></p>`
+    : `<h3>Programma</h3>
   <label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
   <p class="small mute" id="st-news-d">Hai la ${esc(S.version || '')}. Una volta al giorno il programma guarda su GitHub qual è l'ultima: non manda niente di tuo e non installa niente da solo.</p>
   <p><button class="linkbtn" type="button" data-act="tell">Segnala un problema</button></p>
-  <p class="small mute">${NAME} si chiude da solo poco dopo che chiudi questa finestra.</p>
-  <div class="row end"><button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button><button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
+  <p class="small mute">${NAME} si chiude da solo poco dopo che chiudi questa finestra.</p>`}
+  <div class="row end">${SITE ? '' : `<button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button>`}<button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
   const wire = () => {
     fillVoices();
     $('#st-tts') && ($('#st-tts').onchange = e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
     $('#st-voice') && ($('#st-voice').onchange = e => saveSettings({voice: e.target.value}));
     $('#st-rate') && ($('#st-rate').oninput = e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
     $('#st-auto').onchange = e => saveSettings({autoSend: e.target.checked});
-    $('#st-news').onchange = e => { saveSettings({updates: e.target.checked}, true).then(() => e.target.checked ? newsLoad() : (S.news = null, schedule())); };
+    if (!SITE) $('#st-news').onchange = e => { saveSettings({updates: e.target.checked}, true).then(() => e.target.checked ? newsLoad() : (S.news = null, schedule())); };
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
     $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
@@ -2498,14 +2504,14 @@ function renderHome() {
     el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
       <p class="lead">Dai a ${NAME} le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
-      <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}"><b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span></label>
+      <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}">${PHONE ? '<b>Scegli slide e sbobine</b><span>PDF, Word, immagini o testo</span>' : '<b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span>'}</label>
       <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia o una copia</button></div>
     </div><div class="art">${ART}</div></div></section>
     ${setupAIBand()}
     <section class="band"><div class="wrap steps">
-      <div><b>1</b><h3>Carica il materiale</h3><p>PDF di slide e sbobine, file Word o testo. I grafici dei PDF vengono ritagliati da soli; in alternativa incolli il programma d'esame.</p></div>
-      <div><b>2</b><h3>Argomenti, punti e grafici</h3><p>L'AI divide il materiale in argomenti da una domanda, con i punti attesi, e descrive ogni grafico: assi, fasi, valori.</p></div>
-      <div><b>3</b><h3>Rispondi a voce</h3><p>Il docente legge le domande, ti mostra i grafici e tu rispondi col microfono. Esame, allenamento, ripasso lacune o domande flash.</p></div>
+      <div><b>1</b><h2>Carica il materiale</h2><p>PDF di slide e sbobine, file Word o testo. I grafici dei PDF vengono ritagliati da soli; in alternativa incolli il programma d'esame.</p></div>
+      <div><b>2</b><h2>Argomenti, punti e grafici</h2><p>L'AI divide il materiale in argomenti da una domanda, con i punti attesi, e descrive ogni grafico: assi, fasi, valori.</p></div>
+      <div><b>3</b><h2>Rispondi a voce</h2><p>Il docente legge le domande, ti mostra i grafici e tu rispondi col microfono. Esame, allenamento, ripasso lacune o domande flash.</p></div>
     </div></section>`;
     // sul campo, non sul documento: mentre si sceglie il file la pagina può ridisegnarsi, e il campo non c'è più
     $('#h-files').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) startFiles(fs); };
@@ -2520,7 +2526,7 @@ function renderHome() {
   const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
   const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
   const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
-  el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
+  el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero again"><div>
     <h1>${esc(title)}</h1>
     <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
     <div class="quick">
@@ -2540,7 +2546,7 @@ function renderHome() {
       ${st.n ? '' : '<p class="small mute">Aggiungi materiale o argomenti per iniziare.</p>'}
       ${st.exam ? `<p class="small exam">${st.exam.days === 0 ? "L'esame è oggi: in bocca al lupo!" : `Esame tra ${plural(st.exam.days, 'giorno', 'giorni')}${st.exam.todo ? `: ${plural(st.exam.perDay, 'argomento', 'argomenti')} al giorno per arrivare pronto` : st.n ? ': sei pronto su tutto' : ''}`}</p>` : ''}
       ${examPast(s) ? `<p class="small exam">L'esame era il ${fdate(new Date(s.exam + 'T12:00').getTime())}: i ripassi sono in pausa.</p><button class="linkb" type="button" data-act="examAgain" data-id="${esc(s.id)}">Hai un altro appello? Cambia la data</button>` : ''}
-      ${st.gaps && st.n ? `<button class="linkb" type="button" data-act="gapsQuick" data-id="${esc(s.id)}" aria-label="Ripassa le lacune di ${esc(s.name)}"${aiReady() ? '' : ' disabled title="Collega prima un\'AI"'}>${plural(st.gaps, 'argomento con lacune aperte', 'argomenti con lacune aperte')}: ripassali</button>` : ''}
+      ${st.gaps && st.n ? `<button class="linkb" type="button" data-act="gapsQuick" data-id="${esc(s.id)}"${aiReady() ? '' : ' disabled title="Collega prima un\'AI"'}>${plural(st.gaps, 'argomento con lacune aperte', 'argomenti con lacune aperte')}: ripassali</button>` : ''}
       <div class="row"><button class="btn pri" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn" type="button" data-act="open" data-id="${esc(s.id)}">Apri</button></div>
     </article>`; }).join('')}</div>
   </div></section>
@@ -2711,7 +2717,7 @@ function modalRealAdd() {
     <p class="small mute">Le domande degli esami passati, raccolte da te o dai compagni. Prima di aggiungerle vedi l'anteprima; il file non viene conservato, ma il suo testo va all'AI che hai collegato.</p>
     <div class="rq-modes">
     <section aria-labelledby="rq-m1"><h3 id="rq-m1">Carica file</h3>
-      <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" tabindex="-1"><span>Trascina qui i file, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot.</span></label>
+      <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" tabindex="-1"><span>${PHONE ? 'Tocca per scegliere i file' : 'Trascina qui i file'}, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot.</span></label>
       <button class="btn pri" type="button" data-act="realPick">Carica file</button><div class="rq-p" id="rq-p1"></div></section>
     <section aria-labelledby="rq-m2"><h3 id="rq-m2">Incolla un link Google</h3>
       <label class="sr" for="rq-url">Link di Google Documenti o Fogli</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn" type="button" data-act="realLink">Leggi il link</button></div>
@@ -2881,7 +2887,7 @@ function treeHTML(c, b) {
     const xs = c.only ? r.items.filter(x => x.k === 'vera') : r.items, nv = r.items.filter(x => x.k === 'vera').length;
     const sub = c.mode === 'flash' ? '' : !r.items.length ? 'la domanda la sceglie il docente' : c.only && !nv ? "nessuna domanda d'esame" : (hand && s[0] ? `<b>${s[0]} di ${xs.length} ${s[0] === 1 ? 'scelta' : 'scelte'}</b>` : plural(xs.length, ...what)) + (nv && !c.only ? ` · ${nv} d'esame` : '');
     return `<li><div class="tr"><label for="t-${id}">${box('t-' + id, `data-top="${id}"`, s)}<span>${esc(r.t.title)}<small>${[sub, r.t.attempts ? (r.t.mastery || 0) + '%' : 'mai interrogato', les && esc(alsoIn(r.t))].filter(Boolean).join(' · ')}</small></span></label>
-      ${s[1] ? `<button class="linkbtn" type="button" id="so-${id}" data-act="soloT" data-id="${id}" aria-label="Solo ${esc(r.t.title)}">Solo questo</button>` : ''}
+      ${s[1] ? `<button class="linkbtn" type="button" id="so-${id}" data-act="soloT" data-id="${id}" aria-label="Solo questo: ${esc(r.t.title)}">Solo questo</button>` : ''}
       ${c.mode !== 'flash' && xs.length ? `<button class="exp" type="button" id="ex-${id}" data-act="expT" data-id="${id}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Vedi'} le domande di ${esc(r.t.title)}"></button>` : ''}</div>
       ${open && xs.length ? `<ul class="tq">${xs.map((x, i) => {
         const k = pickKey(r, x), qid = `q-${id}-${i}`, text = `<span>${esc(x.q)}${QTAG[x.k] ? ` <em class="pill${x.k === 'vera' ? ' vera' : ''}">${QTAG[x.k]}</em>` : ''}${x.asked ? ' <em class="mute">già fatta</em>' : ''}</span>`;
@@ -2897,7 +2903,7 @@ function treeHTML(c, b) {
     const on1 = nOn(g.rows);
     return `<li class="tg"><div class="tr"><label for="g-${i}">${box('g-' + i, `data-grp="${k}"`, sum)}<span>${les ? '' : '<em class="lv">Argomento</em>'}<b>${esc(g.name)}${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}</b><small>${plural(g.rows.length, 'sottoargomento', 'sottoargomenti')}${c.mode === 'flash' ? '' : ' · ' + plural(nq, ...what)}${sum[0] && sum[0] < sum[1] ? ` · ${hand ? plural(sum[0], 'scelta', 'scelte') : `${on1} ${on1 === 1 ? 'spuntato' : 'spuntati'}`}` : ''}</small></span></label>
       ${hand ? `<button class="linkbtn" type="button" id="u1-${i}" data-act="oneG" data-k="${k}" aria-label="Una a caso per ogni sottoargomento di ${esc(g.name)}">Una per ognuno</button>` : ''}
-      <button class="linkbtn" type="button" id="sg-${i}" data-act="soloG" data-k="${k}" aria-label="Solo ${esc(g.name)}">Solo questo</button>
+      <button class="linkbtn" type="button" id="sg-${i}" data-act="soloG" data-k="${k}" aria-label="Solo questo: ${esc(g.name)}">Solo questo</button>
       <button class="exp" type="button" id="eg-${i}" data-act="expG" data-k="${k}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Apri'} ${esc(g.name)}"></button></div>${open ? rows : ''}</li>`;
   }).join('')}</ul>`;
 }
@@ -3016,7 +3022,7 @@ function updSession() {
 function fbHTML(e) {
   const L = (k, cls, xs) => xs.length ? `<div><span class="k ${cls}">${k}</span><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const f = e.fig && S.figures.get(e.fig);
-  return `<li class="fb"><div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${e.score}/10</b>${barHTML(e.score * 10)}</div>${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
+  return `<li class="fb"><div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${esc(e.score)}/10</b>${barHTML(e.score * 10)}</div>${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
 }
 function logHTML(items) {
   return items.map(i => {
@@ -3061,7 +3067,7 @@ function renderReport() {
     ${nextLine}
     <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button>${appealable(d) && !d.report2 ? `<button class="btn line" type="button" data-act="repAppeal"${aiReady() && !S.appealing ? '' : ' disabled'}>${S.appealing === d.id ? 'Seconda correzione in corso…' : "Non sono d'accordo"}</button>` : ''}</div></div>
   </div></section>
-  ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${a.score}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
+  ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${esc(a.score)}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
   ${r.forza.length || r.ripasso.length ? `<section class="band pinkband"><div class="wrap cols">${r.forza.length ? `<div><h2>Punti di forza</h2><ul>${L(r.forza)}</ul></div>` : ''}${r.ripasso.length ? `<div><h2>Da ripassare</h2><ol>${L(r.ripasso)}</ol></div>` : ''}</div></section>` : ''}
   ${r.espo.length || r.domande.length ? `<section class="band"><div class="wrap cols">${r.espo.length ? `<div><h2>Come esporre meglio</h2><ul>${L(r.espo)}</ul></div>` : ''}${r.domande.length ? `<div><h2>Domande per esercitarti</h2><ul>${L(r.domande)}</ul></div>` : ''}</div></section>` : ''}
   <section class="band" style="padding-top:0"><div class="wrap"><details><summary class="hlog" style="cursor:pointer">Trascrizione completa</summary><ol class="log" style="margin-top:12px">${logHTML(d.items || [])}</ol></details>
@@ -3719,7 +3725,7 @@ async function orBack({state, code}) {
   const c = S.prov?.providers.find(p => p.name === 'openrouter');
   if (c?.ready) note('OpenRouter collegato: puoi farti interrogare.'); else note(c?.loginError || c?.detail || 'Collegamento scaduto: premi di nuovo «Collega OpenRouter».', true);
 }
-if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer};  // per gli avvisi di sito/pagina.js
+if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS};  // per gli avvisi di sito/pagina.js
 (async () => {
   go('home');
   while (!S.loaded) try { await loadState(); }

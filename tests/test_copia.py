@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from copia_finta import DAY, KEYS, T0, TOKEN, app, dump, fill, load, png, same, save, topic  # noqa: E402
+from copia_finta import DAY, KEYS, T0, TOKEN, app, dump, exam, fill, load, png, same, save, topic  # noqa: E402
 from vv import copia, server  # noqa: E402
 
 FAILS = []
@@ -102,9 +102,10 @@ one.store.put("topics", topic("n1", title="Nuovo"))
 one.store.patch("materials", "m1", {"analyzedAt": T0 + 8 * DAY})
 two_now = save(two)
 load(two, save(one))
-ok(set(dump(two)["topics"]) == {"n1"}, f"file rianalizzato di là: valgono gli argomenti nuovi, senza doppioni ({sorted(dump(two)['topics'])})")
+ok(set(dump(two)["topics"]) == {"n1", "t1"} and dump(two)["topics"]["t1"]["mastery"] == 70,
+   f"file rianalizzato di là: valgono gli argomenti nuovi, e quello già studiato qui resta con il suo progresso ({sorted(dump(two)['topics'])})")
 load(one, two_now)
-ok(set(dump(one)["topics"]) == {"n1"}, "e una copia di prima non riporta quelli vecchi")
+ok(set(dump(one)["topics"]) == {"n1", "t1"}, "e una copia di prima riporta solo quello che si era studiato, non i doppioni")
 
 # ------------------------------------------------------------ copie rovinate o strane
 d = fill(app())
@@ -148,6 +149,31 @@ ok(set(got["topics"]) == {"t1", "t2", "strano"} and isinstance(strange.get("poin
    f"i dati strani si scartano, il resto entra ({sorted(got['topics'])})")
 ok(set(got["figures"]) == {"f1", "f2"} and set(got["figure"]) == {"m1-p1.png", "m1-p2.png"} and set(got["sessions"]) == {"x1"} and not list(e.root.parent.glob("fuori*")) and not (e.root.parent.parent / "fuori.png").exists(),
    "niente file fuori dalla cartella, e un grafico entra solo se è un PNG")
+
+# una copia preparata apposta: quello che la pagina scrive senza virgolette (voti, pagine) dev'essere un numero, o non entra
+nasty = "<meta http-equiv=refresh content=0;url=//male.example>"
+docs = json.loads(z.read("dati.json"))
+good = exam("x1")
+docs["sessions"] = [exam("v1", report={**good["report"], "voto": nasty}), exam("v2", report={**good["report"], "args": [{**good["report"]["args"][0], "score": nasty}]}),
+                    exam("v3", items=[{"who": "fb", **good["evals"][0], "score": nasty}]), exam("v4", items=["testo", 7]), exam("v5", report2={"voto": [nasty]}), good]
+docs["materials"][0]["lessons"]["list"][1]["page"] = nasty
+e = app()
+load(e, with_file(data, dati_json=json.dumps(docs).encode()))
+ok(nasty not in json.dumps(dump(e), default=str) and set(dump(e)["sessions"]) == {"v1", "v2", "v3", "v4", "v5", "x1"} and dump(e)["sessions"]["x1"] == good,
+   "una copia preparata apposta non mette codice al posto di voti e pagine; il resto entra")
+e = fill(app())
+was = dump(e)
+docs = json.loads(z.read("dati.json"))
+docs["topics"].append(topic("t9", figures=[{"a": 1}]))
+docs["figures"].append({**docs["figures"][0], "id": "f9", "file": "nuovo.png"})
+try:
+    load(e, with_file(data, dati_json=json.dumps(docs).encode(), extra={"figure/nuovo.png": png("f9")}))
+    ok(False, "una copia con dati impossibili è stata accettata")
+except ValueError as err:
+    ok("rovinata" in str(err) and not same(was, dump(e)), f"dati impossibili: lo dice, e non restano grafici a metà {same(was, dump(e))}")
+copia.ONE_MAX, most = 10_000, copia.ONE_MAX
+refused(with_file(data, extra={"materiali/m1.txt.bis": b"0" * 20_000}), "un file che da compresso è piccolo e poi riempie la memoria", "troppo grande")
+copia.ONE_MAX = most
 
 # ------------------------------------------------------------ un pacchetto si riconosce, e le rotte
 _, pack = a.export_pack("s1")

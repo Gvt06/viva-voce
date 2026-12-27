@@ -140,7 +140,7 @@ class App:
         mid = rid("m")
         try:
             ex = await attesa.reader(ingest.read_any, name, data, self.root / "figure", mid)
-        except ValueError:
+        except (ValueError, AIError):  # AIError: nel sito, lo spazio è finito
             raise
         except Exception:  # file danneggiato, protetto da password o non del tipo che dice di essere
             segnala.crash("lettura di un file")
@@ -1192,10 +1192,16 @@ def make_handler(app: App):
             self.close_connection = True
 
         def _body(self, most: int = MAX_UPLOAD) -> bytes:
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > most:
+            if self.unread > most:
                 raise ValueError("File troppo grande.")
+            n, self.unread = self.unread, 0
             return self.rfile.read(n) if n else b""
+
+        def _skip(self):
+            """Legge e butta quello che nessuno ha chiesto: un avanzo finirebbe nella richiesta dopo, sulla stessa connessione."""
+            while self.unread > 0 and self.rfile.read(min(self.unread, 1 << 20)):
+                self.unread -= 1 << 20
+            self.unread = 0
 
         def _jbody(self):
             b = self._body()
@@ -1229,17 +1235,23 @@ def make_handler(app: App):
                 segnala.crash(doing)
                 return self._err(500, f"Errore inatteso: {e}", "internal")
 
+        def _serve(self, fn):
+            n = self.headers.get("Content-Length") or ""
+            self.unread = int(n) if n.isdecimal() else 0
+            attesa.run(self._answer(fn))
+            self._skip()
+
         def do_GET(self):
-            attesa.run(self._answer(self._get))
+            self._serve(self._get)
 
         def do_PUT(self):
-            attesa.run(self._answer(self._put))
+            self._serve(self._put)
 
         def do_POST(self):
-            attesa.run(self._answer(self._post))
+            self._serve(self._post)
 
         def do_DELETE(self):
-            attesa.run(self._answer(self._delete))
+            self._serve(self._delete)
 
         # -------------------------------------------------------- GET
         async def _get(self):
@@ -1256,7 +1268,7 @@ def make_handler(app: App):
                 return self._json(app.edge.next(int(q.get("n", ["0"])[0] or 0)))
             if path in ("/", "/index.html"):
                 return self._send(200, _page("index.html", app.token), "text/html; charset=utf-8",
-                                  {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:"})
+                                  {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
             if path in ("/app.js", "/style.css", "/edge-voce.js"):
                 f = WEB / path[1:]
                 ctype = "text/javascript" if path.endswith(".js") else "text/css"  # fisso: su Windows il registro può sbagliare
@@ -1413,7 +1425,6 @@ def make_handler(app: App):
             u = urllib.parse.urlparse(self.path)
             path, q = u.path, urllib.parse.parse_qs(u.query)
             if path == "/api/bye":  # navigator.sendBeacon non può mandare intestazioni: token nella query
-                self._body()
                 if self._host_ok() and q.get("t", [""])[0] == app.token:
                     app.bye_at = time.time()
                     app.edge.hush(app.edge.current)  # la finestra si chiude o si ricarica: il docente tace
@@ -1436,10 +1447,7 @@ def make_handler(app: App):
                 if path == "/api/real/google":
                     name, data = await attesa.value(domande.fetch_google(str((self._jbody() or {}).get("url", ""))))
                 else:
-                    n = int(self.headers.get("Content-Length") or 0)
-                    if n > domande.MAX_FILE:
-                        while n > 0 and self.rfile.read(min(n, 1 << 20)):  # lo leggo e lo butto: la risposta arriva
-                            n -= 1 << 20
+                    if self.unread > domande.MAX_FILE:
                         return self._err(413, "File troppo grande: per le domande basta un file più piccolo.")
                     name, data = q.get("name", ["file"])[0], self._body()
                     if q.get("job") == ["1"]:
@@ -1484,7 +1492,6 @@ def make_handler(app: App):
                 text = await app.router.groq.transcribe(self._body(SOUND_MAX), q.get("tipo", [""])[0], q.get("tema", [""])[0])
                 return self._json({"text": text})
             if path == "/api/novita":  # «Più tardi»
-                self._body()
                 novita.later(app.store)
                 return self._json({"ok": True})
             if path == "/api/segnala":
@@ -1507,7 +1514,6 @@ def make_handler(app: App):
                 app.edge.hush(int((self._jbody() or {}).get("seq") or 0))
                 return self._json({"ok": True})
             if path == "/api/edge/pronta":
-                self._body()  # sempre letto fino in fondo: un avanzo finirebbe nella richiesta dopo, sulla stessa connessione
                 app.edge.warm()
                 return self._json({"ok": True})
             if path == "/api/edge/prepara":  # solo Mac: scarica una copia di Edge per la voce

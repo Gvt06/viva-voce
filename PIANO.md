@@ -37,8 +37,8 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 | Tappa | Cosa | Stato |
 |---|---|---|
 | T1 | App 1.8.0: nome in un punto solo, «Segnala un problema», avviso di versione nuova, Gemini fuori dalle consigliate | fatta (commit ca0823d) |
-| T2 | Sito: prototipo e scelta, poi tutte le funzioni | in corso: prototipo fatto, codice comune pronto |
-| T3 | Pagina di ingresso | da fare |
+| T2 | Sito: prototipo e scelta, poi tutte le funzioni | fatta |
+| T3 | Pagina di ingresso, privacy, licenze | in corso |
 | T4 | Collaudi, revisione, prova generale su GitHub | da fare |
 
 **Richieste vere alle AI usate: 0 su 10.**
@@ -59,7 +59,7 @@ Lasciate fuori: skill per altri linguaggi e framework, pubblicazione, marketing,
 
 ## Da vedere con Gaetano
 
-1. **Gemini gratuito.** Le condizioni di Google (in vigore dal 23 marzo 2026, rilette il 27 dicembre: https://ai.google.dev/gemini-api/terms) dicono che un'app offerta in Europa può usare solo i servizi a pagamento. Nella 1.8.0 non si propone più a nessuno; chi l'ha già collegato lo tiene, per non perderlo da un giorno all'altro. **Proposta:** toglierlo del tutto nella 1.9.0, avvisando prima chi lo usa con una riga; lasciarlo solo per chi ha un progetto Google a pagamento non conviene, perché complica l'app per pochissimi. Conseguenza da sapere: le immagini e i grafici li leggono Claude e ChatGPT; tra le AI gratuite vedi il punto dopo, se risolto nella tappa 2.
+1. **Gemini gratuito.** Le condizioni di Google (in vigore dal 23 marzo 2026, rilette il 27 dicembre: https://ai.google.dev/gemini-api/terms) dicono che un'app offerta in Europa può usare solo i servizi a pagamento. Nella 1.8.0 non si propone più a nessuno; chi l'ha già collegato lo tiene, per non perderlo da un giorno all'altro. **Proposta:** toglierlo del tutto nella 1.9.0, avvisando prima chi lo usa con una riga; lasciarlo solo per chi ha un progetto Google a pagamento non conviene, perché complica l'app per pochissimi. Conseguenza da sapere: senza Gemini i grafici li leggono Claude, ChatGPT e, tra le gratuite, i modelli di OpenRouter che vedono le immagini (Gemma).
 2. **Dove mandano le segnalazioni gli studenti?** Ora il testo si copia o si salva, e l'app non dice a chi mandarlo. Serve una tua scelta: una e-mail dedicata, un modulo, o le «Issues» di GitHub (pubbliche).
 
 ## T1. App 1.8.0
@@ -96,9 +96,7 @@ Provati su Chromium, WebKit (il motore di Safari) e Firefox, con slide, testo, W
 - I dati stanno in IndexedDB, un documento per volta, e si scrivono prima di rispondere alla pagina. I grafici stanno lì come file, fuori dalla memoria.
 - `sito/` contiene solo quello che nel browser è diverso: avvio, archivio, rete, voci, costruzione delle pagine.
 
-### A che punto è
-
-Fatto. Tutto provato almeno una volta; dopo le ultime modifiche va rilanciato quello scritto in «Da rilanciare»:
+### Che cosa fa, e dove si collauda
 
 - **Dati** (`tests/sito_dati.py`): ogni scrittura confermata resta anche se la pagina si chiude di colpo; spazio finito senza dati a metà.
 - **Lettura dei file:** i file scelti si mettono da parte tutti subito. Se la pagina si chiude la lettura riprende dall'ultima pagina, da sola; dopo tre blocchi nello stesso punto il file si lascia perdere e lo si dice.
@@ -108,19 +106,26 @@ Fatto. Tutto provato almeno una volta; dopo le ultime modifiche va rilanciato qu
 - **Una scheda per volta:** la seconda si ferma e offre «Usa qui».
 - **Avvisi** (`sito/pagina.js`), uno per volta: spazio finito, pagina aperta dentro Instagram o TikTok, versione nuova, icona sulla Home dell'iPhone.
 - **Copie** (`vv/copia.py`, `tests/test_copia.py`, `tests/sito_copia.py`): lo stesso file per programma e sito.
-
-Scelte sulle copie: caricarne una **aggiunge e non toglie niente**. Di un file vale l'analisi più recente, di un argomento il progresso più recente, i verbali si uniscono. Quello che era stato eliminato qui, se nella copia c'è, torna. Entrano solo cinque impostazioni elencate per nome: mai chiavi, accessi, cartelle o file originali. Prima di scrivere si ricontrolla tutto il file.
-
 - **Voce del docente** (`sito/voce.js`, `tests/sito_voce.py`): in Edge le voci naturali del browser; altrove Supertonic, 103 MB, proposta una volta sola e scaricata solo se lo studente accetta (Giulia e Marco); altrimenti quella del dispositivo. Non si usa da sola se è lenta, si spegne dopo due blocchi della pagina, si toglie con un clic.
 - **Risposte a voce** (`web/app.js`, `vv/gratuite.py` `transcribe`, `tests/test_trascrivi.py`, `tests/sito_microfono.py`): dettatura del browser; sul PC intanto si registra, così se la dettatura tace non si perde niente e trascrive Groq, o Whisper nel computer (78 MB, solo PC). Sul telefono il microfono serve uno solo per volta. Se si blocca: «Riprova» e «Scrivi». Il docente tace prima che si ascolti. La trascrizione riceve come aiuto solo la domanda, mai i punti attesi. Solo nel sito: nel programma per PC non cambia niente.
+- **Telefono** (`tests/sito_telefono.py`, 360×640): microfono, «Inizia» e «Fatto» sempre in basso e visibili; menu nascosto durante l'esame; gli errori in basso, dove si guarda; a ogni battuta si torna alla domanda.
 
-**Da rilanciare** prima di chiudere la tappa (in Safari di prova il microfono non c'è: solo la parte «telefono»):
-- `sito_microfono.py` in Firefox; `sito_voce.py scarico` in WebKit e Firefox; `voce_vera.py firefox`;
-- `sito_dati.py`: `ripresa` (riscritta), `chiusure`, `lettura` nei tre browser, `spazio` in WebKit e Firefox; `sito_ai.py` nei tre; `sito_uso.py` in WebKit e Firefox;
-- `sito_pagina.py`: `rete` in Chromium e Firefox, `schede` e `avvisi` in WebKit e Firefox, `versione` in Chromium; `sito_copia.py firefox guasti`;
-- la suite completa dell'app.
+`uv run tests/run_all.py --sito chromium` (o `webkit`, `firefox`) li lancia tutti; su GitHub il lavoro `collaudo-sito` li fa girare nei tre browser.
 
-**Manca ancora nella tappa 2:** link Google nel sito; Impostazioni del sito senza «Chiudi» e senza la riga degli aggiornamenti; aspetto da telefono (skill di grafica) e guardare le schermate; licenze di terzi; collaudi del sito in `run_all.py` e su GitHub; spazio finito mentre si legge un file; revisione del codice e della sicurezza; CLAUDE.md e README. Poi le tappe 3 e 4. Richieste vere alle AI usate: 0 di 10.
+### Scelte fatte senza chiedere
+
+- **Copie:** caricarne una **aggiunge e non toglie niente**. Di un file vale l'analisi più recente, di un argomento il progresso più recente, i verbali si uniscono. Quello che era stato eliminato qui, se nella copia c'è, torna; un argomento già studiato resta sempre. Entrano solo cinque impostazioni elencate per nome: mai chiavi, accessi, cartelle o file originali. Prima di scrivere si ricontrolla tutto il file: campi strani si scartano, un pezzo più grande di 100 MB lo rende non valido. Se qualcosa va storto torna tutto com'era.
+- **Lettura:** i tentativi si contano a parte dal file, così un file rovinato non blocca gli altri.
+- **Spazio pieno:** si dice che è pieno, con che cosa fare. Si scrive in tre passi, prima quello che libera: eliminare funziona sempre.
+- **Programma fermo nella pagina:** riparte da solo e chi aspettava riceve una risposta.
+- **Analisi in coda:** riparte da sola solo se l'aveva fermata la rete, non se l'ha fermata lo studente.
+- **Link Google:** li scarica il browser. Se non arriva niente e la rete c'è, il documento è privato: si dice come condividerlo.
+- **Impostazioni del sito:** senza «Chiudi Viva voce» e senza la riga degli aggiornamenti, che lì non servono.
+- **Telefoni meno recenti:** serve iOS 16.4 o successivo. Con le versioni prima della 17.5 si vedono solo i colori chiari.
+- **Safari:** il passaggio all'altra AI quando cade la rete è immediato; i menu «…» si chiudono toccando fuori.
+- I collaudi del sito non possono chiamare le AI vere nemmeno per sbaglio: la CSP di prova ammette solo questo computer.
+
+Revisione del codice e della sicurezza sulle modifiche della tappa: niente di critico, tre difetti importanti e sei minori, tutti corretti con un collaudo che prima falliva. Provato con i pacchetti veri della voce e della trascrizione: `tests/voce_vera.py` (a mano, servono i file di `dist-sito`).
 
 ### Misure e prove fatte
 

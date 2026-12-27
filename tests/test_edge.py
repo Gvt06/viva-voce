@@ -18,7 +18,7 @@ LOG, MODO = TMP / "edge.log", TMP / "modo"
 os.environ.update({"VIVAVOCE_HOME": str(TMP / "dati"), "VIVAVOCE_VOCE_BASE": "http://127.0.0.1:9", "FAKE_EDGE_LOG": str(LOG), "FAKE_EDGE_MODO": str(MODO)})
 FAKE = json.dumps([sys.executable, str(ROOT / "tests" / "fake_edge.py")])
 sys.path.insert(0, str(ROOT))
-from vv import edge  # noqa: E402
+from vv import edge, server  # noqa: E402
 from vv.server import serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
@@ -95,6 +95,18 @@ ok(app.token.encode() not in body and app.edge.key != app.token, "it never conta
 ok(call("GET", f"/api/state?k={app.edge.key}", token=False)[0] == 403, "its key does not open the student's data")
 ok(call("GET", "/api/edge/prossimo?k=x&n=0", token=False)[0] == 403 and call("POST", "/api/edge/evento?k=x", {"ev": "pronta", "voci": ["x"]}, token=False)[0] == 403
    and not app.edge.ready, "commands and events need the key too")
+one = http.client.HTTPConnection("127.0.0.1", app.port, timeout=10)  # una connessione sola, come il browser
+one.request("POST", "/api/edge/evento?k=x", json.dumps({"ev": "pronta"}).encode())
+refused = one.getresponse()
+refused.read()
+one.request("GET", "/api/voce", headers={"X-VV-Token": app.token})
+after = one.getresponse()
+ok((refused.status, after.status) == (403, 200) and json.loads(after.read()), "a refused request leaves the connection clean for the next one")
+server.COPY_MAX = 1000
+one.request("POST", "/api/copia/guarda", b"x" * (60 << 20), {"X-VV-Token": app.token})
+big = one.getresponse()
+ok(big.status == 400 and "troppo grande" in json.loads(big.read())["error"], "a file that is too big gets its message, not a broken connection")
+one.close()
 ok(call("POST", "/api/edge/parla", {"parti": F, "voce": "isabella", "seq": 1}, token=False)[0] == 403, "only the interface can make it speak")
 code, h, body = call("GET", "/edge-voce.js", token=False)
 ok(code == 200 and h["Content-Type"].startswith("text/javascript"), "script served")

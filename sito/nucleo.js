@@ -16,17 +16,20 @@ const leggi = (key, job) => line = line.catch(() => {}).then(async () => {
     const r = await helper({file: files.get(key), key, job, mine});
     if (r.out) return r.out;
     if (r.net) throw new DOMException(r.why, 'NetworkError');
+    if (r.full) throw new DOMException(r.why, 'QuotaExceededError');
     if (r.page <= page) { console.warn('lettore', r.why); throw new Error(r.why); }
     page = r.page;
   }
 });
 const helper = job => new Promise(done => {
   const w = new Worker('lettore.js');
-  let page = -1, quiet = 0;
+  let page = -1, quiet = 0, up = false;
   const end = r => { clearInterval(guard); w.terminate(); done(r); };
-  const guard = setInterval(() => { if (++quiet > 36) end({page, why: 'fermo'}); }, 5000);  // tre minuti da sveglio senza una pagina
+  // da sveglio, tre minuti senza una pagina. Prima deve scaricarsi, e con una rete lenta ce ne mette dieci: se non ci riesce la colpa è della rete
+  const guard = setInterval(() => { if (++quiet > (up ? 36 : 120)) end({page, why: 'fermo', net: !up}); }, 5000);
   w.onmessage = ({data: m}) => {
     quiet = 0;
+    if (m.acceso) { up = true; return; }
     if (!m.pagina) return end({page, ...m});
     page = m.pagina;
     say({leggo: job.key, pagina: m.pagina, di: m.di});
@@ -78,12 +81,13 @@ onmessage = async ({data: m}) => {
   const was = m.key && await DB.get('arrivi', m.key).catch(() => null);  // messo da parte dalla pagina prima di leggerlo (ponte.js)
   if (was) {
     // i tentativi stanno a parte: riscriverli insieme al file vorrebbe dire ricopiarlo tutto ogni volta
-    const [at] = await DB.get('arrivi', m.key + '/pagina') || [0], [n, from] = await DB.get('arrivi', m.key + '/volte') || [0, 0], tries = at > from ? 1 : n + 1;
-    if (tries > 3) stuck.add(m.key); else await DB.put('arrivi', m.key + '/volte', [tries, at]);
+    const left = k => DB.get('arrivi', m.key + k).catch(() => null);
+    const [at] = await left('/pagina') || [0], [n, from] = await left('/volte') || [0, 0], tries = at > from ? 1 : n + 1;
+    if (tries > 3) stuck.add(m.key); else await DB.put('arrivi', m.key + '/volte', [tries, at]).catch(() => {});  // senza spazio si legge lo stesso
     m.file = was.file;
   }
   if (m.file) { key = m.key || `a${Date.now()}-${m.n}`; size = m.file.size; files.set(key, m.file); }
   try { await nucleo.request(m.n, m.method, m.path, m.body || '', key, size); }
-  catch (e) { say({guasto: 'fermo', why: String(e?.message || e).slice(-400)}); }  // request risponde sempre: se arriva qui, Python si è fermato
+  catch (e) { setTimeout(() => { throw new Error('Python fermo: ' + String(e?.message || e).slice(-400)); }); }  // request risponde sempre: se arriva qui Python non funziona più, e ponte.js riparte da zero
   files.delete(key);
 };

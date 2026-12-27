@@ -33,7 +33,8 @@ onmessage = async ({data: {file, key, job, mine}}) => {
     py.unpackArchive(zip, 'zip', {extractDir: '/app'});
     py.runPython("import sys; sys.path.insert(0, '/app')");
     openFile(py, file);
+    postMessage({acceso: true});
     const out = await py.pyimport('lettore').go(key, job);
     postMessage(out ? {out} : {why: 'memoria'});
-  } catch (e) { postMessage({why: String(e?.message || e).slice(-400), net: !!e?.net}); }
+  } catch (e) { const why = String(e?.message || e); postMessage({why: why.slice(-400), net: !!e?.net, full: why.includes('QuotaExceeded')}); }
 };

@@ -33,6 +33,16 @@ def topic(tid, **more):
             "at": T0, "sources": {"uno": {"material": "m1", "page": 3, "quote": "àèì «x» 🫀", "found": True}}, **more}
 
 
+def exam(sid, **more):
+    """Un'interrogazione finita, con la forma che le dà la pagina (finish e takeEval in app.js)."""
+    mark = {"arg": "A1", "topicId": "t1", "score": 7, "ok": ["dice le fasi"], "miss": ["le valvole"], "wrong": [], "model": "Il ciclo ha due fasi.", "fig": None}
+    return {"id": sid, "subjectId": "s1", "subjectName": "Fisiologia", "mode": "flash", "at": T0 + DAY, "end": T0 + DAY + 60_000, "cfg": {"mode": "flash"}, "map": {"A1": "t1"}, "figs": {},
+            "items": [{"who": "prof", "text": "Mi parli del cuore.", "az": "domanda", "arg": "A1", "pr": 1, "fig": None},
+                      {"who": "stu", "text": "la mia risposta", "secs": 12.5, "words": 3, "kind": ""}, {"who": "fb", **mark}],
+            "evals": [mark], "report": {"voto": 27, "lode": False, "giudizio": "Bene.", "forza": ["chiaro"], "ripasso": [], "espo": [], "domande": ["E le valvole?"],
+                                        "args": [{"code": "A1", "topicId": "t1", "title": "Cuore", "asked": True, "score": 70, "comment": "", "gaps": ["valvole"]}]}, **more}
+
+
 def fill(a):
     """Quello che ha uno studente dopo un po' d'uso, con chiavi e accessi (finti) in ogni posto dove possono stare."""
     s = a.store
@@ -51,7 +61,7 @@ def fill(a):
     (a.root / "materiali" / "m1.pagine.json").write_text(json.dumps(["pagina 1", "pagina 2", "pagina 3"]), "utf-8")
     (a.root / "materiali" / "m1.segni.json").write_text("{}", "utf-8")
     (a.root / "materiali" / "m1.pdf").write_bytes(b"%PDF-1.7 il file originale")
-    s.put_session({"id": "x1", "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "at": T0 + DAY, "report": {"voto": 27}, "items": [{"who": "stu", "text": "la mia risposta"}]})
+    s.put_session(exam("x1"))
     s.set_current({"id": "x9", "subjectId": "s1", "items": [], "cfg": {"mode": "esame"}})
     s.update_settings({**KEYS, "provider": "groq", "openrouterTry": {"state": "FINTOstato0123456789", "verifier": "FINTOverifier0123456789"}, "azureRegion": "westeurope",
                        "tts": False, "rate": 1.25, "autoSend": False, "tier": "default", "hideDays": True, "claudeAuth": {"x": "FINTAimpronta"}, "voice": "Voce di questo PC"})

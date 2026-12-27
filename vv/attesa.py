@@ -1,7 +1,7 @@
 """Le attese: rete, pause, lavori lunghi, lettura dei file. È il punto in cui il programma sul computer e il sito sono diversi.
 
 Qui ogni attesa ferma il suo filo, e una funzione «async» arriva in fondo al primo colpo (run): come se non lo fosse.
-Nel sito c'è un filo solo: al posto di questo file c'è sito/attesa.py, e mentre una funzione aspetta le altre richieste vanno avanti.
+Nel sito c'è un filo solo: queste funzioni le sostituisce sito/nucleo.py, e mentre una aspetta le altre richieste vanno avanti.
 Perciò nel codice in comune: mai aspettare (await) con un lock preso; rete, pause e thread solo da qui.
 Lo controlla tests/attesa_sospesa.py, che sul PC si comporta come il sito.
 """

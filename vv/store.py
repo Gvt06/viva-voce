@@ -211,7 +211,7 @@ class Store:
             st = {c: self.all(c) for c in COLLS}
             st["sessions"] = sorted(self.sessions.values(), key=lambda s: s.get("at", 0), reverse=True)[:300]
             st["current"] = self.current
-            settings = dict(self.data["settings"])
+            settings = {k: v for k, v in self.data["settings"].items() if k != "openrouterTry"}  # nel sito: il collegamento con OpenRouter lasciato a metà
             for name in ("gemini", "groq", "openrouter", "azure"):  # le chiavi non escono mai intere: solo se c'è e le ultime 4 cifre
                 key = settings.pop(f"{name}Key", "") or ""
                 settings[f"{name}KeySet"] = bool(key)

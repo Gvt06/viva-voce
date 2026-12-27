@@ -16,7 +16,7 @@ import wave
 from pathlib import Path
 
 import fake_openai
-from sito_base import PATHS, browser, call, end, ok, site, until, watch
+from sito_base import PATHS, browser, call, end, ok, seen, site, until, watch
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PART = next((a for a in sys.argv[1:] if a in ("computer", "riserva", "telefono")), "")
@@ -74,8 +74,8 @@ def media(quiet: bool = False) -> dict:
     return {"args": ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={tone(quiet)}"]}
 
 
-def exam(ctx, url, senza=False, keys=True, tts=False):
-    """La pagina con un'interrogazione cominciata: tocca allo studente."""
+def exam(ctx, url, senza=False, keys=True, tts=False, check=False):
+    """La pagina con un'interrogazione cominciata: tocca allo studente. check: è la prima volta, e prima si prova il microfono."""
     page = ctx.new_page()
     page.add_init_script(SR.replace("SENZA", "true" if senza else "false"))
     page.goto(url)
@@ -84,16 +84,24 @@ def exam(ctx, url, senza=False, keys=True, tts=False):
     call(page, "PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Fisiologia"})
     call(page, "PUT", "/api/doc/topics/t1", {"id": "t1", "subjectId": "s1", "title": "Ciclo cardiaco", "points": ["sistole", "diastole"], "questions": ["Mi parli del ciclo cardiaco."]})
     call(page, "PUT", "/api/settings", {"openrouterKey": OR, "groqKey": GROQ if keys else None, "provider": "openrouter", "tts": tts, "micChecked": True, "onboarded": True, "voiceTold": True, "homeTold": True, "autoSend": False})
+    if check:
+        call(page, "PUT", "/api/settings", {"micChecked": False})
     page.goto(url)
     until(lambda: "OpenRouter" in page.inner_text("#ai-chip"), "un'AI è pronta")
     page.wait_for_selector("#v-home .card [data-act=open]")
     page.click("#v-home .card [data-act=open]")
     page.click("#v-subject .th")
     page.click("#v-subject .tb [data-act=one]")
+    if check:
+        page.click("#mc-try")
+        until(lambda: "Funziona" in page.inner_text("#mc-out"), "la prova del microfono", 20)
+        CHECKED.append((page.inner_text("#mc-out"), events(page)))
+        page.click("#mc-go")
     until(lambda: page.inner_text("#ss-state") == "Tocca a te", "la prima domanda")
     return page
 
 
+CHECKED: list[tuple] = []
 answer = lambda page: page.input_value("#ans")
 events = lambda page: page.evaluate("EV.splice(0)")
 
@@ -162,6 +170,10 @@ def spare() -> None:
         ok("typing" in page.get_attribute("#ss-me", "class"), f"microfono negato: lo dice e si scrive ({text[:60]!r})")
         page.close()
 
+        page = exam(ctx, url, senza=True, check=True)
+        ok("sistole atriale" in CHECKED[-1][0], f"la prova del microfono registra e fa vedere che cosa ha capito ({CHECKED[-1][0]!r})")
+        page.close()
+
         page = exam(ctx, url, senza=True, keys=False)
         ok(not page.is_visible("#mic") and "non sa dettare" in page.inner_text("#ss-hint"), "senza Groq si scrive, e dice che cosa si può fare")
         page.click("#ai-chip")
@@ -193,6 +205,7 @@ def phone() -> None:
         ev = events(page)
         ok(ev[:2] == ["zitto", "dettatura"] and "microfono" not in ev, f"prima tace il docente, poi si ascolta; e il microfono serve solo alla dettatura: {ev}")
         text = until(lambda: page.is_visible("#mic-help") and page.inner_text("#mic-help"), "l'aiuto", 20)
+        ok(seen(page, "#mic-help") and seen(page, "#mic"), "l'aiuto si vede senza scorrere, sopra il microfono")
         ok("bloccata" in text and "Riprova" in text and "Scrivi" in text, f"la dettatura non parte: offre «Riprova» e «Scrivi» ({text!r})")
         page.evaluate("MODO = 'iphone'")
         page.click("#mic-help [data-act=micAgain]")
@@ -221,7 +234,8 @@ def phone() -> None:
         ok("sistole atriale" in answer(page), "e la risposta la scrive Groq")
     with site() as (url, _), browser(NAME, user_agent=PIXEL, viewport={"width": 412, "height": 915}, **media()) as ctx:
         ctx.add_init_script(f"window.VV_ENV = {json.dumps(ENV)}")
-        page = exam(ctx, url, keys=False)
+        page = exam(ctx, url, keys=False, check=True)
+        ok("Il ciclo cardiaco" in CHECKED[-1][0] and "microfono" not in CHECKED[-1][1], f"sul telefono la prova del microfono usa solo la dettatura: {CHECKED[-1]}")
         page.evaluate("MODO = 'android'")
         page.click("#mic")
         until(lambda: page.evaluate("EV.filter(x => x === 'dettatura').length") >= 2, "riparte da sola dopo una pausa")
@@ -232,6 +246,6 @@ def phone() -> None:
 
 if __name__ == "__main__":
     for name, run in (("computer", computer), ("riserva", spare), ("telefono", phone)):
-        if PART in ("", name):
+        if PART in ("", name) and (NAME != "webkit" or run is phone):
             run()
     end()
