@@ -58,10 +58,11 @@ Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo 
 Ne basta una, ma conviene averne due: se una è piena o non risponde, Viva voce continua da sola con l'altra, dallo stesso punto dell'interrogazione, e te lo dice in una riga.
 
 - **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. I suoi modelli gratuiti sono spesso pieni. Se ti succede, apri le Impostazioni di Viva voce e nella scheda OpenRouter accendi «Più modelli gratuiti»: all'inizio è spento, perché alcuni fornitori possono conservare i testi o usarli per addestrare l'AI.
-- **Gemini:** in Impostazioni premi «Prendi la chiave gratis», crea la chiave in Google AI Studio e copiala, poi premi «Incolla e prova». Va bene per analizzare slide con molti grafici. I server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti, perché Google non permette di usarlo in altre app.
-- **Groq** (facoltativa): come Gemini, con la chiave gratuita di Groq. È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà.
+- **Groq** (facoltativa): in Impostazioni premi «Prendi la chiave gratis», crea la chiave sul sito di Groq e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà.
 
 I limiti di OpenRouter e Groq sono quelli pubblicati sui loro siti, controllati il 25 dicembre 2026: possono cambiare.
+
+**Gemini gratuito non si propone più.** Dal 23 marzo 2026 le [condizioni di Google](https://ai.google.dev/gemini-api/terms) chiedono alle app offerte in Europa di usare solo i servizi a pagamento. Chi l'aveva già collegato per ora può continuare.
 
 Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e in quanto tempo.
 
@@ -115,12 +116,22 @@ I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un bac
 
 ## Cosa esce dal computer
 
-- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. Con la chiave gratuita di Gemini, Google può usarli per addestrare i suoi modelli: non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Più modelli gratuiti», alcuni fornitori possono anche usarli per addestrare l'AI.
+- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. In ogni caso non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Più modelli gratuiti», alcuni fornitori possono anche usarli per addestrare l'AI.
 - **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
 - **Il testo che il docente legge ad alta voce**: a Microsoft con le voci naturali (Edge o Azure); con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
 - **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
 
+Una volta al giorno il programma guarda su GitHub se c'è una versione nuova: la richiesta non dice niente di te, e si può spegnere nelle Impostazioni.
+
 Il programma scarica anche la voce offline (da GitHub e Hugging Face) solo quando la attivi, e i programmi ufficiali delle AI quando li colleghi.
+
+## Segnala un problema
+
+«Segnala un problema» è nel menu e accanto agli errori. Scrivi che cosa è successo: il programma aggiunge versione, sistema, AI in uso e ultimi errori, e ti mostra tutto il testo. Poi lo copi o lo salvi, e lo mandi tu. Non parte niente da solo, e dentro non ci sono chiavi, accessi, testi dei materiali, risposte o nomi delle tue cartelle.
+
+## Aggiornamenti
+
+Quando esce una versione nuova, nella pagina delle materie compare una riga con cosa cambia, «Scarica» e «Più tardi». Il programma non installa niente da solo: scarica il file e aprilo come la prima volta. Materie e progressi restano.
 
 ## Problemi frequenti
 
@@ -130,7 +141,7 @@ Il programma scarica anche la voce offline (da GitHub e Hugging Face) solo quand
   - Mac: premi due volte il tasto fn.
 - **Compare «Viva voce non risponde».** Il programma si è chiuso: riaprilo dalla sua icona.
 - **Un'AI gratuita è piena, o le richieste di oggi sono finite.** Collegane un'altra: Viva voce passa da sola a quella libera, anche se ne avevi scelta una a mano.
-- **Groq scrive «Invalid session token».** È un problema del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter o Gemini.
+- **Groq scrive «Invalid session token».** È un problema del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter.
 - **Il docente non si sente.** Nel mixer del volume di Windows controlla che Microsoft Edge non sia silenziato, poi nelle Impostazioni scegli di nuovo la voce.
 - **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.
 

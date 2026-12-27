@@ -25,11 +25,11 @@ import uuid
 from pathlib import Path
 
 from .ai import AIError, _test_base, lines
+from .nome import NOME
 
 AUTH = _test_base("VIVAVOCE_CHATGPT_AUTH", "https://auth.openai.com")
 API = _test_base("VIVAVOCE_CHATGPT_API", "https://api.openai.com/v1")
 ISSUERS = {"https://auth.openai.com", AUTH}  # nei collaudi l'emittente è il finto locale
-APP_NAME = "Viva voce"
 SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 PLAN_SCOPE = "chatgpt.tokens.use.direct"
 PORTS = (1455, 1457, 0)  # 1455 come nella guida; se è occupata (per esempio da Codex) un'altra: cambia solo la porta
@@ -166,6 +166,10 @@ class ChatGPT:
         return v
 
     # ---------------------------------------------------------------- stato
+    def secrets(self) -> list[str]:
+        """Quello che non deve comparire in una segnalazione (vv/segnala.py)."""
+        return [str(v) for k, v in self._read().items() if k.endswith("_token") or k == "email"]
+
     def ready(self) -> bool:
         return bool(self._read().get("refresh_token"))
 
@@ -235,7 +239,7 @@ class ChatGPT:
              "scope": SCOPE, "resource": API, "state": state, "nonce": nonce, "code_challenge_method": "S256",
              "code_challenge": _b64url(hashlib.sha256(verifier.encode()).digest()), "ext_agent_host_id": self.host_id()}
         if not attempt["client"]:
-            q["agent_name_hint"] = APP_NAME
+            q["agent_name_hint"] = NOME
         url = f"{AUTH}/api/accounts/authorize?" + urllib.parse.urlencode(q)
         self._login_srv, self._attempt = srv, attempt
         self.login = {"status": "waiting", "error": "", "url": url}
@@ -283,7 +287,7 @@ class ChatGPT:
                 code = ""
                 try:
                     owner._finish(attempt, q)
-                    ok, msg = True, "Fatto: ChatGPT è collegato. Torna su Viva voce, puoi chiudere questa pagina."
+                    ok, msg = True, f"Fatto: ChatGPT è collegato. Torna su {NOME}, puoi chiudere questa pagina."
                 except AIError as e:
                     ok, msg, code = False, e.message, e.code
                 except Exception:  # risposta imprevista: nessun dettaglio, potrebbe contenere dati dell'accesso
@@ -307,7 +311,7 @@ class ChatGPT:
                 self.send_header("Content-Length", "0")
 
             def _page(self, ok: bool, msg: str):
-                body = (f"<!DOCTYPE html><meta charset='utf-8'><title>{APP_NAME}</title><body style='font:18px system-ui;"
+                body = (f"<!DOCTYPE html><meta charset='utf-8'><title>{NOME}</title><body style='font:18px system-ui;"
                         f"margin:3em auto;max-width:34em'><h1>{'Collegato' if ok else 'Non collegato'}</h1><p>{html.escape(msg)}</p>").encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -328,7 +332,7 @@ class ChatGPT:
             raise AIError("auth_client", "OpenAI ha risposto con un'app diversa: accesso rifiutato per sicurezza.")
         client = client or issued
         if not client or client == "dynamic_agent_client" or not q.get("code"):
-            raise AIError("auth_client", "OpenAI non ha registrato Viva voce: riprova.")
+            raise AIError("auth_client", f"OpenAI non ha registrato {NOME}: riprova.")
         try:
             tok = _post_form(self.discovery().get("token_endpoint") or f"{AUTH}/api/accounts/oauth/token", {
                 "grant_type": "authorization_code", "client_id": client, "code": q["code"], "code_verifier": attempt["verifier"],
@@ -343,7 +347,7 @@ class ChatGPT:
                     self._write({**d, "client_id": client})
             raise AIError("not_eligible", FREE_MSG) from None
         if PLAN_SCOPE not in str(tok.get("scope", "")).split():
-            raise AIError("not_eligible", "Non hai concesso l'uso del piano ChatGPT: Viva voce non può usarlo. "
+            raise AIError("not_eligible", f"Non hai concesso l'uso del piano ChatGPT: {NOME} non può usarlo. "
                                           "Riprova e conferma, oppure usa un'altra AI.")
         claims = self._check_id_token(tok.get("id_token", ""), client, attempt["nonce"])
         self._models = None

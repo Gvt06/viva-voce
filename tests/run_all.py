@@ -32,6 +32,9 @@ steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("ChatGPT con «Sign in with ChatGPT» (OpenAI finto)", ["test_chatgpt.py"]),
          ("domande vere da file e da link Google (Google finto)", ["test_domande.py"]),
          ("voce offline del docente (archivi e motore finti)", ["test_voce.py"]),
+         ("il nome mostrato: in un punto solo, e i dati si ritrovano se cambia", ["test_nome.py"]),
+         ("segnala un problema: mai chiavi, testi o cartelle (chiavi finte)", ["test_segnala.py"]),
+         ("avviso di versione nuova (GitHub finto)", ["test_novita.py"]),
          ("voci naturali di Edge (Edge finto)", ["test_edge.py"]),
          ("voce naturale che si prepara da sola su Mac (sito Microsoft finto)", ["test_edge_mac.py"]),
          ("voce naturale Azure (Azure finto)", ["test_azure.py"])]
@@ -39,6 +42,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("interfaccia nel browser", ["e2e.py", samples, shots]))
     steps.append(("primo avvio: Claude Code con un clic", ["e2e_setup.py", shots]))
     steps.append(("dettatura che non trascrive", ["e2e_dettatura.py", shots]))
+    steps.append(("segnala un problema e avviso di versione nuova", ["e2e_segnala.py", shots]))
     steps.append(("voce offline, giorni di studio, testo letto", ["e2e_voce.py", shots]))
     steps.append(("voci naturali di Edge: pagina nascosta e interfaccia", ["e2e_edge.py", shots]))
     steps.append(("voce: stop uscendo e pausa (Azure, Edge, Kokoro, browser)", ["e2e_stop.py", shots]))

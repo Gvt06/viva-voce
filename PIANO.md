@@ -1,13 +1,78 @@
-# Piano: Viva voce 1.7.0, gli argomenti divisi per lezione
+# Piano: versione 1.8.0, il sito e la pagina di ingresso
 
 Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
-Per riprendere: leggi la tabella, poi la sezione della prima fase non fatta.
+Per riprendere: leggi la tabella, poi la sezione della prima tappa non fatta.
 
-**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per la 1.7.0 sono arrivati tutti e due il 25 dicembre: prima quello per caricare `lavoro-in-corso`, poi quello per pubblicare. Il prossimo push ne vuole uno nuovo.
+**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per questo lavoro (27 dicembre) c'è il sì per caricare **solo** `lavoro-in-corso` e farci la prova generale. **Non toccare `main`, non pubblicare, non mettere il sito online, non creare account, nessun costo.**
 
-Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano: le prove con le AI vere si fanno dall'app. Per la 1.7.0 solo AI finte.
+Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano. Al massimo **10 richieste vere** alle AI in tutto il lavoro (contatore qui sotto). «La voce va bene: non toccarla» vale per l'app.
 
-Richiesta: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere. Semplicissimo da usare. Alla fine: app aperta sul portatile e poche righe su cosa provare.
+Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; i dettagli si decidono e si annotano qui; quello che non si può fare o chiede una sua scelta va in «Da vedere con Gaetano» e si continua con il resto. Un commit dopo ogni tappa. Tutto semplicissimo da usare. Alla fine: app e sito aperti sul PC e un messaggio breve (cosa è pronto, cosa deve provare passo passo, i problemi da vedere insieme).
+
+## La richiesta (27 dicembre 2026, parole sue)
+
+**Tappa 1, versione 1.8.0 dell'app**
+1. Nome: «Viva voce» cambierà. Il nome mostrato in un punto solo, ma per ora non si rinomina niente. Quando cambierà, chi ha già l'app deve ritrovare materie e progressi.
+2. «Segnala un problema», nel menu e accanto agli errori: lo studente scrive cosa è successo, l'app aggiunge versione, sistema, AI in uso e ultimi errori. Mostra tutto il testo, poi «Copia» o «Salva file». Non parte niente da solo. Mai chiavi, accessi, testi dei materiali, risposte o nomi di cartelle personali: collaudato con chiavi finte.
+3. Avviso di versione nuova: al massimo una volta al giorno guarda l'ultima Release su GitHub, senza mandare dati dello studente. Una riga con cosa cambia, «Scarica» e «Più tardi», mai durante un'interrogazione. Si può spegnere. Non installa da sola.
+4. Gemini gratuito: i termini di Google (23 marzo 2026) dicono che le app offerte a utenti europei possono usare solo i servizi a pagamento. Rileggerli, toglierlo dalle AI consigliate, proposta tra le cose da vedere.
+
+**Tappa 2, la stessa app come sito, da PC e telefono, senza installare**
+1. Prima un prototipo piccolo. Confronta il Python di adesso nel browser (Pyodide con PyMuPDF, in un Web Worker) con pdf.js e logica in JavaScript: peso, tempi, memoria, e se testo, grafici e lezioni escono uguali. Scegli e vai avanti. Il codice in comune tra app e sito deve essere uno solo.
+2. Tutte le funzioni che nel browser si possono avere: materie, PDF, lezioni, scelta delle domande, interrogazione a voce, grafici, voto, verbale, ripasso, lacune, pacchetti.
+3. AI: OpenRouter con un clic; Groq se accetta chiamate dal browser; niente Gemini gratuito. Claude e ChatGPT in abbonamento restano solo nell'app per PC: dirlo con una frase e un link, e non chiedere mai quegli accessi. Ripiego automatico, tempi massimi, ripresa dallo stesso punto. Le chiavi restano nel browser: mai in indirizzi, registri, copie o segnalazioni. CSP rigida.
+4. Voce del docente: in Edge le voci naturali del browser; altrove una voce naturale scaricabile (prova Supertonic 3 in italiano; controlla licenza e peso), solo se lo studente accetta; altrimenti quella del dispositivo. Il testo si vede sempre.
+5. Risposte a voce: riconoscimento del browser; se manca o si blocca, registrazione trascritta con Groq, oppure Whisper nel browser su PC; sempre la tastiera, con il suo microfono. Mai ascoltare mentre parla il docente. Su iPhone il riconoscimento può bloccarsi dopo l'audio (WebKit 321436): «Riprova» e «Scrivi».
+6. Dati nel dispositivo. «Salva una copia» e «Carica una copia», senza chiavi, per passare tra PC, telefono e app. Su iPhone Safari può cancellarli dopo 7 giorni senza uso: proporre l'icona sulla Home prima di caricare i materiali. Gestire spazio pieno, due schede aperte e aggiornamenti.
+7. PDF grossi a pezzi, con ripresa se cade la rete o si spegne lo schermo. Se la pagina è aperta dentro Instagram o TikTok: «Apri in Safari o Chrome».
+
+**Tappa 3, la pagina di ingresso, quella che si aprirà dal QR**
+1. In italiano, bellissima e semplice, prima di tutto dal telefono, nei colori dell'app. Tre pulsanti: «Prova una domanda», «Usa il sito», «Scarica per PC».
+2. «Prova una domanda» funziona subito, senza account e senza AI: il docente chiede, tu rispondi, poi confronti con i punti attesi. Scrivere che è una dimostrazione. Contenuti nostri, mai slide dei docenti.
+3. Download sempre all'ultima versione, aiuto per scegliere il Mac giusto, passi per gli avvisi di Windows e Mac, «Arrivi da Astra AI?» con fonti e date, pagina privacy semplice. Niente tracciamento, niente risorse da altri siti.
+4. Preparata per Cloudflare Pages gratis (file sotto i 25 MB). Non creare account e non mettere niente online.
+
+**Tappa 4, collaudi.** App: suite completa. Sito: Chromium, WebKit e Firefox, PC e telefono, con microfono muto, audio bloccato, rete che cade, AI piena, spazio finito, due schede e copia rovinata. Guardare tutte le schermate. Al massimo 10 richieste vere alle AI. Poi prova generale su GitHub del solo ramo `lavoro-in-corso`.
+
+| Tappa | Cosa | Stato |
+|---|---|---|
+| T1 | App 1.8.0: nome in un punto solo, «Segnala un problema», avviso di versione nuova, Gemini fuori dalle consigliate | in corso |
+| T2 | Sito: prototipo e scelta, poi tutte le funzioni | da fare |
+| T3 | Pagina di ingresso | da fare |
+| T4 | Collaudi, revisione, prova generale su GitHub | da fare |
+
+**Richieste vere alle AI usate: 0 su 10.**
+
+## Skill e agenti usati (li ha chiesti Gaetano il 27 dicembre: solo quelli utili, nessuno da installare)
+
+| Quale | In quale tappa | Perché |
+|---|---|---|
+| skill `ecc:tdd-workflow` | T1 e T2, parti delicate: segnalazioni con chiavi finte, copie di sicurezza, chiavi nel browser, ripiego tra le AI | prima il collaudo che fallisce, poi il codice |
+| agente `ecc:architect` | T2, prima di scegliere come fare il sito | un secondo parere su come avere un codice solo tra app e sito |
+| skill `frontend-design` | T2 (sito da telefono) e T3 (pagina di ingresso) | grafica curata, coerente con i colori dell'app |
+| skill `ecc:accessibility` e Lighthouse (Chrome DevTools) | T4, prima dei collaudi finali | lettori di schermo, contrasto, tasti grandi, velocità su telefono |
+| agenti `ecc:code-reviewer` e `ecc:security-reviewer` | alla fine di ogni tappa, solo sulle modifiche | errori e falle prima del commit |
+
+Installarne una nuova si può senza chiederlo (regole di Gaetano), ma solo se è necessaria a una tappa e quelle presenti non bastano: solo dal marketplace di Anthropic o da ECC (se viene da altri: niente, e va in «Da vedere con Gaetano»); prima si legge tutto, programmi compresi, e se chiede chiavi, accessi, permessi in più, hook o manda dati fuori non si installa; solo in questo progetto, mai per tutto il computer, e fuori dal commit; niente a pagamento; qui si scrive quale, da dove, perché e come toglierla. **Installate finora: nessuna.**
+
+Lasciate fuori: skill per altri linguaggi e framework, pubblicazione, marketing, orchestrazione di più agenti: qui non servono. I collaudi restano quelli del progetto (`tests/run_all.py`).
+
+## Da vedere con Gaetano
+
+1. **Gemini gratuito.** Le condizioni di Google (in vigore dal 23 marzo 2026, rilette il 27 dicembre: https://ai.google.dev/gemini-api/terms) dicono che un'app offerta in Europa può usare solo i servizi a pagamento. Nella 1.8.0 non si propone più a nessuno; chi l'ha già collegato lo tiene, per non perderlo da un giorno all'altro. **Proposta:** toglierlo del tutto nella 1.9.0, avvisando prima chi lo usa con una riga; lasciarlo solo per chi ha un progetto Google a pagamento non conviene, perché complica l'app per pochissimi. Conseguenza da sapere: le immagini e i grafici li leggono Claude e ChatGPT; tra le AI gratuite vedi il punto dopo, se risolto nella tappa 2.
+2. **Dove mandano le segnalazioni gli studenti?** Ora il testo si copia o si salva, e l'app non dice a chi mandarlo. Serve una tua scelta: una e-mail dedicata, un modulo, o le «Issues» di GitHub (pubbliche).
+
+## T1. App 1.8.0
+
+Fatta. Scelte:
+
+- **Nome** in `vv/nome.py`. Non cambiano mai con il nome: cartella `~/VivaVoce`, file `.vivavoce`, `VivaVoce.exe`, codice dell'installatore di Windows, identificativo dell'app del Mac. Così la versione con il nome nuovo si installa sopra e ritrova tutto.
+- **Segnalazione:** gli errori si ricordano come tipo e punto del codice, mai con il loro messaggio, che può contenere nomi di file. Quello che scrive lo studente si ripulisce da chiavi, percorsi ed e-mail dell'account.
+- **Avviso:** «Più tardi» vale 7 giorni, o fino alla versione dopo. Senza rete non dice niente. La frase «cosa cambia» è `NOVITA` in `vv/server.py`.
+- **Gemini:** vedi «Da vedere», punto 1. L'ordine automatico delle AI non cambia.
+- Revisioni (codice e sicurezza): niente di grave, sette difetti piccoli corretti. Suite completa verde sul PC.
+
+# Versione 1.7.0 (pubblicata il 25 dicembre): gli argomenti divisi per lezione
 
 | Fase | Cosa | Stato |
 |---|---|---|

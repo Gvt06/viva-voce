@@ -2,12 +2,15 @@
 # Eseguibile di Viva voce con Python e librerie dentro: chi lo usa non installa nulla.
 # Costruzione (dalla cartella del progetto, sul sistema di destinazione):
 #   python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
-# Risultato: dist/VivaVoce/ (Windows e Linux) oppure dist/Viva voce.app (Mac).
+# Risultato: dist/VivaVoce/ (Windows e Linux) oppure «dist/<nome>.app» (Mac). Il nome sta in vv/nome.py.
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve().parent
+sys.path.insert(0, str(ROOT))
+from vv.nome import NOME
+
 VERSION = re.search(r'VERSION = "([^"]+)"', (ROOT / "vv" / "server.py").read_text("utf-8")).group(1)
 ICON = ROOT / "packaging" / {"win32": "icona.ico", "darwin": "icona.icns"}.get(sys.platform, "icona.png")
 
@@ -35,13 +38,13 @@ coll = COLLECT(exe, a.binaries, a.datas, name="VivaVoce", upx=False)
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="Viva voce.app",
+        name=f"{NOME}.app",
         icon=str(ICON),
         bundle_identifier="it.vivavoce.app",
         version=VERSION,
         info_plist={
-            "CFBundleName": "Viva voce",
-            "CFBundleDisplayName": "Viva voce",
+            "CFBundleName": NOME,
+            "CFBundleDisplayName": NOME,
             "CFBundleShortVersionString": VERSION,
             "CFBundleVersion": VERSION,
             "LSUIElement": True,  # nessuna icona nel Dock: l'interfaccia è la finestra del browser

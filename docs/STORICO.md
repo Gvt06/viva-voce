@@ -2,6 +2,16 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
+## Versione 1.8.0 (27 dicembre 2026, da provare)
+
+- Il nome mostrato sta solo in `vv/nome.py`: pagina, testi, installatori, Release. Cartella dei dati, pacchetti, nome del programma e codici degli installatori non lo seguono: se cambia, l'aggiornamento si installa sopra e materie e progressi restano (`test_nome.py` prova con un nome diverso).
+- «Segnala un problema», nel menu e accanto agli errori (`vv/segnala.py`). Tutto il testo si vede prima, poi «Copia» o «Salva file». Collaudato con chiavi finte di ogni AI, percorsi di Windows e Mac, cognomi nelle cartelle ed e-mail dell'account.
+- Avviso di versione nuova (`vv/novita.py`): una volta al giorno, una riga con cosa cambia, «Scarica» e «Più tardi». Mai durante un'interrogazione, si spegne nelle Impostazioni, non installa.
+- Gemini gratuito non si propone più: [condizioni di Google](https://ai.google.dev/gemini-api/terms) in vigore dal 23 marzo 2026, «You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom». Chi l'aveva collegato continua a usarlo. Corretta la frase sui testi: in Europa Google non li usa per migliorare i suoi prodotti neanche con la chiave gratuita.
+- Un errore di rete dice solo «controlla la connessione»: il dettaglio tecnico sta nel registro.
+- Ogni richiesta alla pagina passa da `_answer`: prima un errore inatteso in alcuni punti chiudeva il collegamento senza risposta.
+- Revisione ECC di codice e sicurezza: niente di grave; corretti sette difetti piccoli, ognuno con il suo collaudo.
+
 ## Versione 1.7.0 (25 dicembre 2026)
 
 Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.

@@ -83,6 +83,7 @@ try:
         print("== primo avvio senza abbonamenti: OpenRouter con un clic")
         page.goto(URL)
         page.wait_for_selector("[data-act=connectOr]")
+        ok("Gemini" not in page.inner_text("body"), "free Gemini is not proposed")
         page.evaluate("document.querySelector('.setupai').scrollIntoView({block: 'center'})")  # in un colpo solo: la pagina può ridisegnarsi
         page.screenshot(path=str(OUT / "g0-primo-avvio.png"))
         page.click("[data-act=connectOr]")
@@ -164,7 +165,8 @@ try:
         put("api/settings", {"geminiKey": fake_gemini.KEY})
         G["mode"] = "429"
         page.click("[data-act=provRefresh]")
-        ok(until(lambda: "Pronto" in card("gemini")), "Gemini key added")
+        ok(until(lambda: "Pronto" in card("gemini")) and "Non la consigliamo più" in card("gemini") and "gratis" not in card("gemini").lower(), "who already had Gemini keeps it, with one sentence on Google's rule")
+        ok(page.locator("#altre-ai .prov").last.get_attribute("data-prov") == "gemini", "last of the list")
         page.click("[data-act=provTestAll]")
         ok(until(lambda: "finite: tornano domani" in card("gemini") and "✓ Funziona" in card("groq") and "✓ Funziona" in card("openrouter")), "«Prova tutte»: who answers and who is full")
         page.evaluate("document.querySelector('.prov[data-prov=groq]').scrollIntoView({block: 'center'})")  # in un colpo solo: la pagina può ridisegnarsi
@@ -173,6 +175,9 @@ try:
         page.click("#m-body [data-act=close]")
 
         print("== Gemini scelto a mano e pieno: si continua con un'altra")
+        put("api/settings", {"provider": "gemini"}); put("api/settings", {"geminiKey": None})
+        ok(json.loads((TMP / "dati.json").read_text("utf-8"))["settings"]["provider"] == "auto", "«Scollega» on the AI in use: back to «Automatica»")
+        put("api/settings", {"geminiKey": fake_gemini.KEY})
         put("api/settings", {"provider": "gemini"})
         page.goto(URL); page.wait_for_selector("#v-home .card")
         until(lambda: page.inner_text("#ai-chip") == "AI: Gemini")

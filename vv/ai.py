@@ -33,6 +33,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
+from . import segnala
+from .nome import NOME
+
 
 class AIError(Exception):
     def __init__(self, code: str, message: str, wait: float = 0, day: bool = False, account: bool = False):
@@ -43,6 +46,7 @@ class AIError(Exception):
         self.day = day          # limite giornaliero: non torna tra poco
         self.account = account  # riguarda tutta la chiave, non un solo modello
         self.model = ""         # il modello che aveva cominciato a rispondere, se si sa
+        self.http = 0           # il codice della risposta, se c'è stata
 
 
 def pause(secs: float, cancel: threading.Event | None = None) -> None:
@@ -52,8 +56,10 @@ def pause(secs: float, cancel: threading.Event | None = None) -> None:
 
 def log_fail(who: str, e: AIError) -> None:
     """Una riga nel registro per ogni AI che non risponde: chi e perché, mai la chiave né i testi."""
+    segnala.note(f"{who}: {e.code}{f' (HTTP {e.http})' if e.http else ''}")
     with contextlib.suppress(OSError, ValueError):  # ValueError: un carattere che la finestra di Windows non sa scrivere
-        print(time.strftime("%d/%m/%Y %H:%M:%S"), f"AI, {who}: {e.code}. {' '.join(e.message.split())[:200]}", flush=True)
+        why = f" ({e.__context__})" if e.code == "offline" and e.__context__ else ""  # il dettaglio della rete serve qui, non allo studente
+        print(time.strftime("%d/%m/%Y %H:%M:%S"), f"AI, {who}: {e.code}. {' '.join((e.message + why).split())[:300]}", flush=True)
 
 
 def lines(res, cancel: threading.Event | None, until: Callable[[], float]):
@@ -176,7 +182,7 @@ def _test_base(env: str, default: str) -> str:
 def open_terminal(root: Path, slug: str, title: str, exe: str, args: str, msg_on: str) -> None:
     """Apre una finestra del terminale che esegue il comando ufficiale di accesso (claude auth login).
     L'accesso lo fa l'utente nel browser, con il flusso del fornitore: Viva voce non vede né salva le credenziali."""
-    msg_off = "Fatto: torna su Viva voce. Puoi chiudere questa finestra."
+    msg_off = f"Fatto: torna su {NOME}. Puoi chiudere questa finestra."
     if re.search(r'["%^&|<>\'$`!\r\n]', exe):  # il percorso finisce in un file di comandi: niente caratteri speciali
         raise AIError("no_terminal", f"Apri un terminale e scrivi: {exe} {args}")
     if IS_WIN:

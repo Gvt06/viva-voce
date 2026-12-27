@@ -62,7 +62,8 @@ const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new
 
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
-const OFFLINE = 'Viva voce non risponde: si è chiuso. Riaprilo dalla sua icona.';
+const NAME = $('meta[name="vv-name"]').content;  // il nome mostrato sta in vv/nome.py
+const OFFLINE = `${NAME} non risponde: si è chiuso. Riaprilo dalla sua icona.`;
 async function api(method, path, body, raw, keepalive) {
   const headers = {'X-VV-Token': TOKEN};
   if (raw) headers['Content-Type'] = 'application/octet-stream';
@@ -85,7 +86,7 @@ async function loadState(dataOnly) {
   S.current = st.current || null;
   S.running = st.job || null;  // un'analisi partita prima di ricaricare la pagina: la si segue di nuovo (followRunning)
   S.settings = {...DEF, ...st.settings};
-  S.home = st.home || '';
+  S.home = st.home || ''; S.version = st.version || '';
   S.loaded = true;
 }
 async function refreshProviders(refresh) {
@@ -96,6 +97,7 @@ async function refreshProviders(refresh) {
 const aiReady = () => !!S.prov?.active;
 const AI_NAMES = {claude: 'Claude Code', chatgpt: 'ChatGPT', gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter'};
 const aiName = () => AI_NAMES[S.prov?.active] || '';
+const provs = () => (S.prov?.providers || []).filter(p => p.name !== 'gemini' || p.keySet);  // Gemini non si propone più: resta a chi l'ha già collegata
 function updChip() {
   const c = $('#ai-chip'); c.hidden = !S.prov;
   c.textContent = aiReady() ? 'AI: ' + aiName() : 'AI non collegata';
@@ -103,7 +105,7 @@ function updChip() {
   c.setAttribute('role', 'button'); c.tabIndex = 0; c.dataset.act = 'settings';
 }
 
-/* AI in streaming dal server (Claude Code o Gemini) */
+/* AI in streaming dal server */
 async function ai({system, messages, tier = 'default', json = false, turn = false, figures = [], onText, signal}) {  // turn: una battuta del docente, nel suo formato
   let r;
   try {
@@ -165,6 +167,40 @@ function aiFail(e) {
   return e?.message || 'Errore temporaneo: riprova.';
 }
 
+/* ================================================================ segnala un problema */
+/* Gli errori visti dalla pagina: solo il tipo e il punto, mai il messaggio, che può contenere testi dello studente (vv/segnala.py). */
+const ERRS = [];
+function seen(what, e) {
+  const at = /([\w-]+\.js):\d+:\d+/.exec(e?.stack || ''), d = new Date();
+  ERRS.push(`${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())} ${what}` + (at ? ` in ${at[0]}` : `: ${e?.code || e?.name || e || 'errore'}`));
+  ERRS.splice(0, ERRS.length - 20);
+}
+addEventListener('error', e => seen(e.error?.name || 'Errore', e.error || {stack: `${e.filename}:${e.lineno}:${e.colno}`}));
+addEventListener('unhandledrejection', e => seen('pagina', e.reason));
+let told = '', tellT = 0, tellBack = null;  // quello che lo studente ha scritto resta anche se chiude la finestra
+async function tellDraw() {
+  clearTimeout(tellT);
+  const said = told;
+  let text;
+  try { text = (await api('POST', '/api/segnala', {text: said, view: S.view, browser: navigator.userAgent, errors: ERRS})).text; }
+  catch (e) {  // il programma si è chiuso: è proprio quando serve segnalarlo. Resta quello che sa la pagina, senza parole lunghe come le chiavi
+    text = `${NAME} ${S.version || ''}\n\nCOSA È SUCCESSO\n${said.trim().replace(/(\w:)?[\\/]+(users|home)[\\/]+[^\n]*/gi, '~').replace(/\S{20,}/g, '[tolto]') || '(non scritto)'}\n\n${e.message}\nBrowser: ${navigator.userAgent}\n\nULTIMI ERRORI\n${ERRS.join('\n') || '(nessuno)'}`;
+  }
+  if (said === told && $('#tl-out')) $('#tl-out').textContent = text;
+  return text;
+}
+function openTell() {
+  tellBack = document.activeElement;
+  $('#tl-body').innerHTML = `<h2 id="tl-title">Segnala un problema</h2>
+    <label>Che cosa è successo?<textarea id="tl-said" rows="3" maxlength="4000" placeholder="Per esempio: ho premuto «Interrogami» e la pagina è rimasta ferma.">${esc(told)}</textarea></label>
+    <p class="small" id="tl-l">Non parte niente da solo: qui sotto c'è <b>tutto il testo</b>, lo copi o lo salvi e lo mandi tu. Non contiene chiavi, materiali, risposte o nomi di cartelle.</p>
+    <pre class="code" id="tl-out" tabindex="0" role="region" aria-label="Tutto il testo della segnalazione">Preparo il testo…</pre>
+    <p class="small ok-t" id="tl-msg" role="status"></p>
+    <div class="row end"><button class="btn" type="button" data-act="tellClose">Chiudi</button><button class="btn" type="button" data-act="tellSave">Salva file</button><button class="btn pri" type="button" data-act="tellCopy">Copia</button></div>`;
+  $('#tell').hidden = false; $('#tl-said').focus(); tellDraw();
+}
+function closeTell() { $('#tell').hidden = true; $('#tl-body').innerHTML = ''; if (tellBack?.isConnected) tellBack.focus(); }
+
 /* ================================================================ avvisi */
 let noteT = 0;
 /* Avvisi sempre visibili, ovunque si trovi lo studente:
@@ -180,16 +216,17 @@ function toast(msg, isErr, go) {
   n.textContent = msg || ''; if (go) n.insertAdjacentHTML('beforeend', ` <button class="linkbtn" type="button" data-act="${go.act}">${esc(go.label)}</button>`);
   n.className = 'note' + (isErr ? ' warn' : ''); n.hidden = !msg;
   n.setAttribute('role', isErr ? 'alert' : 'status');
-  if (msg) noteT = setTimeout(() => { n.hidden = true; }, go ? 15000 : Math.min(15000, 4000 + msg.length * 60));
+  if (msg) noteT = setTimeout(() => { n.hidden = true; }, go && !isErr ? 15000 : Math.min(15000, 4000 + msg.length * 60));
 }
 let errBack = null;  // dove era il cursore prima dell'errore
 function fail({title = 'Non è andata', text = '', html = '', actions = [], stay = 'Chiudi'}) {
-  if (S.view === 'session' && S.sess) { toast(text, true); return; }
+  if (S.view === 'session' && S.sess) { toast(text, true, {label: 'Segnala', act: 'tell'}); return; }
   toast('');
   const inModal = !$('#modal').hidden;
   if (!errBack || !document.querySelector('.errbox')) errBack = document.activeElement;
   const body = `<h2 class="err-h" id="a-title">${esc(title)}</h2>${text ? `<p id="a-text">${esc(text)}</p>` : ''}${html}
-    <div class="row end">${actions.map(a => `<button class="btn${a.pri ? ' pri' : ''}" type="button" data-act="errGo" data-then="${a.act}">${esc(a.label)}</button>`).join('')}<button class="btn${actions.length ? '' : ' pri'}" type="button" data-act="errClose">${actions.length ? stay : 'Ho capito'}</button></div>`;
+    <div class="row end">${actions.map(a => `<button class="btn${a.pri ? ' pri' : ''}" type="button" data-act="errGo" data-then="${a.act}">${esc(a.label)}</button>`).join('')}<button class="btn${actions.length ? '' : ' pri'}" type="button" data-act="errClose">${actions.length ? stay : 'Ho capito'}</button></div>
+    ${stay === 'Chiudi' && !html ? '<button class="linkb" type="button" data-act="tell">Segnala un problema</button>' : ''}`;  // non dove si sceglie se perdere un lavoro, né dove i passi sono già scritti
   if (inModal) {
     $('#m-body .errbox')?.remove();
     $('#m-body').insertAdjacentHTML('afterbegin', `<div class="errbox" role="alert" aria-labelledby="a-title">${body}</div>`);
@@ -204,6 +241,12 @@ function closeErr() {
   $('#alert').hidden = true; $('#a-body').innerHTML = '';
   const back = errBack; errBack = null;
   if (back?.isConnected) back.focus();
+}
+
+function saveFile(name, blob) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 /* ================================================================ archivio */
@@ -392,7 +435,7 @@ async function edFollow() {
   if (ed.ok && !had) note(`La voce naturale è pronta: adesso il docente parla con ${nowVoice()}.`);
 }
 const edTerms = '<a href="https://explore.microsoft.com/edge/terms" target="_blank" rel="noopener">Condizioni di Microsoft</a>';
-const edBand = () => ed.job && !ed.ok ? `<section class="band resume" id="ed-band"><div class="wrap"><p><b>Preparo la voce naturale del docente: <span class="ed-pct">${ed.pct || 0}%</span></b> · Intanto puoi già usare Viva voce. Scarico Microsoft Edge, solo per la voce. ${edTerms}</p><div class="row"><button class="btn" type="button" data-act="edCancel">Annulla</button></div></div></section>` : '';
+const edBand = () => ed.job && !ed.ok ? `<section class="band resume" id="ed-band"><div class="wrap"><p><b>Preparo la voce naturale del docente: <span class="ed-pct">${ed.pct || 0}%</span></b> · Intanto puoi già usare ${NAME}. Scarico Microsoft Edge, solo per la voce. ${edTerms}</p><div class="row"><button class="btn" type="button" data-act="edCancel">Annulla</button></div></div></section>` : '';
 async function kvInstall() {
   if (kv.job) return;
   kv.err = '';
@@ -409,7 +452,7 @@ async function kvFollow(job) {
     if (st.status !== 'running') { kv.job = null; kv.err = st.status === 'error' ? st.error : ''; kv.pct = 0; await kvLoad(); }
     kvShow();
   }
-  if (kv.job) { kv.job = null; kv.err = 'Non riesco a seguire il download della voce: riapri Viva voce.'; kvShow(); }
+  if (kv.job) { kv.job = null; kv.err = `Non riesco a seguire il download della voce: riapri ${NAME}.`; kvShow(); }
   kv.following = false;
 }
 function kvWarm() { try { kCtx ??= new (window.AudioContext || window.webkitAudioContext)(); kCtx.resume(); } catch {} }  // dentro un clic: l'audio può partire
@@ -496,7 +539,7 @@ async function kvSpeak(text, chain, tok) {
   kvAbort = new AbortController();
   const drop = (c, e) => {  // la voce che non va si salta; Azure ed Edge restano in pausa per un po'
     if (chain[0] !== c) return;
-    chain.shift();
+    chain.shift(); seen('voce ' + c.e, e);
     const to = VNAME[chain[0]?.v] || VNAME.browser;
     if (c.e === 'azure' && !azPaused()) { azDown = e.message; azUntil = ['azure_key', 'azure_month', 'azure_off'].includes(e.code) ? Infinity : Date.now() + 60000; }
     else if (c.e === 'edge' && !edPaused()) { ed.down = e.message; ed.until = ++ed.fails > 1 ? Infinity : Date.now() + 60000; }
@@ -576,7 +619,7 @@ function dictFail(code) {
   wantListen = false;
   try { rec?.abort(); } catch {}
   note(`La dettatura ${IS_EDGE ? 'di Edge' : 'del browser'} non sta trascrivendo${code ? ' (' + code + ')' : ''}. `
-    + (IS_EDGE ? 'Installa Google Chrome e riapri Viva voce: lo userà da solo, ' : 'Riprova tra poco, ') + OS_DICTATION, true);
+    + (IS_EDGE ? `Installa Google Chrome e riapri ${NAME}: lo userà da solo, ` : 'Riprova tra poco, ') + OS_DICTATION, true);
   $('#ans').focus();
 }
 function dictWatch() {
@@ -585,7 +628,7 @@ function dictWatch() {
   dictT = setInterval(() => {
     if (!listening) { clearInterval(dictT); return; }
     const now = performance.now();
-    if (!gotText && meter.firstVoiceAt && now - meter.firstVoiceAt > 7000) dictFail('');
+    if (!gotText && meter.firstVoiceAt && now - meter.firstVoiceAt > 7000) { seen('dettatura', 'muta'); dictFail(''); }
     else if (!gotText && meter.stream && !meter.firstVoiceAt && now - t0 > 20000 && !silenceHint) {
       silenceHint = true;
       note(IS_MAC ? 'Non sento la tua voce: controlla il microfono in Impostazioni di Sistema > Suono > Ingresso, e in Privacy e sicurezza > Microfono.'
@@ -608,6 +651,7 @@ function micStart() {
     $('#partial').textContent = interim;
   };
   rec.onerror = e => {
+    if (e.error !== 'aborted' && e.error !== 'no-speech') seen('dettatura', e.error);
     if (e.error === 'not-allowed') { wantListen = false; if (S.sess) setTyping(true); note('Microfono non consentito: permettilo dal lucchetto o dall\'icona del microfono del browser, oppure scrivi la risposta.', true); }
     else if (e.error === 'audio-capture') { wantListen = false; if (S.sess) setTyping(true); note('Non trovo un microfono collegato: collegane uno o scrivi la risposta.', true); }
     else if (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') dictFail(e.error === 'network' ? 'servizio non raggiungibile' : e.error);
@@ -1236,7 +1280,7 @@ function askOpen(o) {
   });
 }
 async function startSession(cfg) {
-  if (!aiReady()) { note("Collega prima un'AI: Claude Code o Gemini.", true); modalSettings(); return; }
+  if (!aiReady()) { note("Collega prima un'AI: qui sotto c'è come fare.", true); modalSettings(); return; }
   if (!S.subjects.has(cfg.subjectId)) return;
   if (!makePlan(cfg).length) { note('Scegli almeno una domanda.', true); return; }
   if (S.sess?.status === 'report') { note('Sto ancora scrivendo il verbale di prima: aspetta qualche secondo.'); go('session'); return; }
@@ -1565,7 +1609,7 @@ function micCheck(then) {
   modalEnd = stop;
   const done = () => { saveSettings({micChecked: true}, true); closeModal(); then(); };
   $('#mc-skip').onclick = done; $('#mc-go').onclick = done;
-  const dictHelp = IS_EDGE ? `Apri Viva voce con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`;
+  const dictHelp = IS_EDGE ? `Apri ${NAME} con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`;
   tryB.onclick = async () => {
     stop(); stopVoice(); const my = gen; tryB.disabled = true;
     heard = said = false; out.textContent = 'Ti ascolto…'; out.className = 'mc-out';
@@ -1757,7 +1801,7 @@ function startList() {
     const lines = $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
     if (!name) { msg('Dai un nome alla materia.'); return; }
     if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
-    if (!aiReady()) { msg("Serve un'AI collegata: chiudi questa finestra e collega Claude Code o Gemini."); return; }
+    if (!aiReady()) { msg("Serve un'AI collegata: chiudi questa finestra e collegala nelle Impostazioni."); return; }
     $('#f-gen').disabled = true;
     try {
       if (!s) { s = {id: rid('subj'), name: name.slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()}; await put('subjects', s); }
@@ -1840,7 +1884,7 @@ function modalFigures(mid) {
 }
 const PREVIEW = 'Buongiorno, si accomodi. Guardi questo grafico e mi descriva le fasi del ciclo cardiaco.';
 function kvLine() {  // riquadro «Voce anche senza internet»
-  if (kv.job) return `Scarico: ${kv.pct}%. Intanto puoi usare Viva voce come sempre.`;
+  if (kv.job) return `Scarico: ${kv.pct}%. Intanto puoi usare ${NAME} come sempre.`;
   if (kv.err) return kv.err;
   if (kv.ready) return kv.rtf > 1.5 ? "È su questo computer, ma qui è lenta: tra una frase e l'altra il docente può fare delle pause." : 'È già su questo computer.';
   return `Sara e Nicola parlano anche senza internet. Si scaricano una volta sola: ${kv.mb} MB.`;
@@ -1863,7 +1907,7 @@ function voiceSection(st) {
   ${vl ? `<p class="small mute" role="status">${esc(vl)}</p>` : ''}
   ${ed.ok ? '<p class="small mute" id="ed-line">Isabella, Diego, Elsa e Giuseppe sono già pronte: le legge Microsoft Edge, senza aprire finestre. Gratis, senza account e senza chiavi. Quello che dice il docente passa dai server di Microsoft, le tue risposte no.</p>'
     : ed.can ? `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
-      <p class="small ${ed.err ? 'err-t' : 'mute'}">${ed.job ? `Preparo la voce naturale: <span class="ed-pct">${ed.pct || 0}%</span>. Intanto puoi usare Viva voce come sempre.` : ed.err ? esc(ed.err) : 'Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge: ne scarico una copia solo per la voce, circa 450 MB. Senza account.'} ${edTerms}</p>
+      <p class="small ${ed.err ? 'err-t' : 'mute'}">${ed.job ? `Preparo la voce naturale: <span class="ed-pct">${ed.pct || 0}%</span>. Intanto puoi usare ${NAME} come sempre.` : ed.err ? esc(ed.err) : 'Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge: ne scarico una copia solo per la voce, circa 450 MB. Senza account.'} ${edTerms}</p>
       <div class="row">${ed.job ? '<button class="btn sm" type="button" data-act="edCancel">Annulla</button>' : '<button class="btn sm pri" type="button" data-act="edGet">Prepara la voce naturale</button>'}</div></div>`
     : `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
       <p class="small mute">Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge. Basta che sia installato: non devi usarlo come browser, né creare un account.</p>
@@ -1941,18 +1985,18 @@ function gptCard(st, active) {
         <div class="row">${st.loginUrl ? `<a class="btn sm" id="gpt-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}<button class="btn sm" type="button" data-act="gptLogin">Ricomincia l'accesso</button></div>`
       : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="gptLogin" aria-describedby="gpt-need">${GPT_BTN}</button><span class="small" id="gpt-need">${GPT_NEED}</span>${st.loginCode === 'not_eligible' ? '<button class="btn sm" type="button" data-act="freeAI">Usa un\'AI gratuita</button>' : ''}</div>`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="chatgpt" tabindex="-1"><div class="prov-h"><b>ChatGPT</b>${pill(st)}${inUse}</div>
-    <p class="small mute">Usa il tuo piano ChatGPT. Con Plus il limite delle 5 ore vale anche per le altre app; con Pro non c'è. Viva voce non vede la tua password.</p>
+    <p class="small mute">Usa il tuo piano ChatGPT. Con Plus il limite delle 5 ore vale anche per le altre app; con Pro non c'è. ${NAME} non vede la tua password.</p>
     ${body}</div>`;
 }
 function modalGptFirst() {
   openModal(`<h2 id="m-title">Stai usando il tuo piano ChatGPT</h2>
-    <p>Le domande e le valutazioni di Viva voce usano il tuo piano ChatGPT, con i suoi limiti. Puoi controllare l'uso nelle impostazioni di ChatGPT.</p>
+    <p>Le domande e le valutazioni di ${NAME} usano il tuo piano ChatGPT, con i suoi limiti. Puoi controllare l'uso nelle impostazioni di ChatGPT.</p>
     <div class="row end"><a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Gestisci l'uso</a><button class="btn pri" type="button" data-act="gptSeen">Ho capito</button></div>`);
 }
 const FREE = {
-  openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. A volte i suoi server gratuiti sono pieni: tieni pronta anche un'altra AI.", privacy: "Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Google, per i modelli Gemma, può conservarli fino a 55 giorni.", privacyMore: "«Più modelli gratuiti» è acceso, quindi alcuni fornitori possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti."},
-  groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande.', clean: true, help: 'Se Groq scrive «Invalid session token» il problema è del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter o Gemini: Groq non è indispensabile.', privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
-  gemini: {title: 'Gemini', limits: 'La migliore per analizzare slide con molti grafici. I suoi server gratuiti sono spesso pieni: Viva voce prova da sola gli altri modelli Gemini.', note: "Si usa la chiave gratuita di Google AI Studio. L'abbonamento Google AI Plus o Pro qui non aumenta i limiti: Google non permette di usarlo in altre app.", privacy: 'Google può usare i testi del livello gratuito per addestrare i suoi modelli: non incollare dati di pazienti.'},
+  openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. A volte i suoi server gratuiti sono pieni: tieni pronta anche un'altra AI.", privacy: `${NAME} chiede solo fornitori che non usano i testi per addestrare l'AI. Google, per i modelli Gemma, può conservarli fino a 55 giorni.`, privacyMore: "«Più modelli gratuiti» è acceso, quindi alcuni fornitori possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti."},
+  groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande.', clean: true, help: 'Se Groq scrive «Invalid session token» il problema è del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter: Groq non è indispensabile.', privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
+  gemini: {title: 'Gemini', old: true, limits: "Non la consigliamo più: dal 23 marzo 2026 Google chiede alle app offerte in Europa di usare solo i suoi servizi a pagamento. Se l'hai già collegata per ora funziona ancora, ma tieni pronta anche un'altra AI.", privacy: 'Google conserva i testi per un periodo limitato, per controllare gli abusi. In Europa dice di non usarli per migliorare i suoi prodotti.'},
 };
 const FREE_ORDER = Object.keys(FREE);
 /* OpenRouter, «Più modelli gratuiti»: si parte dalla privacy, la cambia solo lo studente. Se il suo account li vieta, l'ultimo passo è sul sito. */
@@ -2013,10 +2057,10 @@ function provCard(p, active) {
   const body = set ? `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova</button><button class="btn sm" type="button" data-act="keyDel" data-k="${st.name}">Scollega</button></div>${testLine || (!st.ready && st.detail ? `<p class="small err-t">${esc(st.detail)}</p>` : '')}
       <details class="small"><summary>Cambia chiave</summary>${field}</details>`
     : one ? (st.login === 'waiting'
-      ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza Viva voce.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
+      ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza ${NAME}.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
       : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="orLogin">Collega OpenRouter</button></div><details class="small"><summary>Ho già una chiave</summary>${field}</details>`)
     : `<ol class="keysteps"><li>${f.clean ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${f.help ? `<p class="small">${esc(f.help)}</p>` : ''}`;
-  return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b><span class="tag free">gratis</span>${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
+  return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b>${f.old ? '' : '<span class="tag free">gratis</span>'}${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
     <p class="small">${esc(f.limits || '')}</p>
     ${body}${one && set ? moreModels(st) : ''}
     <p class="small mute">${f.note ? esc(f.note) + ' ' : ''}<b>Privacy:</b> ${esc((st.more ? f.privacyMore : f.privacy) || '')}</p>
@@ -2024,40 +2068,43 @@ function provCard(p, active) {
 }
 /* La scelta dell'AI sempre in vista: quella in uso evidenziata, le altre con il loro stato. */
 function aiPicker(cur) {
-  const prov = k => S.prov?.providers?.find(p => p.name === k) || {};
   const opt = (k, v, sub) => `<button type="button" class="ai-opt" data-act="prov" data-k="${k}" aria-pressed="${cur === k}"><b>${v}</b><span class="small${sub.startsWith('✓') ? ' ok-t' : ''}">${sub}</span></button>`;
   return `<p class="lbl" id="ai-pick-l">AI in uso</p><div class="ai-pick" id="ai-pick" role="group" aria-labelledby="ai-pick-l">
-    ${opt('auto', 'Automatica', 'la prima pronta')}${Object.entries(AI_NAMES).map(([k, v]) => opt(k, v, state(prov(k)))).join('')}</div>
-  <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? (readyAIs().some(p => p.name !== cur) ? `Interroga ${esc(AI_NAMES[cur])}. Se non risponde, Viva voce continua con un'altra AI pronta e te lo dice.` : `Interroga ${esc(AI_NAMES[cur])}. Collegane un'altra di riserva: se questa non risponde, si continua con quella.`)
+    ${opt('auto', 'Automatica', 'la prima pronta')}${provs().map(p => opt(p.name, AI_NAMES[p.name], state(p))).join('')}</div>
+  <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? (readyAIs().some(p => p.name !== cur) ? `Interroga ${esc(AI_NAMES[cur])}. Se non risponde, ${NAME} continua con un'altra AI pronta e te lo dice.` : `Interroga ${esc(AI_NAMES[cur])}. Collegane un'altra di riserva: se questa non risponde, si continua con quella.`)
     : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
 }
 async function modalSettings(refresh) {
   const st = S.settings; S.aiMsg = ''; S.altreOpen = false;
   const body = () => `<h2 id="m-title">Impostazioni</h2>
   <h3>Quale AI hai già?</h3>
-  <p class="small mute">Ne basta una, ma con due non resti mai fermo: se una è piena o non risponde, Viva voce continua con l'altra e te lo dice.</p>
+  <p class="small mute">Ne basta una, ma con due non resti mai fermo: se una è piena o non risponde, ${NAME} continua con l'altra e te lo dice.</p>
   ${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => S.prov.providers.find(p => p.name === k)).filter(Boolean).map(p => provCard(p, S.prov.active)).join('')}
-  <details class="altre" id="altre-ai"${S.showFree || S.altreOpen || S.prov.providers.some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>AI gratuite, senza abbonamento</summary>${S.prov.providers.filter(p => !SUBS.includes(p.name)).sort((x, y) => FREE_ORDER.indexOf(x.name) - FREE_ORDER.indexOf(y.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
+  <details class="altre" id="altre-ai"${S.showFree || S.altreOpen || provs().some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>AI gratuite, senza abbonamento</summary>${provs().filter(p => !SUBS.includes(p.name)).sort((x, y) => FREE_ORDER.indexOf(x.name) - FREE_ORDER.indexOf(y.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
   <div class="row">${(S.prov?.providers || []).filter(p => p.ready).length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
   ${voiceSection(st)}
   <h3>Microfono</h3>
-  <p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : 'Questo browser non ha la dettatura: apri Viva voce con Chrome o Edge.'}</p>
+  <p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : `Questo browser non ha la dettatura: apri ${NAME} con Chrome o Edge.`}</p>
   <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>
   <h3>Ritmo predefinito del docente</h3>
   <label class="sr" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
   <h3>Dati</h3>
   <p class="small">Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>. Per spostarti su un altro PC copia quella cartella. I testi del materiale e le tue risposte vanno all'AI che usi, che li legge per interrogarti.</p>
   <h3>Programma</h3>
-  <p class="small mute">Viva voce si chiude da solo poco dopo che chiudi questa finestra.</p>
-  <div class="row end"><button class="btn" type="button" data-act="quitApp">Chiudi Viva voce</button><button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
+  <label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
+  <p class="small mute" id="st-news-d">Hai la ${esc(S.version || '')}. Una volta al giorno il programma guarda su GitHub qual è l'ultima: non manda niente di tuo e non installa niente da solo.</p>
+  <p><button class="linkbtn" type="button" data-act="tell">Segnala un problema</button></p>
+  <p class="small mute">${NAME} si chiude da solo poco dopo che chiudi questa finestra.</p>
+  <div class="row end"><button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button><button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
   const wire = () => {
     fillVoices();
     $('#st-tts') && ($('#st-tts').onchange = e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
     $('#st-voice') && ($('#st-voice').onchange = e => saveSettings({voice: e.target.value}));
     $('#st-rate') && ($('#st-rate').oninput = e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
     $('#st-auto').onchange = e => saveSettings({autoSend: e.target.checked});
+    $('#st-news').onchange = e => { saveSettings({updates: e.target.checked}, true).then(() => e.target.checked ? newsLoad() : (S.news = null, schedule())); };
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
     $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
@@ -2148,13 +2195,20 @@ function ring(p, size) {
   const r = 26, c = 2 * Math.PI * r, v = clamp(Math.round(p || 0), 0, 100);
   return `<svg class="ring" viewBox="0 0 64 64" width="${size || 64}" height="${size || 64}" aria-label="Padronanza ${v}%"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--line)" stroke-width="7"/>${v ? `<circle cx="32" cy="32" r="${r}" fill="none" stroke="${colorFor(v)}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c * v / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}<text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor">${v}%</text></svg>`;
 }
+/* Una versione nuova (vv/novita.py): una riga nella pagina delle materie, mai con un'interrogazione aperta. */
+async function newsLoad() {
+  if (S.sess) return;
+  try { const n = await api('GET', '/api/novita'); S.news = n.v ? n : null; schedule(); } catch {}
+}
+const newsBand = () => !S.news || S.sess ? '' : `<section class="band resume" id="news"><div class="wrap"><p>${S.newsGot ? `<b>Quando è scaricato, apri il file.</b> ${NAME} si aggiorna: materie e progressi restano.`
+  : `<b>È uscita la versione ${esc(S.news.v)}</b>${S.news.what ? ': ' + esc(S.news.what) : ''}`}</p><div class="row"><a class="btn pri" data-act="newsGet" href="${esc(S.news.url)}" target="_blank" rel="noopener">Scarica</a><button class="btn" type="button" data-act="newsLater">${S.newsGot ? 'Chiudi' : 'Più tardi'}</button></div></div></section>`;
 const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}%;background:${colorFor(v || 0)}"></i></span>`;
 function setupAIBand() {
   if (!S.prov || aiReady()) return '';
   return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Gratis: basta per una o due interrogazioni al giorno. Per farne di più collega anche Gemini o Groq: se una è piena, continua l'altra.</p><div class="row"><button class="btn" type="button" data-act="connectOr">Collega OpenRouter</button><button class="btn" type="button" data-act="freeAI">Usa Gemini o Groq</button></div></div>
+    <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Gratis: basta per una o due interrogazioni al giorno. Per farne di più collega anche Groq: se una è piena, continua l'altra.</p><div class="row"><button class="btn" type="button" data-act="connectOr">Collega OpenRouter</button><button class="btn" type="button" data-act="freeAI">Usa Groq</button></div></div>
     <div class="card"><h3>Hai ChatGPT Plus o Pro?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più. ${GPT_NEED}: con l'account gratuito OpenAI non lo permette.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
-    <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: Viva voce lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
+    <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: ${NAME} lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
   </div></div></section>`;
 }
 function renderHome() {
@@ -2165,9 +2219,9 @@ function renderHome() {
   const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
     : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(S.current.items.filter(i => i.who === 'stu').length, 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
   if (!subs.length) {
-    el.innerHTML = `${resumeBand}${edBand()}<section class="band wine"><div class="wrap hero"><div>
+    el.innerHTML = `${resumeBand}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
-      <p class="lead">Dai a Viva voce le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
+      <p class="lead">Dai a ${NAME} le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
       <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}"><b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span></label>
       <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia pronta</button></div>
     </div><div class="art">${ART}</div></div></section>
@@ -2188,7 +2242,7 @@ function renderHome() {
   const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
   const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
   const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
-  el.innerHTML = `${resumeBand}${edBand()}<section class="band wine"><div class="wrap hero"><div>
+  el.innerHTML = `${resumeBand}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
     <h1>${esc(title)}</h1>
     <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
     <div class="quick">
@@ -2316,7 +2370,7 @@ function realCancel() {
 function realFail(text, priv) {
   if (!priv) { fail({title: 'Non riesco a leggere le domande', text}); return; }
   fail({title: 'Questo file è privato',
-    html: `<p id="a-text">Google non lo fa aprire a Viva voce senza il tuo accesso. Hai due strade:</p>
+    html: `<p id="a-text">Google non lo fa aprire a ${NAME} senza il tuo accesso. Hai due strade:</p>
     <ol class="errsteps"><li><b>Condividilo.</b> Nel documento premi <b>Condividi</b>, poi in «Accesso generale» scegli <b>Chiunque abbia il link</b>. Poi premi «Riprova»: rileggo lo stesso link. Attenzione: chiunque riceva il link potrà aprire il file.</li>
     <li><b>Scaricalo.</b> Nel documento scegli <b>File &gt; Scarica &gt; Microsoft Word</b> (per i Fogli: <b>Microsoft Excel</b>). Poi premi «Carica il file» e scegli il file scaricato.</li></ol>`,
     actions: [{label: 'Riprova', act: 'realLink', pri: true}, {label: 'Carica il file', act: 'realPick'}]});
@@ -2339,7 +2393,7 @@ function realPreview(items, info) {
     <p class="small"><b>Lette ${info.read || items.length + gone.length}, tenute ${items.length}, scartate ${gone.length}.</b> Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
     ${info.errs.map(x => `<p class="small mute">${esc(x)}</p>`).join('')}
     ${items.some(it => it.check) ? '<p class="small warn-t">Le domande lette da foto o scansioni vanno ricontrollate: confrontale con l\'immagine.</p>' : ''}
-    ${marks.has('riparata') || marks.has('da ricontrollare') ? '<p class="small warn-t">«riparata»: il PDF aveva lettere rotte («An/bio/ci»), ricostruite da Viva voce. Controlla che il testo sia giusto.</p>' : ''}
+    ${marks.has('riparata') || marks.has('da ricontrollare') ? `<p class="small warn-t">«riparata»: il PDF aveva lettere rotte («An/bio/ci»), ricostruite da ${NAME}. Controlla che il testo sia giusto.</p>` : ''}
     ${marks.has('incerta') ? '<p class="small mute">«incerta»: nel file c\'era «(?)», chi l\'ha scritta non ne era sicuro.</p>' : ''}
     <ul class="rq-prev">${items.map(rpRow).join('')}</ul>
     ${gone.length ? `<details class="rp-gone"${items.length ? '' : ' open'}><summary>Scartate (${gone.length}): vedi perché</summary><ul>${gone.map((g, k) => `<li id="rg${k}"><span>${esc(g.q)}</span> <span class="small mute">${esc(g.why)}</span> <button class="btn sm" type="button" data-act="realRecover" data-k="${k}">Recupera</button></li>`).join('')}</ul></details>` : ''}
@@ -2383,7 +2437,7 @@ function modalRealAdd() {
       <button class="btn pri" type="button" data-act="realPick">Carica file</button><div class="rq-p" id="rq-p1"></div></section>
     <section aria-labelledby="rq-m2"><h3 id="rq-m2">Incolla un link Google</h3>
       <label class="sr" for="rq-url">Link di Google Documenti o Fogli</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn" type="button" data-act="realLink">Leggi il link</button></div>
-      <p class="small mute" id="rq-url-d">Documenti o Fogli condivisi con «Chiunque abbia il link». Viva voce non accede al tuo account Google.</p><div class="rq-p" id="rq-p2"></div></section>
+      <p class="small mute" id="rq-url-d">Documenti o Fogli condivisi con «Chiunque abbia il link». ${NAME} non accede al tuo account Google.</p><div class="rq-p" id="rq-p2"></div></section>
     <section aria-labelledby="rq-m3"><h3 id="rq-m3">Scrivi o incolla il testo</h3>
       <label class="sr" for="rq-text">Domande, una per riga</label><textarea id="rq-text" rows="4" placeholder="Una domanda o un argomento per riga, anche numerati."></textarea>
       <button class="btn" type="button" data-act="realText">Leggi il testo</button><div class="rq-p" id="rq-p3"></div></section>
@@ -2824,6 +2878,16 @@ function quick(sid, mode, ids, only) {
 }
 const ACT = {
   settings: () => modalSettings(true),
+  tell: () => openTell(),
+  tellClose: () => closeTell(),
+  tellSave: async () => { saveFile(`segnalazione-${today()}.txt`, new Blob([await tellDraw()], {type: 'text/plain;charset=utf-8'})); $('#tl-msg').textContent = 'Salvato nella cartella Download: ora mandalo a chi vuoi.'; },
+  tellCopy: async () => {
+    const t = await tellDraw();
+    try { await navigator.clipboard.writeText(t); $('#tl-msg').textContent = 'Copiato: ora incollalo in un messaggio.'; }
+    catch { getSelection().selectAllChildren($('#tl-out')); $('#tl-msg').textContent = 'Il testo è selezionato: copialo a mano, poi incollalo in un messaggio.'; }
+  },
+  newsLater: async () => { S.news = null; schedule(); try { await api('POST', '/api/novita', {}); } catch {} },
+  newsGet: () => { S.newsGot = true; schedule(); },
   // abbonamenti: un clic installa il programma ufficiale e apre l'accesso nel terminale dell'utente
   connectClaude: () => ACT.connectCli({dataset: {k: 'claude'}}),
   connectGpt: async () => { await modalSettings(true); $('.prov[data-prov=chatgpt]')?.scrollIntoView({block: 'nearest'}); if (!S.prov?.providers?.find(p => p.name === 'chatgpt')?.ready) ACT.gptLogin(); },
@@ -2970,17 +3034,15 @@ const ACT = {
       if (!r.ok) throw new Error();
       const m = (r.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/);
       const name = m ? decodeURIComponent(m[1]) : 'materia.vivavoce';
-      const url = URL.createObjectURL(await r.blob());
-      const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      saveFile(name, await r.blob());
       note(`Salvato «${name}» nella cartella Download: mandalo a chi vuoi, lo apre con «Importa materia». Gli argomenti ci sono${figs ? ', e anche i grafici' : ', i grafici no'}; i tuoi progressi no.`);
     } catch { note('Esportazione non riuscita.', true); }
   },
   quitApp: async () => {
-    if (!await ask('Chiudere Viva voce? Per riaprirlo usa la sua icona.', 'Chiudi')) return;
+    if (!await ask(`Chiudere ${NAME}? Per riaprirlo usa la sua icona.`, 'Chiudi')) return;
     clearInterval(beat);
     try { await api('POST', '/api/quit'); } catch {}
-    document.body.innerHTML = '<div class="closed"><h1>Viva voce è chiuso</h1><p>Puoi chiudere questa finestra. Per riaprirlo usa l’icona di Viva voce.</p></div>';
+    document.body.innerHTML = `<div class="closed"><h1>${NAME} è chiuso</h1><p>Puoi chiudere questa finestra. Per riaprirlo usa l’icona di ${NAME}.</p></div>`;
     setTimeout(() => window.close(), 400);
   },
   close: () => closeModal(),
@@ -3274,6 +3336,8 @@ for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev
   if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) (z.id === 'rq-drop' ? realFiles : startFiles)(fs); }
 });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+$('#tell').addEventListener('click', e => { if (e.target.id === 'tell') closeTell(); });
+$('#tell').addEventListener('input', e => { if (e.target.id === 'tl-said') { told = e.target.value; clearTimeout(tellT); tellT = setTimeout(tellDraw, 250); } });
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
 $('#ss-fig').addEventListener('click', () => lightbox(S.figures.get($('#ss-fig').dataset.id)));
 $('#ai-chip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modalSettings(true); } });
@@ -3281,10 +3345,11 @@ document.addEventListener('focusout', e => { const d = e.target.closest?.('detai
 document.addEventListener('keydown', e => {
   const more = $('details.more[open]');
   if (e.key === 'Escape' && more) { more.open = false; more.querySelector('summary').focus(); return; }
+  if (e.key === 'Escape' && !$('#tell').hidden) { closeTell(); return; }
   if (e.key === 'Escape' && !$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
   if (e.key === 'Escape' && (!$('#alert').hidden || $('#m-body .errbox'))) { closeErr(); return; }
   if (e.key === 'Escape' && !$('#modal').hidden) { closeModal(); return; }
-  if (S.view !== 'session' || !S.sess || !$('#modal').hidden) return;
+  if (S.view !== 'session' || !S.sess || !$('#modal').hidden || !$('#tell').hidden) return;
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendAnswer(); return; }
   if (e.key === 'Escape') { stopVoice(); return; }
   if (e.code === 'Space' && !e.repeat && !e.target.closest('textarea,input,select,button,summary,a')) { e.preventDefault(); micClick(); }
@@ -3312,7 +3377,7 @@ $('#ss-retry').addEventListener('click', () => { const s = S.sess; if (!s) retur
 $('#ss-other').addEventListener('click', async e => {
   if (e.target.dataset.go2 !== 'auto') { ACT.freeAI(); return; }
   await saveSettings({provider: 'auto'}, true); await refreshProviders();
-  note("Da adesso Viva voce sceglie da sola l'AI pronta."); askAgain();
+  note(`Da adesso ${NAME} sceglie da sola l'AI pronta.`); askAgain();
 });
 $('#ss-quit').addEventListener('click', async () => { if (await ask('Uscire senza verbale? Le risposte di questa interrogazione andranno perse.', 'Esci')) quitSession(); });
 setInterval(() => { const s = S.sess; if (s && S.view === 'session' && s.status === 'answer') $('#ss-timer').textContent = mmss((Date.now() - s.qAt) / 1000); }, 500);
@@ -3334,6 +3399,7 @@ addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + 
   await refreshProviders(false);
   schedule();
   followRunning();
+  newsLoad(); setInterval(newsLoad, 6 * 36e5);  // il programma chiede a GitHub al massimo una volta al giorno
   if (!aiReady() && !S.settings.onboarded) { saveSettings({onboarded: true}, true); }
 })();
 }

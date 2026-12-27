@@ -27,6 +27,7 @@ if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from vv.browser import app_browser, launch  # noqa: E402
+from vv.nome import NOME  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
 if sys.platform == "darwin":
@@ -93,7 +94,7 @@ def main() -> None:
         from vv.voce import worker
         worker(sys.argv[2:])
         return
-    ap = argparse.ArgumentParser(description="Viva voce, simulatore d'esame orale")
+    ap = argparse.ArgumentParser(description=f"{NOME}, simulatore d'esame orale")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="non apre la finestra (sviluppo e collaudi)")
     ap.add_argument("--browser", choices=["app", "predefinito"], default="app",
@@ -105,7 +106,7 @@ def main() -> None:
     setup_log(root)
     port = already_running(root)
     if port:
-        print(f"Viva voce è già aperto: http://127.0.0.1:{port}/")
+        print(f"{NOME} è già aperto: http://127.0.0.1:{port}/")
         if not args.no_browser:
             open_ui(f"http://127.0.0.1:{port}/", args.browser)
         return
@@ -121,8 +122,8 @@ def main() -> None:
     info = root / "avvio.json"
     info.write_text(json.dumps({"port": app.port, "pid": os.getpid()}), "utf-8")
     url = f"http://127.0.0.1:{app.port}/"
-    print(f"\n  Viva voce è aperto: {url}\n  I tuoi dati sono in: {root}")
-    print("  Si chiude da solo quando chiudi la sua finestra (o con Impostazioni > Chiudi Viva voce).\n")
+    print(f"\n  {NOME} è aperto: {url}\n  I tuoi dati sono in: {root}")
+    print(f"  Si chiude da solo quando chiudi la sua finestra (o con Impostazioni > Chiudi {NOME}).\n")
     threading.Thread(target=watchdog, args=(httpd, app, not (args.no_browser or args.resta_aperto)), daemon=True).start()
     edge_mac.start(app, auto=True)  # su Mac la voce naturale si prepara da sola
     if not args.no_browser:
@@ -140,7 +141,7 @@ def main() -> None:
                 info.unlink()
         except (OSError, ValueError):
             pass
-        print("  Viva voce chiuso.")
+        print(f"  {NOME} chiuso.")
 
 
 if __name__ == "__main__":

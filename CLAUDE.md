@@ -15,6 +15,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`), un Edge finto (`tests/fake_edge.py`), Groq e OpenRouter finti (`tests/fake_openai.py`, con i modi che riproducono i difetti veri: ragionamento nel testo, risposta muta, server pieni…) e un installer finto (`tests/fake_installer.py`).
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - `tests/test_lezioni.py`, `tests/e2e_lezioni.py` (600 pagine, 400 schede) e `tests/e2e_tanti_file.py` (venti file, correzioni, pacchetto) controllano le lezioni. Nei testi finti la riga `§L titolo :: punto; punto` diventa una scheda con pagina e frase (`tests/fake_brain.py`).
+  - `tests/test_nome.py`, `tests/test_segnala.py` (chiavi finte da non trovare mai), `tests/test_novita.py` con il GitHub finto (`tests/fake_github.py`) ed `tests/e2e_segnala.py` controllano il nome, le segnalazioni e l'avviso di versione nuova.
   - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC.
@@ -33,6 +34,9 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | File | Cosa fa |
 |---|---|
 | `vivavoce.py` | Avvio, registro su file nell'eseguibile, controllo «già aperto», apertura della finestra (Chrome, poi Edge, poi il browser predefinito). Contiene `watchdog`, che spegne il programma: 45 s dopo la chiusura della finestra, dopo 5 minuti di silenzio, oppure con «Chiudi Viva voce». Non lo spegne durante un'analisi o un'installazione, e riconosce la sospensione del computer. Su Mac l'eseguibile fa da lanciatore: avvia `--server` in disparte ed esce, così ogni doppio clic sull'icona riapre la finestra |
+| `vv/nome.py` | Il nome mostrato, `NOME`: l'unico punto da cambiare. Dice anche che cosa non cambia mai con il nome (cartella dei dati, pacchetti, programma, codici degli installatori), così chi ha già l'app ritrova tutto |
+| `vv/segnala.py` | «Segnala un problema»: tiene in `errori.json` gli ultimi 20 errori (che cosa si faceva, tipo, riga del nostro codice; mai i messaggi) e scrive il testo della segnalazione, senza chiavi, materiali, risposte o cartelle. Non parte niente da solo. Per un errore inatteso usa `segnala.crash(…)`, non `traceback.print_exc()` |
+| `vv/novita.py` | Avviso di versione nuova: una richiesta al giorno all'ultima Release, «Scarica» e «Più tardi» (7 giorni), si spegne con `updates: false`. La frase viene dalla riga «Novità:» della Release, cioè da `NOVITA` in `vv/server.py` |
 | `vv/browser.py` | Trova Chrome o Edge, apre la finestra dell'app e, con `open_private`, una pagina in incognito (serve per la chiave di Groq: `POST /api/keypage/<nome>`) |
 | `vv/ingest.py` | Lettura dei materiali. Il testo di un Word segue l'ordine del documento, tabelle comprese: serve alle lezioni. `find_figures` ritaglia grafici raster, vettoriali (cluster_drawings), tabelle e pagine scansionate, poi aggiunge le etichette vicine e la didascalia. `read_images` gestisce le immagini sciolte |
 | `vv/lezioni.py` | Le lezioni dentro un file, trovate senza AI (`find`): segnalibri, titoli, intestazioni, date; nel dubbio non divide. `edit` applica le correzioni dello studente, `arrange` e `place` mettono in ordine le sezioni e dicono dove sta ogni scheda, `parts` sceglie i tagli dell'analisi |
@@ -41,7 +45,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vv/gratuite.py` | Gemini, Groq e OpenRouter con chiave gratuita (`FreeAI`): se un modello è pieno passa al successivo con la stessa chiave; quelli ritirati o rifiutati stanno fuori dalla fila (`_gone`). `no_think` toglie i ragionamenti scritti nel testo. OpenRouter chiede solo fornitori che non si addestrano sui testi (`data_collection: deny`; chi li conserva soltanto passa: Google, per Gemma, 55 giorni): è la scelta di partenza e non va tolta, l'app lo promette allo studente. Diventa `allow` solo se lui accende «Più modelli gratuiti» (`openrouterMore`): allora il terzo posto di ogni richiesta è di un Nemotron di Nvidia (`group`), e se il suo account li vieta (`blocked`, letto da `GET /key`) la scheda porta alla pagina Privacy del sito. `too_large` se il testo non entra nel limite di Groq: chi chiede accorcia o divide. OpenRouter si collega con un clic (OAuth PKCE ufficiale per le app, ritorno su `/openrouter/ritorno/<codice>`) |
 | `vv/edge.py` | Voci naturali di Microsoft Edge (Isabella, Diego, Elsa, Giuseppe) senza chiavi: apre un secondo Edge senza finestre sulla pagina `/edge-voce` (`web/edge-voce.html`, `web/edge-voce.js`), che legge con `speechSynthesis` e dice quale frase comincia e finisce. Le opzioni `FLAGS` sono quelle provate su un PC vero: non cambiarle senza riprovare con `tests/edge_vero.py` |
 | `vv/edge_mac.py` | Solo Mac: se Edge manca ne prepara da sola una copia in `~/VivaVoce/edge.noindex` (elenco ufficiale di Microsoft, SHA256, firma). «Annulla» resta in `edgeGet: 'no'`; si rifà dopo 180 giorni |
-| `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
+| `vv/server.py` | Server su 127.0.0.1 con il token `X-VV-Token`. Ogni richiesta passa da `_answer`, che trasforma in risposta anche gli errori inattesi. Contiene l'API, i lavori lunghi (`start_job`, analisi), lo streaming `/api/ai`, il battito `/api/alive`, `/api/bye` (sendBeacon, token nella query) e `/api/quit`, oltre a `/api/claude/install` e `/api/claude/login`. La versione sta in `VERSION` |
 | `vv/voce.py` | Voce offline del docente: Kokoro v1.0 fp32 (Sara sid 35, Nicola sid 36) con la libreria C di sherpa-onnx 1.13.8, l'ultima con espeak-ng. Scarica con `curl` in `~/VivaVoce/voce` (circa 375 MB, ripresa, SHA256 fissi). La sintesi gira nel processo `vivavoce.py --voce-worker`, che usa `ctypes` e risponde con righe JSON più WAV su stdin e stdout. Rotte `/api/voce`, `/api/voce/install`, `/api/voce/parla`. Non usare il programma a riga di comando di sherpa-onnx: su Windows perde gli accenti. La struttura `ctypes` copia `c-api.h` della 1.13.8 |
 | `vv/chatgpt.py` | ChatGPT con «Sign in with ChatGPT» (guida ufficiale di OpenAI per app open source e locali): registrazione dinamica (`dynamic_agent_client`), PKCE, ritorno su `127.0.0.1:1455/auth/callback` (porta variabile), controllo dell'`id_token` con il JWKS (RS256 con la sola stdlib), permesso `chatgpt.tokens.use.direct`. Token solo in `~/VivaVoce/chatgpt/accesso.json` (0600), mai in `dati.json`, nel registro o nella pagina. Richieste a `/v1/responses` con `store: false` e `stream: true`. Rotte `/api/chatgpt/login`, `/logout`, `/seen`. Sostituisce Codex dalla 1.5.0 |
 | `vv/domande.py` | Domande vere da file e da link Google, solo in anteprima (`/api/real/file`, `/api/real/google`, `App.real_from`): PDF, Word, testo, CSV, Excel (zip e XML della libreria standard, con limiti), PNG e JPG. Un elenco già pronto si legge senza AI; altrimenti l'AI estrae e il server tiene solo le domande ritrovate nel file (`_qnorm`). Toglie i nomi (`strip_names`, `FIRST_NAMES`). Non conserva nulla del file. `VIVAVOCE_GOOGLE_BASE` vale solo su 127.0.0.1, per il Google finto dei collaudi |
@@ -83,7 +87,7 @@ Le figure hanno codici diversi a seconda della fase:
 
 ## Stato
 
-Versione pubblicata: **1.7.0**. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
+Versione pubblicata: **1.7.0**. Pronta sul ramo `lavoro-in-corso`, da provare: 1.8.0. Lo storico di tutte le versioni (cosa è cambiato, cosa è stato verificato, idee scartate) è in `docs/STORICO.md`; il lavoro in corso in `PIANO.md`.
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
@@ -93,6 +97,7 @@ Versione pubblicata: **1.7.0**. Lo storico di tutte le versioni (cosa è cambiat
 - AI gratuite vere: l'accesso a Groq dalla finestra in incognito, «Prova tutte le AI», OpenRouter con un account che vieta i modelli che si addestrano (la frase con il link; il nome esatto della voce sul sito non è verificato, serve l'accesso).
 - Domande vere: il PDF vero dell'appello (75 voci); elenchi veri in Word, Excel e foto; link Google veri, condivisi e privati, anche lenti, con «Annulla»; collegamento agli argomenti con un'analisi vera e con Gemini.
 - Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
+- 1.8.0: «Segnala un problema» con un errore vero; l'avviso di versione nuova con una Release vera (si vede solo dopo la 1.8.0).
 - Lezioni: PDF veri di un corso (sbobine in un file solo, un file per lezione): quante lezioni trova e se le schede finiscono in quella giusta.
 
 **Come si lavora**
@@ -110,7 +115,7 @@ Versione pubblicata: **1.7.0**. Lo storico di tutte le versioni (cosa è cambiat
 
 ## Rilasciare una nuova versione
 
-1. Aggiorna `VERSION` in `vv/server.py`, e il valore predefinito in `packaging/windows/VivaVoce.iss`.
+1. Aggiorna `VERSION` e `NOVITA` (una frase per gli studenti: cosa cambia) in `vv/server.py`.
 2. Fai commit e push su `main`.
 3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`. La descrizione prende dal README la sezione «Arrivi da Astra AI?»: prezzi e recensioni lì hanno una data, ricontrollali quando la cambi.
 

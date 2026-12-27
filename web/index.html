@@ -4,19 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="vv-token" content="__VV_TOKEN__">
-<title>Viva voce</title>
+<meta name="vv-name" content="__VV_NAME__">
+<title>__VV_NAME__</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <button class="brand" type="button" data-go="home" aria-label="Viva voce, torna alle materie">
+  <button class="brand" type="button" data-go="home" aria-label="__VV_NAME__, torna alle materie">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#ff5a36"/><g fill="#1d1030"><rect x="7" y="13" width="3" height="6" rx="1.5"/><rect x="12" y="9" width="3" height="14" rx="1.5"/><rect x="17" y="6" width="3" height="20" rx="1.5"/><rect x="22" y="11" width="3" height="10" rx="1.5"/></g></svg>
-    Viva voce
+    __VV_NAME__
   </button>
   <nav aria-label="Sezioni">
     <button type="button" data-go="home">Materie</button>
     <button type="button" data-go="history">Storico</button>
     <button type="button" data-act="settings">Impostazioni</button>
+    <button type="button" data-act="tell" aria-label="Segnala un problema">Segnala<span class="wide"> un problema</span></button>
   </nav>
   <button class="sess-chip" id="sess-chip" type="button" data-go="setup" hidden>Torna all'interrogazione</button>
   <span class="ai-chip" id="ai-chip" hidden></span>
@@ -57,7 +59,7 @@
           <button class="btn" id="ss-type" type="button">Scrivi invece</button>
         </div>
         <p class="small mute" id="ss-hint"></p>
-        <div class="err" id="ss-err" hidden><span></span><button class="btn sm" id="ss-retry" type="button">Riprova</button><button class="btn sm" id="ss-other" type="button" hidden></button><button class="btn sm" id="ss-quit" type="button">Esci senza voto</button></div>
+        <div class="err" id="ss-err" hidden><span></span><button class="btn sm" id="ss-retry" type="button">Riprova</button><button class="btn sm" id="ss-other" type="button" hidden></button><button class="btn sm" id="ss-quit" type="button">Esci senza voto</button><button class="linkbtn" type="button" data-act="tell">Segnala un problema</button></div>
         <div class="m-foot"><button class="btn sm" id="ss-end" type="button">Termina e valuta</button></div>
       </div>
     </div>
@@ -70,6 +72,7 @@
 
 <div class="modal" id="alert" hidden><div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="a-title" aria-describedby="a-text" id="a-body"></div></div>
 <div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title" id="m-body"></div></div>
+<div class="modal" id="tell" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="tl-title" id="tl-body"></div></div>
 <div class="lightbox" id="lightbox" hidden><figure><img id="lb-img" alt=""><figcaption id="lb-cap"></figcaption></figure><button class="btn light" type="button" id="lb-close">Chiudi</button></div>
 <script src="/app.js"></script>
 </body>

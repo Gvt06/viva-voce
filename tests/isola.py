@@ -20,4 +20,5 @@ if not os.environ.get("VIVAVOCE_ISOLATO"):
     os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
                                          if not any((Path(d) / n).exists() for n in ("codex", "codex.exe", "codex.cmd")))
     os.environ["VIVAVOCE_ISOLATO"] = "1"  # letto da vv/server.py: non apre il browser
+    os.environ.setdefault("VIVAVOCE_GITHUB", "http://127.0.0.1:9")  # nessun controllo della versione su internet
     os.environ.setdefault("VIVAVOCE_EDGE", "no")  # mai un Edge vero nei collaudi: lo sostituisce tests/fake_edge.py

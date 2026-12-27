@@ -23,6 +23,7 @@ if (-not $iscc) {
 }
 if (-not $iscc) { Write-Host "Inno Setup non trovato: installalo da https://jrsoftware.org/isdl.php" -ForegroundColor Red; Read-Host "Premi Invio"; exit 1 }
 $version = (Select-String -Path vv\server.py -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-& $iscc "/DAppVersion=$version" packaging\windows\VivaVoce.iss
+$nome = (Select-String -Path vv\nome.py -Encoding utf8 -Pattern '^NOME = "([^"]+)"').Matches[0].Groups[1].Value
+& $iscc "/DAppVersion=$version" "/DNome=$nome" packaging\windows\VivaVoce.iss
 Check "Inno Setup"
-Write-Host "Pronto: dist\Viva voce Setup.exe" -ForegroundColor Green
+Write-Host "Pronto: dist\$nome Setup.exe" -ForegroundColor Green

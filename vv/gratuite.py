@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 from .ai import AIError, Shape, _test_base, lines, log_fail, pause, shaped
+from .nome import NOME
 
 DAY = re.compile(r"per[ _-]?day|\bdaily\b|\(rpd\)|\(tpd\)|limit: 0\b")
 LONG = re.compile(r"request too large|reduce your message size|reduce the length|context[ _]length|maximum context|too many tokens")
@@ -90,14 +91,16 @@ class FreeAI:
                 raw = e.read(20000).decode("utf-8", "replace")
             except OSError:
                 raw = ""
-            raise self.error(e.code, raw, e.headers) from None
+            err = self.error(e.code, raw, e.headers)
+            err.http = e.code
+            raise err from None
         except TimeoutError:
             raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
         except (OSError, http.client.HTTPException) as e:  # URLError è un OSError
             why = getattr(e, "reason", e)
             if isinstance(why, TimeoutError):
                 raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
-            raise AIError("offline", f"Non riesco a raggiungere {self.label}: {why}") from None
+            raise AIError("offline", f"Non riesco a raggiungere {self.label}: controlla la connessione a internet.") from None
 
     def _events(self, res, cancel, until):
         """Gli eventi JSON di una risposta in streaming, non oltre l'ora until()."""
@@ -351,7 +354,7 @@ class Compat(FreeAI):
         return self._open(urllib.request.Request(f"{self.base}/{path}", data=json.dumps(body).encode() if body is not None else None,
                                                  method="POST" if body is not None else "GET",
                                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key()}",
-                                                          "User-Agent": "VivaVoce", "X-Title": "Viva voce"}), timeout)
+                                                          "User-Agent": "VivaVoce", "X-Title": NOME}), timeout)
 
     def _fetch_models(self) -> list:
         with self._req("models") as res:
@@ -531,7 +534,7 @@ class OpenRouter(Compat):
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         url = f"{self.site}/auth?" + urllib.parse.urlencode({
             "callback_url": f"http://localhost:{port}/openrouter/ritorno/{self._try['state']}", "code_challenge": challenge,
-            "code_challenge_method": "S256", "key_label": "Viva voce"})
+            "code_challenge_method": "S256", "key_label": NOME})
         self.login = {"status": "waiting", "error": "", "url": url}
         return url
 

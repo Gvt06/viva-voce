@@ -77,8 +77,7 @@ try:
         page.screenshot(path=str(OUT / "c1b-account-gratuito.png"))
         page.click(card + " [data-act=freeAI]")
         page.wait_for_function("document.querySelector('#altre-ai')?.open", timeout=10000)
-        ok(page.locator(".prov[data-prov=gemini]").count() == 1 and "Google AI Studio" in page.inner_text(".prov[data-prov=gemini]"),
-           "«Usa un'AI gratuita» opens the free AIs; Gemini says it uses the free AI Studio key")
+        ok([c.get_attribute("data-prov") for c in page.locator("#altre-ai .prov").all()] == ["openrouter", "groq"], "«Usa un'AI gratuita» opens the free AIs: OpenRouter first, then Groq")
         page.screenshot(path=str(OUT / "c1c-ai-gratuite.png"))
         page.keyboard.press("Escape")
         page.wait_for_selector("#modal", state="hidden")

@@ -100,6 +100,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Nome mostrato (vv/nome.py)
+        shell: bash
+        run: sed -n 's/^NOME = "\(.*\)"$/NOME=\1/p' vv/nome.py >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -114,21 +117,21 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path vv/server.py -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" packaging\windows\VivaVoce.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" "/DNome=$env:NOME" packaging\windows\VivaVoce.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Prova dell'installatore (installa, avvia, disinstalla)
         shell: pwsh
         run: |
-          Start-Process -Wait -FilePath "dist\Viva voce Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
-          $exe = "$env:LOCALAPPDATA\Programs\Viva voce\VivaVoce.exe"
+          Start-Process -Wait -FilePath "dist\$env:NOME Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $exe = "$env:LOCALAPPDATA\Programs\$env:NOME\VivaVoce.exe"
           if (-not (Test-Path $exe)) { Write-Error "VivaVoce.exe non installato"; exit 1 }
           python packaging/smoke_test.py "$exe" tests/fixtures/prova_grafici.pdf
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Programs\Viva voce\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES"
+          Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Programs\$env:NOME\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES"
       - uses: actions/upload-artifact@v4
         with:
-          name: Viva voce Windows
-          path: dist/Viva voce Setup.exe
+          name: windows
+          path: dist/${{ env.NOME }} Setup.exe
 
   # Non aspetta collaudo-mac: se nessun server Mac lo prende, il .dmg si costruisce lo stesso
   # (i collaudi Linux e Windows sono già passati, e qui c'è comunque la prova dell'app vera).
@@ -138,6 +141,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Nome mostrato (vv/nome.py)
+        shell: bash
+        run: sed -n 's/^NOME = "\(.*\)"$/NOME=\1/p' vv/nome.py >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -145,7 +151,7 @@ jobs:
       - name: App
         run: python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
       - name: Prova dell'app vera
-        run: python packaging/smoke_test.py "dist/Viva voce.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
+        run: python packaging/smoke_test.py "dist/$NOME.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
         env:  # certificati di Python nascosti, come sul Mac di uno studente: l'app deve usare quelli di macOS
           SSL_CERT_FILE: /nonexistent/cert.pem
           SSL_CERT_DIR: /nonexistent
@@ -153,8 +159,8 @@ jobs:
         run: bash packaging/mac/crea_dmg.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Viva voce Mac Apple Silicon
-          path: dist/Viva voce Mac Apple Silicon.dmg
+          name: mac-apple-silicon
+          path: dist/${{ env.NOME }} Mac Apple Silicon.dmg
 
   pubblica:
     needs: windows
@@ -166,11 +172,16 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: Nome mostrato (vv/nome.py)
+        shell: bash
+        run: sed -n 's/^NOME = "\(.*\)"$/NOME=\1/p' vv/nome.py >> "$GITHUB_ENV"
       - id: v
-        run: echo "tag=v$(grep -oP 'VERSION = "\K[^"]+' vv/server.py)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "tag=v$(grep -oP '^VERSION = "\K[^"]+' vv/server.py)" >> "$GITHUB_OUTPUT"
+          echo "novita=$(grep -oP '^NOVITA = "\K[^"]+' vv/server.py)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          name: Viva voce Windows
+          name: windows
           path: out
       # La sezione sta solo nel README: qui si copia, così prezzi e fonti restano uguali
       - id: astra
@@ -184,12 +195,15 @@ jobs:
         with:
           tag_name: ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Viva voce ${{ steps.v.outputs.tag }}
+          name: ${{ env.NOME }} ${{ steps.v.outputs.tag }}
           make_latest: true
           overwrite_files: true
           files: out/*
+          # la riga «Novità:» la legge l'avviso di versione nuova nell'app (vv/novita.py)
           body: |
-            Windows: scarica "Viva voce Setup.exe" e aprilo (se compare «Windows ha protetto il PC»: Ulteriori informazioni > Esegui comunque).
+            Novità: ${{ steps.v.outputs.novita }}.
+
+            Windows: scarica "${{ env.NOME }} Setup.exe" e aprilo (se compare «Windows ha protetto il PC»: Ulteriori informazioni > Esegui comunque).
             Mac con chip Apple (M1 o successivi): scarica il .dmg "Apple Silicon", trascina l'app in Applicazioni e aprila
             (la prima volta: Impostazioni di Sistema > Privacy e sicurezza > Apri comunque). I .dmg compaiono qui appena pronti.
 
@@ -203,9 +217,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Viva voce Mac Apple Silicon
+          name: mac-apple-silicon
           path: out
-      - run: gh release upload "${{ needs.pubblica.outputs.tag }}" "out/Viva voce Mac Apple Silicon.dmg" --clobber -R "${{ github.repository }}"
+      - run: gh release upload "${{ needs.pubblica.outputs.tag }}" out/*.dmg --clobber -R "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -219,16 +233,19 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Nome mostrato (vv/nome.py)
+        shell: bash
+        run: sed -n 's/^NOME = "\(.*\)"$/NOME=\1/p' vv/nome.py >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install "pyinstaller>=6.10,<8" "pymupdf>=1.24,<2" "python-docx>=1.1,<2"
       - run: python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build
-      - run: python packaging/smoke_test.py "dist/Viva voce.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
+      - run: python packaging/smoke_test.py "dist/$NOME.app/Contents/MacOS/VivaVoce" tests/fixtures/prova_grafici.pdf
         env:
           SSL_CERT_FILE: /nonexistent/cert.pem
           SSL_CERT_DIR: /nonexistent
       - run: bash packaging/mac/crea_dmg.sh
-      - run: gh release upload "${{ needs.pubblica.outputs.tag }}" "dist/Viva voce Mac Intel.dmg" --clobber
+      - run: gh release upload "${{ needs.pubblica.outputs.tag }}" "dist/$NOME Mac Intel.dmg" --clobber
         env:
           GH_TOKEN: ${{ github.token }}

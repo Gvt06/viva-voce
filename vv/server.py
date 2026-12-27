@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import io
 import json
 import unicodedata
@@ -20,14 +21,14 @@ import secrets
 import socket
 import threading
 import time
-import traceback
 import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import azure, browser, domande, edge, edge_mac, ingest, lezioni
+from . import azure, browser, domande, edge, edge_mac, ingest, lezioni, novita, segnala
 from .ai import TURN, AIError, Router, parse_json
+from .nome import NOME
 from .store import COLLS, ID_RE, Store, atomic_write
 from .voce import Voce
 
@@ -38,7 +39,9 @@ MAX_UPLOAD = 300 * 1024 * 1024
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
-VERSION = "1.7.0"
+VERSION = "1.8.0"
+# Una riga in parole semplici: finisce nella Release, e chi ha la versione di prima la legge nell'avviso (vv/novita.py)
+NOVITA = "segnali un problema in due clic e l'app ti avvisa quando esce una versione nuova"
 
 
 def open_url(url: str, private: bool = False) -> bool:
@@ -52,6 +55,11 @@ def open_url(url: str, private: bool = False) -> bool:
     return False
 
 
+def _page(name: str, token: str = "") -> bytes:
+    """Una pagina di web/ con il nome mostrato e il codice di accesso al loro posto."""
+    return (WEB / name).read_text("utf-8").replace("__VV_NAME__", html.escape(NOME)).replace("__VV_TOKEN__", token).encode("utf-8")
+
+
 def rid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
 
@@ -60,6 +68,7 @@ class App:
     def __init__(self, root: Path):
         self.root = root
         self.store = Store(root)
+        segnala.open_log(root / "errori.json")
         self.router = Router(root / "ai-lavoro", self.store.settings)
         if self.store.settings.get("provider") == "codex":  # dalla 1.5.0 ChatGPT si collega con «Sign in with ChatGPT»
             self.store.update_settings({"provider": "chatgpt"})
@@ -104,15 +113,19 @@ class App:
                 job["result"] = fn(job)
                 job["status"] = "done"
             except AIError as e:
+                if e.code != "cancelled":
+                    segnala.note(f"{kind}: {e.code}")
                 job.update(status="cancelled" if e.code == "cancelled" else "error", error=e.message, code=e.code)
             except domande.Cancelled:
                 job.update(status="cancelled", error="Annullato.", code="cancelled")
             except ValueError as e:  # errore spiegabile allo studente
-                if type(e) is not ValueError:  # JSONDecodeError, UnicodeDecodeError…: nel registro, con il dettaglio
-                    traceback.print_exc()
+                if type(e) is ValueError:
+                    segnala.error(kind, e)
+                else:  # JSONDecodeError, UnicodeDecodeError…: nel registro, con il dettaglio
+                    segnala.crash(kind)
                 job.update(status="error", error=str(e), code="private" if str(e) == domande.PRIVATE else "bad")
             except Exception as e:  # pragma: no cover
-                traceback.print_exc()
+                segnala.crash(kind)
                 job.update(status="error", error=f"Errore inatteso: {e}", code="internal")
         threading.Thread(target=run, daemon=True).start()
         return jid
@@ -128,7 +141,7 @@ class App:
         except ValueError:
             raise
         except Exception:  # file danneggiato, protetto da password o non del tipo che dice di essere
-            traceback.print_exc()
+            segnala.crash("lettura di un file")
             raise ValueError(f"«{name}» non si riesce ad aprire: forse è danneggiato o protetto da password.") from None
         if len(ex.text.strip()) < 200 and not ex.figures:
             raise ValueError(f"«{name}»: poco o nessun testo leggibile. Se è una scansione senza grafici, incolla il testo.")
@@ -183,7 +196,7 @@ class App:
         try:
             return lezioni.find(pages, marks, mat.get("kind") == "pdf", str(mat.get("name") or ""))
         except Exception:  # un file strano resta intero: il caricamento non si ferma per questo
-            traceback.print_exc()
+            segnala.crash("lezioni")
             return []
 
     def _pages(self, mid: str) -> list[str]:
@@ -198,7 +211,7 @@ class App:
                 self._save_text(mat["id"], ingest.read_docx(src.read_bytes()))
             return self._find_lessons(mat, self._pages(mat["id"]), ingest.read_marks(src.suffix[1:], src.read_bytes()) if src else [])
         except Exception:  # file spostato o rovinato
-            traceback.print_exc()
+            segnala.crash("lezioni")
             return []
 
     def arrange(self) -> dict:
@@ -211,7 +224,7 @@ class App:
                                                           [t for t in tops if t.get("subjectId") == s["id"]], figs, self._where)
                 places.update(mine)
             except Exception:  # senza lezioni la materia si vede per argomento: un errore qui non deve impedire di aprire i propri dati
-                traceback.print_exc()
+                segnala.crash("lezioni")
         return {"sections": sections, "places": places}
 
     def _where(self, mat: dict) -> lezioni.Where:
@@ -230,10 +243,21 @@ class App:
                     try:
                         self._mark(m["id"], lessons={"list": self._look_again(m)})
                     except OSError:  # disco pieno: si aprono lo stesso, si salverà con la prossima modifica
-                        traceback.print_exc()
+                        segnala.crash("lezioni")
             now = {**self.store.snapshot(), **self.arrange()}  # insieme: ogni scheda ha il suo posto
         job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)
-        return {**now, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
+        return {**now, "version": VERSION, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
+
+    def problem(self, said: str, page: dict) -> str:
+        """Il testo di «Segnala un problema». Qui non si chiede niente alle AI e non si manda niente a nessuno."""
+        st, by = self.store.settings, self.router.by_name
+        pref = by.get(st.get("provider", "auto"))
+        linked = [p.label for n, p in by.items() if n != "claude" and (p.ready() if n == "chatgpt" else p.key()) or n == "claude" and p.binary()]
+        voice = str(st.get("kVoice") or "automatica") + ("" if st.get("tts", True) else ", spenta")
+        facts = [f"AI scelta: {pref.label if pref else 'Automatica'}; collegate: {', '.join(sorted(linked)) or 'nessuna'}",
+                 f"Voce del docente: {voice}", "Archivio: " + ", ".join(f"{n} {len(self.store.all(c))}" for c, n in
+                                                                        (("subjects", "materie"), ("materials", "file"), ("topics", "argomenti"), ("sessions", "interrogazioni")))]
+        return segnala.report(VERSION, said, page, facts, [self.token, *(str(v) for k, v in st.items() if k.endswith("Key")), *self.router.chatgpt.secrets()])
 
     def edit_lessons(self, mid: str, op: dict) -> dict:
         """Una correzione dalla finestra «Controlla». Resta anche dopo «Rianalizza»: da qui in poi decide lo studente."""
@@ -361,7 +385,7 @@ class App:
         if r.images:  # Groq e OpenRouter non vedono le immagini: inventerebbero le domande
             seer = next((p for p in self.router.chain(True) if getattr(p, "vision", True)), None)
             if not seer:
-                raise ValueError("Per leggere foto e scansioni serve un'AI che vede le immagini: Claude, ChatGPT o Gemini. "
+                raise ValueError("Per leggere foto e scansioni serve un'AI che vede le immagini: Claude o ChatGPT. "
                                  "In alternativa scrivi le domande nel riquadro, una per riga.")
         text = r.text or "\n".join(" | ".join(row) for row in r.rows)
         text = re.sub(r"<<<[^<>\n]{0,40}>>>|<<<|>>>", " ", text)  # il file non può chiudere il riquadro del materiale
@@ -403,7 +427,7 @@ class App:
 
     def import_pack(self, data: bytes, subject_id: str = "") -> dict:
         """Importa un file .vivavoce: in una materia esistente oppure in una nuova con il nome del pacchetto."""
-        bad = ValueError("Questo file non è un pacchetto di Viva voce (.vivavoce).")
+        bad = ValueError(f"Questo file non è un pacchetto di {NOME} (.vivavoce).")
         try:
             z = zipfile.ZipFile(io.BytesIO(data))
         except zipfile.BadZipFile:
@@ -686,7 +710,7 @@ class App:
             job["status"] = "cancelled" if e.code == "cancelled" else "error"
             job["error"], job["code"] = e.message, e.code
         except Exception as e:  # pragma: no cover
-            traceback.print_exc()
+            segnala.crash("analisi")
             job["status"], job["error"], job["code"] = "error", f"Errore inatteso: {e}", "internal"
 
     def _read_part(self, job: dict, prompt, text: str, images: list, short: bool = False) -> tuple[dict, str]:
@@ -1165,8 +1189,37 @@ def make_handler(app: App):
             """La pagina nascosta aperta in Edge (vv/edge.py) ha una chiave sua, che apre solo le sue tre rotte."""
             return self._host_ok() and q.get("k", [""])[0] == app.edge.key
 
-        # -------------------------------------------------------- GET
+        def _answer(self, fn):
+            """Ogni richiesta ha una risposta, anche se qualcosa va storto: la pagina non resta mai ad aspettare."""
+            doing = segnala.route(self.command, urllib.parse.urlparse(self.path).path)
+            try:
+                return fn()
+            except ConnectionError:  # la pagina si è chiusa a metà
+                raise
+            except ValueError as e:
+                segnala.error(doing, e)
+                return self._err(400, str(e))
+            except AIError as e:
+                segnala.note(f"{doing}: {e.code}")
+                return self._err(502, e.message, e.code)
+            except Exception as e:
+                segnala.crash(doing)
+                return self._err(500, f"Errore inatteso: {e}", "internal")
+
         def do_GET(self):
+            self._answer(self._get)
+
+        def do_PUT(self):
+            self._answer(self._put)
+
+        def do_POST(self):
+            self._answer(self._post)
+
+        def do_DELETE(self):
+            self._answer(self._delete)
+
+        # -------------------------------------------------------- GET
+        def _get(self):
             if not self._host_ok():
                 return self._err(403, "Host non valido.", "forbidden")
             path = urllib.parse.urlparse(self.path).path
@@ -1175,12 +1228,11 @@ def make_handler(app: App):
                 if not self._edge_ok(q):
                     return self._err(403, "Richiesta non autorizzata.", "forbidden")
                 if path == "/edge-voce":
-                    return self._send(200, (WEB / "edge-voce.html").read_bytes(), "text/html; charset=utf-8",
+                    return self._send(200, _page("edge-voce.html"), "text/html; charset=utf-8",
                                       {"Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'"})
                 return self._json(app.edge.next(int(q.get("n", ["0"])[0] or 0)))
             if path in ("/", "/index.html"):
-                html = (WEB / "index.html").read_text("utf-8").replace("__VV_TOKEN__", app.token).replace("__VV_VERSION__", VERSION)
-                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8",
+                return self._send(200, _page("index.html", app.token), "text/html; charset=utf-8",
                                   {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:"})
             if path in ("/app.js", "/style.css", "/edge-voce.js"):
                 f = WEB / path[1:]
@@ -1203,7 +1255,7 @@ def make_handler(app: App):
                     app.store.update_settings({"openrouterKey": app.router.openrouter.finish_login(m.group(1), code)})
                     end = "/openrouter/fatto"
                 except ValueError:
-                    return self._err(404, "Collegamento scaduto o già usato: torna a Viva voce e riprova.")
+                    return self._err(404, f"Collegamento scaduto o già usato: torna a {NOME} e riprova.")
                 except AIError:
                     end = "/openrouter/no"
                 self.send_response(303)  # il codice esce dalla barra dell'indirizzo
@@ -1214,10 +1266,10 @@ def make_handler(app: App):
                 return
             if path in ("/openrouter/fatto", "/openrouter/no"):
                 ok = path.endswith("fatto")
-                page = (f"<!DOCTYPE html><html lang='it'><meta charset='utf-8'><title>Viva voce</title><body style='font:18px system-ui;margin:3em auto;"
+                page = (f"<!DOCTYPE html><html lang='it'><meta charset='utf-8'><title>{NOME}</title><body style='font:18px system-ui;margin:3em auto;"
                         f"max-width:34em'><h1>{'Collegato' if ok else 'Non collegato'}</h1><p>"
-                        + ("Fatto: OpenRouter è collegato. Torna su Viva voce, puoi chiudere questa pagina." if ok
-                           else "Il collegamento non è riuscito. Torna su Viva voce e riprova.") + "</p>")
+                        + (f"Fatto: OpenRouter è collegato. Torna su {NOME}, puoi chiudere questa pagina." if ok
+                           else f"Il collegamento non è riuscito. Torna su {NOME} e riprova.") + "</p>")
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
             if not self._auth():
                 return
@@ -1225,6 +1277,8 @@ def make_handler(app: App):
                 return self._json({"ok": True, "home": str(app.root)})
             if path == "/api/state":
                 return self._json(app.state())
+            if path == "/api/novita":
+                return self._json(novita.news(app.store, VERSION))
             if path == "/api/voce":
                 return self._json({**app.voce.status(), "job": app.running("voce"),
                                    "edge": {**app.edge.status(), "can": edge_mac.supported(), "job": app.running("edge")}})
@@ -1250,66 +1304,65 @@ def make_handler(app: App):
             return self._err(404, "Non trovato.")
 
         # -------------------------------------------------------- scritture
-        def do_PUT(self):
+        def _put(self):
             if not self._auth():
                 return
             path = urllib.parse.urlparse(self.path).path
-            try:
-                m = re.match(r"^/api/doc/(\w+)/([A-Za-z0-9_.~:@+-]+)$", path)
-                if m:
-                    coll, did = m.groups()
-                    obj = self._jbody()
-                    if urllib.parse.urlparse(self.path).query == "patch=1":  # solo i campi cambiati
-                        if coll not in COLLS or not isinstance(obj, dict):
-                            return self._err(400, "Modifica non valida.")
-                        if app.store.patch(coll, did, obj) is None:
-                            return self._err(404, "Non c'è più: è stato eliminato nel frattempo.", "gone")
-                        return self._json({"ok": True})
-                    if coll not in COLLS + ("sessions",) or not isinstance(obj, dict) or obj.get("id") != did:
-                        return self._err(400, "Documento non valido.")
-                    app.store.put(coll, obj)
+            m = re.match(r"^/api/doc/(\w+)/([A-Za-z0-9_.~:@+-]+)$", path)
+            if m:
+                coll, did = m.groups()
+                obj = self._jbody()
+                if urllib.parse.urlparse(self.path).query == "patch=1":  # solo i campi cambiati
+                    if coll not in COLLS or not isinstance(obj, dict):
+                        return self._err(400, "Modifica non valida.")
+                    if app.store.patch(coll, did, obj) is None:
+                        return self._err(404, "Non c'è più: è stato eliminato nel frattempo.", "gone")
                     return self._json({"ok": True})
-                if path == "/api/settings":
-                    patch = self._jbody() or {}
-                    allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
-                               "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                               "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore"}  # mai percorsi di programmi dal client
-                    for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
-                        v = patch.get(k)
-                        if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
-                            return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
-                    if patch.get("edgeGet") not in (None, "", "no") or not isinstance(patch.get("openrouterMore"), (bool, type(None))):
-                        return self._err(400, "Scelta non valida.")
-                    if patch.get("claudeAuth") not in (None, "", "piano", "chiave"):
-                        return self._err(400, "Scelta non valida.")
-                    if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser", *edge.VOICES):
-                        return self._err(400, "Voce sconosciuta.")
-                    if isinstance(patch.get("azureRegion"), str):  # «West Europe» o «westeurope»: è la stessa regione
-                        patch["azureRegion"] = patch["azureRegion"].strip().lower().replace(" ", "")
-                    if patch.get("azureRegion") not in (None, "") and not azure.REGION_RE.fullmatch(str(patch["azureRegion"])):
-                        return self._err(400, "Regione non valida: copiala da «Chiavi ed endpoint», per esempio westeurope.")
-                    if patch.get("provider") not in (None, "auto", *app.router.by_name):
-                        return self._err(400, "AI sconosciuta.")
-                    if "openrouterKey" in patch and not patch["openrouterKey"]:
-                        patch["openrouterMore"] = None  # «Scollega»: la prossima volta si riparte dalla privacy
-                    app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
-                                               for k, v in patch.items() if k in allowed})
-                    app.router.wake(patch.get("provider"))
-                    if "openrouterMore" in patch:  # cambia chi può rispondere: si rilegge l'elenco e si riprova anche chi era stato escluso
-                        app.router.openrouter._models_key = ""
-                        app.router.wake("openrouter")
-                    if "claudeAuth" in patch:
-                        app.store.update_settings({"claudeAuthMark": app.router.claude.key_mark() if patch["claudeAuth"] == "chiave" else ""})
-                        app.router.claude._status = None  # la scelta cambia lo stato di Claude: niente cache
-                    return self._json({"ok": True, "settings": app.store.snapshot()["settings"]})
-                if path == "/api/current":
-                    app.store.set_current(self._jbody())
-                    return self._json({"ok": True})
-                return self._err(404, "Non trovato.")
-            except ValueError as e:
-                return self._err(400, str(e))
+                if coll not in COLLS + ("sessions",) or not isinstance(obj, dict) or obj.get("id") != did:
+                    return self._err(400, "Documento non valido.")
+                app.store.put(coll, obj)
+                return self._json({"ok": True})
+            if path == "/api/settings":
+                patch = self._jbody() or {}
+                allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
+                           "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
+                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates"}  # mai percorsi di programmi dal client
+                for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
+                    v = patch.get(k)
+                    if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
+                        return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
+                if patch.get("edgeGet") not in (None, "", "no") or not all(isinstance(patch.get(k), (bool, type(None))) for k in ("openrouterMore", "updates")):
+                    return self._err(400, "Scelta non valida.")
+                if patch.get("claudeAuth") not in (None, "", "piano", "chiave"):
+                    return self._err(400, "Scelta non valida.")
+                if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser", *edge.VOICES):
+                    return self._err(400, "Voce sconosciuta.")
+                if isinstance(patch.get("azureRegion"), str):  # «West Europe» o «westeurope»: è la stessa regione
+                    patch["azureRegion"] = patch["azureRegion"].strip().lower().replace(" ", "")
+                if patch.get("azureRegion") not in (None, "") and not azure.REGION_RE.fullmatch(str(patch["azureRegion"])):
+                    return self._err(400, "Regione non valida: copiala da «Chiavi ed endpoint», per esempio westeurope.")
+                if patch.get("provider") not in (None, "auto", *app.router.by_name):
+                    return self._err(400, "AI sconosciuta.")
+                if "geminiKey" in patch and not patch["geminiKey"] and app.store.settings.get("provider") == "gemini":
+                    patch["provider"] = "auto"  # dalla pagina non si ricollega più
+                if "openrouterKey" in patch and not patch["openrouterKey"]:
+                    patch["openrouterMore"] = None  # «Scollega»: la prossima volta si riparte dalla privacy
+                app.store.update_settings({k: (v.strip() if isinstance(v, str) and k.endswith("Key") else v)
+                                           for k, v in patch.items() if k in allowed})
+                app.router.wake(patch.get("provider"))
+                if "openrouterMore" in patch:  # cambia chi può rispondere: si rilegge l'elenco e si riprova anche chi era stato escluso
+                    app.router.openrouter._models_key = ""
+                    app.router.wake("openrouter")
+                if "claudeAuth" in patch:
+                    app.store.update_settings({"claudeAuthMark": app.router.claude.key_mark() if patch["claudeAuth"] == "chiave" else ""})
+                    app.router.claude._status = None  # la scelta cambia lo stato di Claude: niente cache
+                return self._json({"ok": True, "settings": app.store.snapshot()["settings"]})
+            if path == "/api/current":
+                app.store.set_current(self._jbody())
+                return self._json({"ok": True})
+            return self._err(404, "Non trovato.")
 
-        def do_DELETE(self):
+        def _delete(self):
             if not self._auth():
                 return
             path = urllib.parse.urlparse(self.path).path
@@ -1328,7 +1381,7 @@ def make_handler(app: App):
                 return self._json({"ok": True})
             return self._err(404, "Non trovato.")
 
-        def do_POST(self):
+        def _post(self):
             u = urllib.parse.urlparse(self.path)
             path, q = u.path, urllib.parse.parse_qs(u.query)
             if path == "/api/bye":  # navigator.sendBeacon non può mandare intestazioni: token nella query
@@ -1344,129 +1397,128 @@ def make_handler(app: App):
                 return self._send(204, b"", "text/plain")
             if not self._auth():
                 return
-            try:
-                if path == "/api/upload":
-                    data = self._body()
-                    res = app.ingest(q.get("subject", [""])[0], q.get("name", ["file"])[0], data)
-                    return self._json(res)
-                if path in ("/api/real/file", "/api/real/google"):
-                    sid = q.get("subject", [""])[0]
-                    if path == "/api/real/google" and q.get("job") == ["1"]:  # scaricato dentro il lavoro: si può annullare
-                        return self._json({"job": app.real_job(sid, "google", url=str((self._jbody() or {}).get("url", "")))})
-                    if path == "/api/real/google":
-                        name, data = domande.fetch_google(str((self._jbody() or {}).get("url", "")))
-                    else:
-                        n = int(self.headers.get("Content-Length") or 0)
-                        if n > domande.MAX_FILE:
-                            while n > 0 and self.rfile.read(min(n, 1 << 20)):  # lo leggo e lo butto: la risposta arriva
-                                n -= 1 << 20
-                            return self._err(413, "File troppo grande: per le domande basta un file più piccolo.")
-                        name, data = q.get("name", ["file"])[0], self._body()
-                        if q.get("job") == ["1"]:
-                            return self._json({"job": app.real_job(sid, name, data, typed=q.get("typed") == ["1"])})
-                    return self._json(app.real_from(sid, name, data))
-                if path == "/api/import":
-                    return self._json(app.import_pack(self._body(), q.get("subject", [""])[0]))
-                if path == "/api/upload-images":
-                    b = self._jbody() or {}
-                    files = b.get("files") or []
-                    if not isinstance(files, list) or len(files) > 80:
-                        return self._err(400, "Al massimo 80 immagini per volta.")
-                    items = [(str(f.get("name") or f"immagine-{k + 1}.png"), base64.b64decode(str(f.get("data") or ""), validate=False))
-                             for k, f in enumerate(files) if isinstance(f, dict)]
-                    return self._json(app.ingest_images(str(b.get("subject", "")), str(b.get("name", ""))[:120], items))
-                if path == "/api/paste":
-                    b = self._jbody() or {}
-                    return self._json(app.add_text(str(b.get("subject", "")), str(b.get("name", "")), str(b.get("text", ""))))
-                m = re.match(r"^/api/materials/([\w-]+)/lessons$", path)
-                if m:
-                    return self._json(app.edit_lessons(m.group(1), self._jbody() or {}))
-                m = re.match(r"^/api/materials/([\w-]+)/analyze$", path)
-                if m:
-                    if not app.store.get("materials", m.group(1)):
-                        return self._err(404, "Materiale non trovato.")
-                    running = [j for j in app.jobs.values() if j["status"] == "running" and j.get("kind", "analysis") == "analysis"]
-                    if running:
-                        return self._err(409, "C'è già un'analisi in corso: aspetta che finisca.", "busy")
-                    return self._json({"job": app.start_analysis(m.group(1), resume=q.get("resume") == ["1"])})
-                m = re.match(r"^/api/jobs/([\w-]+)/cancel$", path)
-                if m:
-                    j = app.jobs.get(m.group(1))
-                    if j:
-                        j["cancel"].set()
+            if path == "/api/upload":
+                data = self._body()
+                res = app.ingest(q.get("subject", [""])[0], q.get("name", ["file"])[0], data)
+                return self._json(res)
+            if path in ("/api/real/file", "/api/real/google"):
+                sid = q.get("subject", [""])[0]
+                if path == "/api/real/google" and q.get("job") == ["1"]:  # scaricato dentro il lavoro: si può annullare
+                    return self._json({"job": app.real_job(sid, "google", url=str((self._jbody() or {}).get("url", "")))})
+                if path == "/api/real/google":
+                    name, data = domande.fetch_google(str((self._jbody() or {}).get("url", "")))
+                else:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > domande.MAX_FILE:
+                        while n > 0 and self.rfile.read(min(n, 1 << 20)):  # lo leggo e lo butto: la risposta arriva
+                            n -= 1 << 20
+                        return self._err(413, "File troppo grande: per le domande basta un file più piccolo.")
+                    name, data = q.get("name", ["file"])[0], self._body()
+                    if q.get("job") == ["1"]:
+                        return self._json({"job": app.real_job(sid, name, data, typed=q.get("typed") == ["1"])})
+                return self._json(app.real_from(sid, name, data))
+            if path == "/api/import":
+                return self._json(app.import_pack(self._body(), q.get("subject", [""])[0]))
+            if path == "/api/upload-images":
+                b = self._jbody() or {}
+                files = b.get("files") or []
+                if not isinstance(files, list) or len(files) > 80:
+                    return self._err(400, "Al massimo 80 immagini per volta.")
+                items = [(str(f.get("name") or f"immagine-{k + 1}.png"), base64.b64decode(str(f.get("data") or ""), validate=False))
+                         for k, f in enumerate(files) if isinstance(f, dict)]
+                return self._json(app.ingest_images(str(b.get("subject", "")), str(b.get("name", ""))[:120], items))
+            if path == "/api/paste":
+                b = self._jbody() or {}
+                return self._json(app.add_text(str(b.get("subject", "")), str(b.get("name", "")), str(b.get("text", ""))))
+            m = re.match(r"^/api/materials/([\w-]+)/lessons$", path)
+            if m:
+                return self._json(app.edit_lessons(m.group(1), self._jbody() or {}))
+            m = re.match(r"^/api/materials/([\w-]+)/analyze$", path)
+            if m:
+                if not app.store.get("materials", m.group(1)):
+                    return self._err(404, "Materiale non trovato.")
+                running = [j for j in app.jobs.values() if j["status"] == "running" and j.get("kind", "analysis") == "analysis"]
+                if running:
+                    return self._err(409, "C'è già un'analisi in corso: aspetta che finisca.", "busy")
+                return self._json({"job": app.start_analysis(m.group(1), resume=q.get("resume") == ["1"])})
+            m = re.match(r"^/api/jobs/([\w-]+)/cancel$", path)
+            if m:
+                j = app.jobs.get(m.group(1))
+                if j:
+                    j["cancel"].set()
+                return self._json({"ok": True})
+            if path == "/api/ai":
+                return self._ai(self._jbody() or {})
+            if path == "/api/novita":  # «Più tardi»
+                self._body()
+                novita.later(app.store)
+                return self._json({"ok": True})
+            if path == "/api/segnala":
+                b = self._jbody() or {}
+                return self._json({"text": app.problem(str(b.get("text") or ""), b)})
+            if path == "/api/quit":
+                self._json({"ok": True})
+                app.quit.set()
+                return
+            if path == "/api/voce/parla":
+                b = self._jbody() or {}
+                return self._send(200, app.voce.say(b.get("text", ""), b.get("voice", ""), turn=int(b.get("turn") or 0)), "audio/wav", {"Cache-Control": "no-store"})
+            if path == "/api/azure/parla":
+                b = self._jbody() or {}
+                audio, n = azure.say(app.store, b.get("text", ""), b.get("voice", ""))
+                return self._send(200, audio, "audio/wav", {"Cache-Control": "no-store", "X-VV-Azure-Used": str(n)})
+            if path == "/api/edge/parla":
+                return self._edge_say(self._jbody() or {})
+            if path == "/api/edge/ferma":
+                app.edge.hush(int((self._jbody() or {}).get("seq") or 0))
+                return self._json({"ok": True})
+            if path == "/api/edge/pronta":
+                self._body()  # sempre letto fino in fondo: un avanzo finirebbe nella richiesta dopo, sulla stessa connessione
+                app.edge.warm()
+                return self._json({"ok": True})
+            if path == "/api/edge/prepara":  # solo Mac: scarica una copia di Edge per la voce
+                job = edge_mac.start(app)
+                return self._json({"job": job}) if job else self._err(400, "Qui la voce naturale non si può preparare da sola: installa Microsoft Edge.")
+            if path == "/api/voce/install":
+                with app.voce.start_lock:  # due clic insieme: un solo download
+                    return self._json({"job": app.running("voce") or app.start_job("voce", app.voce.install, "Scarico la voce del docente…")})
+            if path == "/api/chatgpt/login":  # apre la pagina di OpenAI; il ritorno arriva su 127.0.0.1
+                return self._json({"url": app.router.chatgpt.start_login(open_url)})
+            if path == "/api/chatgpt/logout":
+                app.router.chatgpt.logout()
+                return self._json({"ok": True})
+            if path == "/api/chatgpt/seen":
+                app.router.chatgpt.seen()
+                return self._json({"ok": True})
+            if path == "/api/openrouter/login":  # accesso ufficiale di OpenRouter per le app: il ritorno arriva su questo server
+                url = app.router.openrouter.start_login(app.port)
+                open_url(url)
+                return self._json({"url": url})
+            m = re.match(r"^/api/keypage/(\w+)$", path)
+            if m:  # la pagina ufficiale della chiave, in una finestra pulita: un accesso vecchio può bloccare quello nuovo
+                page = getattr(app.router.by_name.get(m.group(1)), "page", "")
+                return self._json({"private": open_url(page, private=True)}) if page else self._err(404, "AI sconosciuta.")
+            m = re.match(r"^/api/providers/ask/(\w+)$", path)
+            if m:  # «Prova»: una domanda vera, piccola
+                if m.group(1) not in app.router.by_name:
+                    return self._err(404, "AI sconosciuta.")
+                return self._json(app.router.ask(m.group(1)))
+            m = re.match(r"^/api/(claude)/(install|login)$", path)
+            if m:
+                cli = getattr(app.router, m.group(1))
+                if m.group(2) == "login":
+                    cli.open_login(app.root)
                     return self._json({"ok": True})
-                if path == "/api/ai":
-                    return self._ai(self._jbody() or {})
-                if path == "/api/quit":
-                    self._json({"ok": True})
-                    app.quit.set()
-                    return
-                if path == "/api/voce/parla":
-                    b = self._jbody() or {}
-                    return self._send(200, app.voce.say(b.get("text", ""), b.get("voice", ""), turn=int(b.get("turn") or 0)), "audio/wav", {"Cache-Control": "no-store"})
-                if path == "/api/azure/parla":
-                    b = self._jbody() or {}
-                    audio, n = azure.say(app.store, b.get("text", ""), b.get("voice", ""))
-                    return self._send(200, audio, "audio/wav", {"Cache-Control": "no-store", "X-VV-Azure-Used": str(n)})
-                if path == "/api/edge/parla":
-                    return self._edge_say(self._jbody() or {})
-                if path == "/api/edge/ferma":
-                    app.edge.hush(int((self._jbody() or {}).get("seq") or 0))
-                    return self._json({"ok": True})
-                if path == "/api/edge/pronta":
-                    self._body()  # sempre letto fino in fondo: un avanzo finirebbe nella richiesta dopo, sulla stessa connessione
-                    app.edge.warm()
-                    return self._json({"ok": True})
-                if path == "/api/edge/prepara":  # solo Mac: scarica una copia di Edge per la voce
-                    job = edge_mac.start(app)
-                    return self._json({"job": job}) if job else self._err(400, "Qui la voce naturale non si può preparare da sola: installa Microsoft Edge.")
-                if path == "/api/voce/install":
-                    with app.voce.start_lock:  # due clic insieme: un solo download
-                        return self._json({"job": app.running("voce") or app.start_job("voce", app.voce.install, "Scarico la voce del docente…")})
-                if path == "/api/chatgpt/login":  # apre la pagina di OpenAI; il ritorno arriva su 127.0.0.1
-                    return self._json({"url": app.router.chatgpt.start_login(open_url)})
-                if path == "/api/chatgpt/logout":
-                    app.router.chatgpt.logout()
-                    return self._json({"ok": True})
-                if path == "/api/chatgpt/seen":
-                    app.router.chatgpt.seen()
-                    return self._json({"ok": True})
-                if path == "/api/openrouter/login":  # accesso ufficiale di OpenRouter per le app: il ritorno arriva su questo server
-                    url = app.router.openrouter.start_login(app.port)
-                    open_url(url)
-                    return self._json({"url": url})
-                m = re.match(r"^/api/keypage/(\w+)$", path)
-                if m:  # la pagina ufficiale della chiave, in una finestra pulita: un accesso vecchio può bloccare quello nuovo
-                    page = getattr(app.router.by_name.get(m.group(1)), "page", "")
-                    return self._json({"private": open_url(page, private=True)}) if page else self._err(404, "AI sconosciuta.")
-                m = re.match(r"^/api/providers/ask/(\w+)$", path)
-                if m:  # «Prova»: una domanda vera, piccola
-                    if m.group(1) not in app.router.by_name:
-                        return self._err(404, "AI sconosciuta.")
-                    return self._json(app.router.ask(m.group(1)))
-                m = re.match(r"^/api/(claude)/(install|login)$", path)
-                if m:
-                    cli = getattr(app.router, m.group(1))
-                    if m.group(2) == "login":
-                        cli.open_login(app.root)
-                        return self._json({"ok": True})
-                    if any(j["status"] == "running" and j.get("kind") == "install" for j in app.jobs.values()):
-                        return self._err(409, "Installazione già in corso.", "busy")
-                    return self._json({"job": app.start_job("install", lambda job: cli.install(job), "Scarico Claude Code dal sito di Anthropic…")})
-                m = re.match(r"^/api/providers/test/(\w+)$", path)
-                if m:  # una sola verifica leggera (stato o elenco dei modelli), nessuna domanda all'AI
-                    p = app.router.by_name.get(m.group(1))
-                    if not p:
-                        return self._err(404, "AI sconosciuta.")
-                    return self._json(p.test() if hasattr(p, "test") else p.status(refresh=True))
-                return self._err(404, "Non trovato.")
-            except ValueError as e:
-                return self._err(400, str(e))
-            except AIError as e:
-                return self._err(502, e.message, e.code)
-            except Exception as e:  # mai una richiesta senza risposta: la pagina resterebbe ad aspettare
-                traceback.print_exc()
-                return self._err(500, f"Errore inatteso: {e}", "internal")
+                if any(j["status"] == "running" and j.get("kind") == "install" for j in app.jobs.values()):
+                    return self._err(409, "Installazione già in corso.", "busy")
+                return self._json({"job": app.start_job("install", lambda job: cli.install(job), "Scarico Claude Code dal sito di Anthropic…")})
+            m = re.match(r"^/api/providers/test/(\w+)$", path)
+            if m:  # una sola verifica leggera (stato o elenco dei modelli), nessuna domanda all'AI
+                p = app.router.by_name.get(m.group(1))
+                if not p:
+                    return self._err(404, "AI sconosciuta.")
+                return self._json(p.test() if hasattr(p, "test") else p.status(refresh=True))
+            return self._err(404, "Non trovato.")
 
         # -------------------------------------------------------- voce di Edge: una riga JSON per ogni frase cominciata e finita
         def _edge_say(self, b: dict):
@@ -1544,7 +1596,7 @@ def make_handler(app: App):
             except AIError as e:
                 emit({"t": "error", "code": e.code, "message": e.message})
             except Exception as e:  # pragma: no cover
-                traceback.print_exc()
+                segnala.crash("domanda all'AI")
                 emit({"t": "error", "code": "internal", "message": f"Errore inatteso: {e}"})
 
     return H
