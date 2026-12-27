@@ -25,6 +25,7 @@ MAX = 25 * 1024 * 1024  # il limite di Cloudflare Pages per un file
 sys.path[:0] = [str(REPO), str(HERE)]
 import pacchi  # noqa: E402
 from vv.nome import NOME  # noqa: E402
+from vv.novita import REPO as GITHUB, SITE as RELEASES  # noqa: E402
 
 PYODIDE = ("https://registry.npmjs.org/pyodide/-/pyodide-0.29.5.tgz", "6749b10ee515a1458ecea36d860c8ce2a48366e85b3f92d749ad1840e4aff181")
 CDN = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/"
@@ -95,7 +96,7 @@ def old_phones(css: str) -> str:
     root = re.search(r":root\{[^}]*\}", css)[0]
     light = re.sub(r"light-dark\(([^,()]+),[^()]+\)", r"\1", root).replace("color-scheme:light dark", "color-scheme:light")
     if "light-dark" in light or css.count("light-dark") != root.count("light-dark"):
-        raise SystemExit("style.css usa light-dark() in un modo che i telefoni meno recenti non capirebbero: solo in :root, con due colori semplici.")
+        raise SystemExit("Lo stile usa light-dark() in un modo che i telefoni meno recenti non capirebbero: solo in :root, con due colori semplici.")
     return css.replace(root, f"{root}\n@supports not (color:light-dark(#fff,#000)){{{light}}}", 1)
 
 
@@ -113,6 +114,19 @@ def pages(app: Path) -> None:
         shutil.copyfile(f, app / f.name)
     names = json.dumps([u.rsplit("/", 1)[-1] for u, _ in WHEELS])
     (app / "lettore.js").write_text((HERE / "lettore.js").read_text("utf-8").replace("const WHEELS = [];", f"const WHEELS = {names};"), "utf-8")
+
+
+def front(out: Path) -> None:
+    """La pagina di ingresso (/), la privacy e le licenze. I pulsanti scaricano sempre l'ultima versione: il nome dei file non cambia (costruisci.yml)."""
+    shutil.copytree(HERE / "ingresso", out, dirs_exist_ok=True)
+    words = {"__VV_NAME__": html.escape(NOME), "__VV_REPO__": f"https://github.com/{GITHUB}", "__VV_DOWNLOAD__": f"{RELEASES}latest/download/{NOME.replace(' ', '.')}."}
+    for f in (out / "index.html", out / "privacy" / "index.html", out / "licenze" / "index.html"):
+        text = f.read_text("utf-8")
+        for k, v in words.items():
+            text = text.replace(k, v)
+        f.write_bytes(text.encode("utf-8"))
+    (out / "ingresso.css").write_bytes(old_phones((HERE / "ingresso" / "ingresso.css").read_text("utf-8")).encode("utf-8"))
+    shutil.copyfile(REPO / "LICENSE", out / "licenze" / "testi" / "AGPL-3.0.txt")
 
 
 def extras(app: Path, packs: dict) -> None:
@@ -153,6 +167,7 @@ def build(out: Path, packs: dict) -> Path:
     pages(app)
     extras(app, packs)
     worker(app)
+    front(out)
     shutil.copyfile(HERE / "_headers", out / "_headers")
     for f in out.rglob("*"):
         if f.is_file() and f.stat().st_size >= MAX:

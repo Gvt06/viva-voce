@@ -38,8 +38,8 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 |---|---|---|
 | T1 | App 1.8.0: nome in un punto solo, «Segnala un problema», avviso di versione nuova, Gemini fuori dalle consigliate | fatta (commit ca0823d) |
 | T2 | Sito: prototipo e scelta, poi tutte le funzioni | fatta |
-| T3 | Pagina di ingresso, privacy, licenze | in corso |
-| T4 | Collaudi, revisione, prova generale su GitHub | da fare |
+| T3 | Pagina di ingresso, privacy, licenze | fatta |
+| T4 | Collaudi, revisione, prova generale su GitHub | in corso |
 
 **Richieste vere alle AI usate: 0 su 10.**
 
@@ -50,7 +50,7 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 | skill `ecc:tdd-workflow` | T1 e T2, parti delicate: segnalazioni con chiavi finte, copie di sicurezza, chiavi nel browser, ripiego tra le AI | prima il collaudo che fallisce, poi il codice |
 | agente `ecc:architect` | T2, prima di scegliere come fare il sito | un secondo parere su come avere un codice solo tra app e sito |
 | skill `frontend-design` | T2 (sito da telefono) e T3 (pagina di ingresso) | grafica curata, coerente con i colori dell'app |
-| skill `ecc:accessibility` e Lighthouse (Chrome DevTools) | T4, prima dei collaudi finali | lettori di schermo, contrasto, tasti grandi, velocità su telefono |
+| skill `ecc:accessibility`, con axe e misure dei tempi con rete lenta | T3 e T4, prima dei collaudi finali | lettori di schermo, contrasto, tasti grandi, velocità su telefono |
 | agenti `ecc:code-reviewer` e `ecc:security-reviewer` | alla fine di ogni tappa, solo sulle modifiche | errori e falle prima del commit |
 
 Installarne una nuova si può senza chiederlo (regole di Gaetano), ma solo se è necessaria a una tappa e quelle presenti non bastano: solo dal marketplace di Anthropic o da ECC (se viene da altri: niente, e va in «Da vedere con Gaetano»); prima si legge tutto, programmi compresi, e se chiede chiavi, accessi, permessi in più, hook o manda dati fuori non si installa; solo in questo progetto, mai per tutto il computer, e fuori dal commit; niente a pagamento; qui si scrive quale, da dove, perché e come toglierla. **Installate finora: nessuna.**
@@ -61,6 +61,10 @@ Lasciate fuori: skill per altri linguaggi e framework, pubblicazione, marketing,
 
 1. **Gemini gratuito.** Le condizioni di Google (in vigore dal 23 marzo 2026, rilette il 27 dicembre: https://ai.google.dev/gemini-api/terms) dicono che un'app offerta in Europa può usare solo i servizi a pagamento. Nella 1.8.0 non si propone più a nessuno; chi l'ha già collegato lo tiene, per non perderlo da un giorno all'altro. **Proposta:** toglierlo del tutto nella 1.9.0, avvisando prima chi lo usa con una riga; lasciarlo solo per chi ha un progetto Google a pagamento non conviene, perché complica l'app per pochissimi. Conseguenza da sapere: senza Gemini i grafici li leggono Claude, ChatGPT e, tra le gratuite, i modelli di OpenRouter che vedono le immagini (Gemma).
 2. **Dove mandano le segnalazioni gli studenti?** Ora il testo si copia o si salva, e l'app non dice a chi mandarlo. Serve una tua scelta: una e-mail dedicata, un modulo, o le «Issues» di GitHub (pubbliche).
+3. **Privacy: chi è il responsabile e dove scrivergli.** La pagina rimanda per ora alle segnalazioni di GitHub, che sono pubbliche. Prima di mettere il sito online servono un nome (tuo, o dell'associazione) e un'e-mail dedicata: la legge europea li chiede. Non li ho messi io, perché sono dati tuoi.
+4. **Nome e indirizzo del sito.** Cloudflare dà gratis `nome-scelto.pages.dev`. L'indirizzo finisce nel QR e, se cambia, chi usa il sito dovrebbe spostare le materie con «Salva una copia»: conviene decidere prima il nome nuovo di «Viva voce». Account Cloudflare e QR li fai tu; i passi sono in «Come si mette online».
+5. **Il sito va provato su un iPhone vero** (qui ho solo il motore di Safari su Windows, senza microfono): un PDF grosso, la voce scaricata, lo schermo che si spegne, la dettatura e «Collega OpenRouter», da Safari e dall'icona sulla Home.
+6. **Idea, non fatta:** la risposta registrata e trascritta da Groq quando la dettatura tace c'è solo nel sito. Si può portare anche nel programma per PC, se ti serve.
 
 ## T1. App 1.8.0
 
@@ -131,6 +135,34 @@ Revisione del codice e della sicurezza sulle modifiche della tappa: niente di cr
 
 - **Rete dal browser:** Groq e OpenRouter accettano le chiamate, anche gli errori si leggono (provato con chiavi finte, senza domande alle AI). I link Google condivisi si scaricano.
 - **Voce Supertonic 3 in italiano:** codice MIT, modello OpenRAIL-M (si può ridistribuire con la licenza; va detto che la voce è generata). Originale 398 MB; ridotta a 8 bit **102 MB** e si capisce uguale: trascritta da Whisper, 11 parole sbagliate su 273 contro le 13 dell'originale. Nel browser, con 5 passi e più fili, 0,64-0,72 secondi di calcolo per secondo di voce su Chromium, circa 0,9 su WebKit e Firefox. Con un filo solo 0,95: per questo il sito chiede l'isolamento (due intestazioni).
+
+## T3. La pagina di ingresso
+
+`sito/ingresso/`: ingresso (`/`), privacy, licenze, pagina non trovata. Il sito vero sta sotto `/app/`. Collaudo: `tests/sito_ingresso.py`, 45 controlli in ogni browser.
+
+### Scelte fatte senza chiedere
+
+- **Il primo sguardo:** il docente dice «Si accomodi.» in un fumetto, con il timbro «30 e lode». I tre pulsanti si vedono tutti senza scorrere, anche su un telefono piccolo.
+- **«Prova una domanda» non usa il microfono.** Il docente parla con una voce già registrata (sintetica, si dice), tu rispondi a voce o scrivi, poi confronti. Così parte in un tocco, senza permessi, e si può scrivere «nessuno ti ascolta».
+- I punti si spuntano da soli solo se hai scritto la risposta, con parole chiave; si correggono con un tocco. Poi il docente insiste sul primo punto che manca, come in un esame vero.
+- **Tre domande nostre:** curva dell'emoglobina con il grafico, rami dell'arco aortico, glicolisi. Niente slide dei docenti. Le voci sono file: se si cambia una domanda vanno rifatte (Supertonic, voce F1).
+- **Scaricare:** in cima il file giusto per quel computer; mentre scarica si aprono i passi per gli avvisi. I collegamenti puntano sempre all'ultima versione. Dal telefono, al posto dei file, «Manda il link».
+- **Se il Mac trova «404»:** nelle prime ore dopo una versione nuova il file per Mac può mancare ancora, perché su GitHub si costruisce dopo. La pagina lo dice.
+- **Astra AI:** solo fatti con la fonte e la data (27 dicembre), prima quello che fa bene. Da ricontrollare quando si aggiorna la pagina.
+- Niente cookie, statistiche, caratteri o immagini di altri siti: una regola del server (CSP) li vieta, e il collaudo controlla che la pagina non chiami nessuno.
+- L'immagine dell'esame è una schermata vera dell'app, con una nostra domanda.
+
+Revisione del codice e della sicurezza sulle modifiche della tappa: niente di grave, sedici punti piccoli. Corretti quelli veri: rami dell'aorta spuntati per sbaglio, tempo azzerato riascoltando la domanda, frasi della privacy poco precise, limiti d'uso della voce mostrati prima di scaricarla, licenze delle librerie interne, messaggio perso quando un file troppo grande veniva rifiutato dal programma. Accessibilità con axe su tutte le schermate, chiare e scure: nessun errore; il verde è un po' più scuro perché si legga meglio.
+
+Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si vede in 1,2 secondi e pesa 0,13 MB; la voce della prova parte in 1,4. Il sito, la prima volta, scarica circa 6 MB: con quella rete mezzo minuto, con una normale pochi secondi; poi si apre subito.
+
+### Come si mette online (lo fai tu, quando decidi)
+
+1. Il codice che va online deve essere già su GitHub: la licenza chiede che chi usa il sito possa leggerlo.
+2. Sul PC: `python sito/costruisci.py`. Crea `dist-sito/`, 81 file, già sotto i limiti gratuiti (25 MB per file, 1.000 file trascinandoli).
+3. Su dash.cloudflare.com crea un account gratuito. Poi «Workers & Pages», «Create application», «Get started», «Drag and drop your files»: scrivi il nome, trascina la cartella `dist-sito` e premi «Deploy site».
+4. Apri l'indirizzo dal telefono, fai una prova, poi crea il QR con quell'indirizzo.
+5. Per aggiornarlo: rifai il punto 2, apri lo stesso progetto e premi «Create a new deployment».
 
 # Versione 1.7.0 (pubblicata il 25 dicembre): gli argomenti divisi per lezione
 

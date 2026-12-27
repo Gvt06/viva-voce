@@ -17,7 +17,7 @@ def headers(folder: Path) -> list[tuple[str, list[tuple[str, str]]]]:
     out: list = []
     for line in (folder / "_headers").read_text("utf-8").splitlines():
         if line.startswith("/"):
-            out.append((line.strip().rstrip("*"), []))
+            out.append((line.strip(), []))
         elif line.strip():
             k, v = line.strip().split(": ", 1)
             out[-1][1].append((k, v))
@@ -35,7 +35,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         path = self.path.split("?")[0]
         for start, rows in headers(Path(self.directory)):
-            for k, v in rows if path.startswith(start) else []:
+            for k, v in rows if path == start or start.endswith("*") and path.startswith(start[:-1]) else []:
                 self.send_header(k, v)
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -47,5 +47,5 @@ def serve(folder: Path, port: int = 0, handler=Handler) -> _Server:
 
 if __name__ == "__main__":
     srv = serve(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "dist-sito", int(sys.argv[2]) if len(sys.argv) > 2 else 8790)
-    print(f"Il sito è su http://127.0.0.1:{srv.server_address[1]}/app/ (Ctrl+C per fermarlo)", flush=True)
+    print(f"Il sito è su http://127.0.0.1:{srv.server_address[1]}/ (Ctrl+C per fermarlo)", flush=True)
     srv.serve_forever()

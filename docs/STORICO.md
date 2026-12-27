@@ -12,6 +12,15 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - Ogni richiesta alla pagina passa da `_answer`: prima un errore inatteso in alcuni punti chiudeva il collegamento senza risposta.
 - Revisione ECC di codice e sicurezza: niente di grave; corretti sette difetti piccoli, ognuno con il suo collaudo.
 
+### Il sito e la pagina di ingresso (28 dicembre 2026, pronti e non ancora online)
+
+- Lo stesso codice dell'app gira nel browser, da telefono e PC, senza installare e senza un nostro server (`sito/`). Scelto dopo un prototipo: Python nel browser legge testo, grafici e lezioni identici al PC; con pdf.js si sarebbe dovuto riscrivere mezzo programma. Numeri e scelte in `PIANO.md`, T2.
+- «Salva una copia» e «Carica una copia» (`vv/copia.py`), nel sito e nel programma: materie, progressi e verbali passano da uno all'altro, senza chiavi. Caricarla aggiunge e non toglie.
+- Solo nel sito: voce naturale da scaricare, risposta registrata e trascritta quando la dettatura tace, ripresa di letture e analisi, una scheda per volta, apertura senza rete.
+- Pagina di ingresso per il QR (`sito/ingresso/`): «Prova una domanda» senza account e senza AI, download dell'ultima versione, confronto con Astra AI con fonti e date, privacy e licenze. Passi per metterla online in `PIANO.md`, T3.
+- Nel programma: se una richiesta viene rifiutata, quello che resta del file inviato si legge e si butta. Prima poteva sporcare la richiesta dopo, o far perdere il messaggio «File troppo grande».
+- Un'analisi interrotta dalla rete riprende da sola anche sul PC.
+
 ## Versione 1.7.0 (25 dicembre 2026)
 
 Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.

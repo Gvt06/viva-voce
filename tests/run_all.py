@@ -65,6 +65,7 @@ if "--sito" in sys.argv:
     if b not in ("chromium", "webkit", "firefox"):
         sys.exit("Quale browser? --sito chromium, --sito webkit oppure --sito firefox")
     steps = [(f"sito in {b}: {title}", [f"sito_{name}.py", b]) for name, title in [
+        ("ingresso", "pagina del QR, prova di una domanda, download, privacy"),
         ("dati", "materiali letti come sul computer, ripresa, spazio finito, due schede"),
         ("ai", "chiavi al sicuro, passaggio all'altra AI, rete che cade"),
         ("uso", "PDF, analisi, interrogazione, verbale, domande degli esami"),
