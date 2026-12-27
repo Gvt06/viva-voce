@@ -13,10 +13,8 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
-import http.client
 import json
 import os
-import queue
 import re
 import shlex
 import shutil
@@ -28,12 +26,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import NamedTuple
 
-from . import segnala
+from . import attesa, segnala
 from .nome import NOME
 
 
@@ -49,9 +46,11 @@ class AIError(Exception):
         self.http = 0           # il codice della risposta, se c'è stata
 
 
-def pause(secs: float, cancel: threading.Event | None = None) -> None:
-    if (cancel or threading.Event()).wait(secs):
-        raise AIError("cancelled", "Annullato.")
+async def pause(secs: float, cancel: threading.Event | None = None) -> None:
+    try:
+        await attesa.wait(secs, cancel)
+    except attesa.Cancelled:
+        raise AIError("cancelled", "Annullato.") from None
 
 
 def log_fail(who: str, e: AIError) -> None:
@@ -63,42 +62,15 @@ def log_fail(who: str, e: AIError) -> None:
 
 
 def lines(res, cancel: threading.Event | None, until: Callable[[], float]):
-    """Le righe di una risposta in streaming, non oltre l'ora until(): poi TimeoutError. La rete si legge in un filo a parte, perché chi
-    ragiona a lungo manda di continuo righe vuote o commenti, e il tempo massimo del collegamento ricomincerebbe ogni volta da capo."""
-    box: queue.Queue = queue.Queue()
-    gone = threading.Event()
-
-    def read():
-        try:
-            for raw in res:
-                box.put(raw)
-                if gone.is_set():
-                    break
-            box.put(None)
-        except (OSError, http.client.HTTPException, ValueError) as e:
-            box.put(e)
-        finally:
-            with contextlib.suppress(OSError):
-                res.close()
-
-    threading.Thread(target=read, daemon=True).start()
+    """Le righe di una risposta in streaming, una alla volta, per chi non è «async»: ChatGPT, solo sul computer."""
+    rows = attesa.Lines(res, cancel, until)
     try:
-        while True:
-            if cancel and cancel.is_set():
-                raise AIError("cancelled", "Annullato.")
-            if time.time() > until():
-                raise TimeoutError
-            try:
-                got = box.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            if got is None:
-                return
-            if isinstance(got, Exception):
-                raise got
-            yield got
+        while (raw := attesa.run(rows.next())) is not None:
+            yield raw
+    except attesa.Cancelled:
+        raise AIError("cancelled", "Annullato.") from None
     finally:
-        gone.set()
+        rows.close()
 
 
 # ---------------------------------------------------------------- la forma della risposta
@@ -144,13 +116,13 @@ JSON = Shape("[Attenzione: rispondi solo con il JSON richiesto, completo e valid
              _json, lambda t: t)
 
 
-def shaped(ask: Callable[[list[dict]], str], messages: list[dict], shape: Shape | None) -> str:
+async def shaped(ask: Callable[[list[dict]], Awaitable[str]], messages: list[dict], shape: Shape | None) -> str:
     """La risposta nella forma chiesta. Se non lo è si richiede una volta sola, con un richiamo; poi tocca a un altro modello o a un'altra AI."""
-    out = ask(messages)
+    out = await ask(messages)
     good = shape.final(out) if shape else out
     if not good:
         last = messages[-1]
-        good = shape.final(ask([*messages[:-1], {**last, "content": f"{last['content']}\n\n{shape.again}"}]))
+        good = shape.final(await ask([*messages[:-1], {**last, "content": f"{last['content']}\n\n{shape.again}"}]))
     if not good:
         raise AIError("invalid_json", "La risposta dell'AI non era nel formato giusto: riprova.")
     return good
@@ -529,9 +501,10 @@ class Router:
         self.by_name = {p.name: p for p in (self.claude, self.chatgpt, self.gemini, self.groq, self.openrouter)}
         self._down: dict[str, float] = {}  # fornitori in fondo alla fila, fino a quando
 
-    def statuses(self, refresh: bool = False) -> dict:
-        with ThreadPoolExecutor(len(self.ORDER)) as pool:  # insieme: uno lento non fa aspettare gli altri
-            provs = list(pool.map(lambda n: self.by_name[n].status(refresh), self.ORDER))
+    async def statuses(self, refresh: bool = False) -> dict:
+        async def one(p) -> dict:
+            return await attesa.value(p.status(refresh))
+        provs = await attesa.together([one(self.by_name[n]) for n in self.ORDER])
         active = self.pick()
         return {"choice": self.settings.get("provider", "auto"), "active": active.name if active else None, "providers": provs,
                 "keyPages": {n: p.page for n, p in self.by_name.items() if getattr(p, "page", "")}}  # fisse: il client sceglie solo il nome
@@ -569,7 +542,7 @@ class Router:
         """Il tempo massimo, in secondi, per Claude e ChatGPT; le AI gratuite hanno i loro (vv/gratuite.py)."""
         return 90 if tier == "quick" else 180 if shape is TURN else 420
 
-    def complete(self, on_switch=None, shape: Shape | None = None, **kw) -> tuple[str, str]:
+    async def complete(self, on_switch=None, shape: Shape | None = None, **kw) -> tuple[str, str]:
         """La risposta e il nome di chi l'ha data. on_switch(p, e): qualcuno non ha risposto, per il motivo e, e si continua con p."""
         errs: dict[str, AIError] = {}
         pref, t0 = self.settings.get("provider", "auto"), time.time()
@@ -579,10 +552,13 @@ class Router:
         if show and shape:
             kw["on_text"] = lambda t: shape.live(t) and show(shape.live(t))
 
-        def ask(p, patient: bool) -> str:
+        async def ask(p, patient: bool) -> str:
             if p.name in self.FREE:  # le AI gratuite sanno aspettare una pausa breve, ma prima si prova con le altre
-                return p.complete(**kw, shape=shape, patient=patient)
-            return shaped(lambda m: p.complete(**{**kw, "messages": m}, timeout=self._limit(tier, shape)), kw["messages"], shape)
+                return await p.complete(**kw, shape=shape, patient=patient)
+
+            async def once(m: list[dict]) -> str:
+                return p.complete(**{**kw, "messages": m}, timeout=self._limit(tier, shape))
+            return await shaped(once, kw["messages"], shape)
 
         for p in self.chain(images=bool(kw.get("images")), tier=tier):
             if errs and time.time() - t0 > self.SPEND[tier]:
@@ -592,7 +568,7 @@ class Router:
             if errs and on_switch:
                 on_switch(p, list(errs.values())[-1])
             try:
-                out = ask(p, p.name == pref)
+                out = await ask(p, p.name == pref)
                 self._down.pop(p.name, None)
                 return out, p.name
             except AIError as e:
@@ -612,8 +588,8 @@ class Router:
             if on_switch and len(errs) > 1:
                 on_switch(p, list(errs.values())[-1])
             try:
-                pause(soon[0] + 0.5, kw.get("cancel"))
-                return ask(p, False), p.name
+                await pause(soon[0] + 0.5, kw.get("cancel"))
+                return await ask(p, False), p.name
             except AIError as e:
                 if e.code == "cancelled":
                     raise
@@ -621,17 +597,22 @@ class Router:
         # il motivo che conta è quello dell'AI preferita; ma se a una bastava un testo più corto, quello si può rimediare
         raise next((e for e in errs.values() if e.code == "too_large"), None) or errs.get(pref) or next(errs[n] for n in self.ORDER if n in errs)
 
-    def ask(self, name: str) -> dict:
+    async def check(self, name: str) -> dict:
+        """Una verifica leggera (stato o elenco dei modelli), senza domande all'AI."""
+        p = self.by_name[name]
+        return await attesa.value(p.test() if hasattr(p, "test") else p.status(refresh=True))
+
+    async def ask(self, name: str) -> dict:
         """«Prova»: una domanda vera, piccola. Una chiave valida non basta a sapere se l'AI risponde: i server possono essere pieni."""
         p, t = self.by_name[name], None
-        st = p.test() if hasattr(p, "test") else p.status(refresh=True)
+        st = await self.check(name)
         if not st.get("ready"):
             return st
         t = time.time()
         try:
-            p.complete(system="Rispondi in italiano con una sola frase breve.", tier="quick",
-                       messages=[{"role": "user", "content": "Dimmi soltanto che sei pronto a interrogarmi."}],
-                       **({} if name in self.FREE else {"timeout": self._limit("quick", None)}))
+            await attesa.value(p.complete(system="Rispondi in italiano con una sola frase breve.", tier="quick",
+                                          messages=[{"role": "user", "content": "Dimmi soltanto che sei pronto a interrogarmi."}],
+                                          **({} if name in self.FREE else {"timeout": self._limit("quick", None)})))
         except AIError as e:
             log_fail(p.label, e)
             return {**st, "answered": False, "detail": e.message}

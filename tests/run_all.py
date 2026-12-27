@@ -23,6 +23,7 @@ work = Path(tempfile.mkdtemp(prefix="vv-tests-"))
 samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
+         ("il codice in comune con un filo solo, come nel sito", ["test_attesa.py", "--sospesa"]),
          ("sequenze di un corso: lezioni una alla volta, rianalisi, eliminazioni, condivisione", ["test_sequenze.py"]),
          ("lezioni dentro i file: PDF, date, segnalibri, Word, pacchetti", ["test_lezioni.py"]),
          ("via gratuita Gemini finta", ["test_gemini.py", samples]),

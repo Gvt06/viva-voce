@@ -36,8 +36,8 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 
 | Tappa | Cosa | Stato |
 |---|---|---|
-| T1 | App 1.8.0: nome in un punto solo, «Segnala un problema», avviso di versione nuova, Gemini fuori dalle consigliate | in corso |
-| T2 | Sito: prototipo e scelta, poi tutte le funzioni | da fare |
+| T1 | App 1.8.0: nome in un punto solo, «Segnala un problema», avviso di versione nuova, Gemini fuori dalle consigliate | fatta (commit ca0823d) |
+| T2 | Sito: prototipo e scelta, poi tutte le funzioni | in corso: prototipo fatto, codice comune pronto |
 | T3 | Pagina di ingresso | da fare |
 | T4 | Collaudi, revisione, prova generale su GitHub | da fare |
 
@@ -71,6 +71,35 @@ Fatta. Scelte:
 - **Avviso:** «Più tardi» vale 7 giorni, o fino alla versione dopo. Senza rete non dice niente. La frase «cosa cambia» è `NOVITA` in `vv/server.py`.
 - **Gemini:** vedi «Da vedere», punto 1. L'ordine automatico delle AI non cambia.
 - Revisioni (codice e sicurezza): niente di grave, sette difetti piccoli corretti. Suite completa verde sul PC.
+
+## T2. Il sito
+
+### Prototipo: Python nel browser o JavaScript
+
+Provati su Chromium, WebKit (il motore di Safari) e Firefox, con slide, testo, Word, immagini, 600 pagine con 25 lezioni e 200 grafici, 120 scansioni da 50 MB.
+
+| | Python di adesso (Pyodide 0.29.5 + PyMuPDF) | pdf.js 6.5 e JavaScript |
+|---|---|---|
+| Testo, grafici e lezioni | **identici al PC**, i grafici byte per byte | solo il testo; grafici, lezioni, Word e pacchetti da riscrivere |
+| Peso | 6 MB all'apertura (12 decompressi), 20 MB la prima volta che si apre un file; ogni file sotto i 25 MB | 1,75 MB |
+| Avvio | 1,7 s (Firefox 3,7), poi 2-3,7 s per PyMuPDF | subito |
+| 600 pagine | 17 s Chromium, 26 WebKit, 18 Firefox (PC 9) | 1,6 s il solo testo (WebKit 18) |
+| 120 scansioni, 50 MB | 46-55 s (PC 33-37) | non provate |
+| Memoria | 180 MB con PyMuPDF, 250 con il file aperto dal percorso | meno |
+
+**Scelta: Python nel browser (Pyodide)**, dentro un Web Worker. È l'unico modo di avere un codice solo. Con pdf.js servirebbe riscrivere e collaudare due volte metà del programma.
+
+### Com'è fatto (parere dell'architetto compreso)
+
+- `vv/attesa.py`: l'unico punto in cui PC e sito aspettano in modo diverso (rete, pause, lavori lunghi, lettura dei file). Il resto del codice è lo stesso, con funzioni `async` che sul PC arrivano in fondo da sole. `tests/attesa_sospesa.py` fa girare l'app sul PC come nel sito, con un filo solo.
+- **Due aiutanti in disparte:** uno sempre acceso con il programma, leggero; uno per leggere i file (PyMuPDF), che si spegne dopo ogni file. La memoria presa non si restituisce: così sul telefono non resta occupata durante l'esame.
+- I dati stanno in IndexedDB, un documento per volta, e si scrivono prima di rispondere alla pagina. I grafici stanno lì come file, fuori dalla memoria.
+- `sito/` contiene solo quello che nel browser è diverso: avvio, archivio, rete, voci, costruzione delle pagine.
+
+### Misure e prove fatte
+
+- **Rete dal browser:** Groq e OpenRouter accettano le chiamate, anche gli errori si leggono (provato con chiavi finte, senza domande alle AI). I link Google condivisi si scaricano.
+- **Voce Supertonic 3 in italiano:** codice MIT, modello OpenRAIL-M (si può ridistribuire con la licenza; va detto che la voce è generata). Originale 398 MB; ridotta a 8 bit **102 MB** e si capisce uguale: trascritta da Whisper, 11 parole sbagliate su 273 contro le 13 dell'originale. Nel browser, con 5 passi e più fili, 0,64-0,72 secondi di calcolo per secondo di voce su Chromium, circa 0,9 su WebKit e Firefox. Con un filo solo 0,95: per questo il sito chiede l'isolamento (due intestazioni).
 
 # Versione 1.7.0 (pubblicata il 25 dicembre): gli argomenti divisi per lezione
 

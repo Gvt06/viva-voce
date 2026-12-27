@@ -33,7 +33,7 @@ os.environ.update({"VIVAVOCE_HOME": tempfile.mkdtemp(prefix="vv-rot-"), "VIVAVOC
                    "VIVAVOCE_GROQ_BASE": gbase, "VIVAVOCE_OPENROUTER_BASE": obase, "VIVAVOCE_OPENROUTER_SITE": obase.removesuffix("/v1"),
                    "FAKE_CLAUDE_PY": sys.executable})
 sys.path.insert(0, str(ROOT))
-from vv import gratuite, server  # noqa: E402
+from vv import attesa, gratuite, server  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
 httpd, app = server.serve(app_dir(), 0)
@@ -85,6 +85,7 @@ KEYS = {"geminiKey": fake_gemini.KEY, "groqKey": "gsk_finta_groq", "openrouterKe
 try:
     print("== ordine dei modelli")
     fresh(**KEYS)
+    [attesa.run(p.models()) for p in (R.gemini, R.groq, R.openrouter)]
     q, d = R.gemini.order("quick"), R.gemini.order("default")
     ok(q == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite-preview-09-2026", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-4-hydrogen"],
        f"Gemini, domande: prima i Flash-Lite recenti, un solo nome per modello, niente immagini ({q})")
@@ -114,7 +115,7 @@ try:
     G["per"] = {"gemini-3.5-flash-lite": "404"}
     ev, _, _ = ai()
     ok(ev["t"] == "done" and "gemini-3.5-flash-lite" not in R.gemini.order("quick"), "un modello ritirato esce dalla fila")
-    R.gemini.models(refresh=True)
+    attesa.run(R.gemini.models(refresh=True))
     ok("gemini-3.5-flash-lite" in R.gemini.order("quick"), "e ci torna quando si rilegge l'elenco")
     fresh(geminiKey=fake_gemini.KEY)
     G["mode"] = "503"

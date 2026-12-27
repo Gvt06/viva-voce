@@ -22,3 +22,10 @@ if not os.environ.get("VIVAVOCE_ISOLATO"):
     os.environ["VIVAVOCE_ISOLATO"] = "1"  # letto da vv/server.py: non apre il browser
     os.environ.setdefault("VIVAVOCE_GITHUB", "http://127.0.0.1:9")  # nessun controllo della versione su internet
     os.environ.setdefault("VIVAVOCE_EDGE", "no")  # mai un Edge vero nei collaudi: lo sostituisce tests/fake_edge.py
+
+if "--sospesa" in sys.argv:  # il collaudo gira come nel sito: un filo solo (tests/attesa_sospesa.py)
+    sys.argv.remove("--sospesa")
+    sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
+    import attesa_sospesa  # noqa: E402
+    import vv  # noqa: E402
+    sys.modules["vv.attesa"] = vv.attesa = attesa_sospesa

@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pymupdf as fitz  # noqa: E402
 
-from vv import ingest, lezioni  # noqa: E402
+from vv import attesa, ingest, lezioni  # noqa: E402
 
 fails = []
 
@@ -289,6 +289,10 @@ import unicodedata  # noqa: E402
 from vv.server import App  # noqa: E402
 
 
+def metti(app, *a) -> dict:
+    return attesa.run(app.ingest(*a))
+
+
 def app_nuova():
     a = App(Path(tempfile.mkdtemp(prefix="vv-lezioni-")))
     for d in ("materiali", "figure", "sessioni", "backup", "ai-lavoro"):
@@ -297,7 +301,7 @@ def app_nuova():
     a.router.pick = lambda *x: "finta"
     a.chiamate = []
 
-    def read_part(job, prompt, text, images, short=False):
+    async def read_part(job, prompt, text, images, short=False):
         a.chiamate.append(text)
         if a.stop_at and len(a.chiamate) >= a.stop_at:
             job["cancel"].set()
@@ -334,7 +338,7 @@ print("venti file da una lezione")
 A = app_nuova()
 ids = {}
 for k in [10, 2, *[x for x in range(1, 21) if x not in (2, 10)]]:
-    r = A.ingest("s", f"Lezione {k}.pdf", pdf([[f"Lezione {k}", tema(f"Tema {k}", f"primo punto della lezione numero {k}", f"secondo punto della lezione numero {k}"), *[RIGA] * 6]]))
+    r = metti(A, "s", f"Lezione {k}.pdf", pdf([[f"Lezione {k}", tema(f"Tema {k}", f"primo punto della lezione numero {k}", f"secondo punto della lezione numero {k}"), *[RIGA] * 6]]))
     ids[k] = r["material"]["id"]
     analizza(A, ids[k])
 st = A.state()
@@ -344,10 +348,10 @@ ok(all(v == [f"Lezione {t.split()[1]}"] for t, v in dove(A).items()) and len(dov
 print("si elimina un file le cui schede stanno anche altrove")
 Z = app_nuova()
 uno = pdf([["Lezione 1", tema("Shock", "la gittata cardiaca scende molto", "la cute diventa fredda e sudata"), tema("Edema", "aumenta la pressione idrostatica"), *[RIGA] * 6]])
-due = Z.ingest("s", "Corso.pdf", pdf([["Lezione 2", tema("Shock", "nella sepsi la cute resta calda a lungo"), *[RIGA] * 25], ["Lezione 3", tema("Febbre", "la prostaglandina alza il punto di regolazione"), *[RIGA] * 25]]))["material"]
+due = metti(Z, "s", "Corso.pdf", pdf([["Lezione 2", tema("Shock", "nella sepsi la cute resta calda a lungo"), *[RIGA] * 25], ["Lezione 3", tema("Febbre", "la prostaglandina alza il punto di regolazione"), *[RIGA] * 25]]))["material"]
 analizza(Z, due["id"])
 for giro in (1, 2):  # anche ricaricando lo stesso file
-    m1 = Z.ingest("s", "Lezione 1.pdf", uno)["material"]
+    m1 = metti(Z, "s", "Lezione 1.pdf", uno)["material"]
     analizza(Z, m1["id"])
     d = dove(Z)
     ok(sorted(d["Shock"]) == ["Lezione 1", "Lezione 2"] and d["Edema"] == ["Lezione 1"], f"giro {giro}: la scheda sta in due lezioni ({d['Shock']})")
@@ -363,7 +367,7 @@ corso = [["Lezione 1 - Il cuore", tema("Ciclo cardiaco", "la sistole dura trecen
          [*[RIGA] * 10, tema("Polso venoso", "onda a della contrazione atriale"), "Lezione 2 - Il polmone", tema("Surfattante", "lo producono i pneumociti di secondo tipo"), *[RIGA] * 10],
          [tema("Ciclo cardiaco", "la pressione polmonare resta bassa durante la sistole"), tema("Volumi polmonari", "la capacita vitale non comprende il volume residuo"), *[RIGA] * 20],
          ["Lezione 3 - Il rene", tema("Filtrazione glomerulare", "la clearance della creatinina la misura bene"), *[RIGA] * 20]]
-m = B.ingest("s", "Corso intero.pdf", pdf(corso))["material"]
+m = metti(B, "s", "Corso intero.pdf", pdf(corso))["material"]
 ok(nomi(m["lessons"]["list"]) == ["Lezione 1: Il cuore", "Lezione 2: Il polmone", "Lezione 3: Il rene"], f"trovate al caricamento: {nomi(m['lessons']['list'])}")
 analizza(B, m["id"])
 d = dove(B)
@@ -393,7 +397,7 @@ for i in ("senza fonte", "pagina dichiarata", "pagina dichiarata a metà", "prog
 
 print("Word senza pagine")
 C = app_nuova()
-w = C.ingest("s", "Sbobine.docx", word(["Lezione 1", tema("Shigella", "dissenteria bacillare con pochi batteri"), *[RIGA] * 30, "Lezione 2", tema("Malaria", "terzana maligna da falciparum"),
+w = metti(C, "s", "Sbobine.docx", word(["Lezione 1", tema("Shigella", "dissenteria bacillare con pochi batteri"), *[RIGA] * 30, "Lezione 2", tema("Malaria", "terzana maligna da falciparum"),
                                        tema("Shigella", "richiamo sulla tossina di Shiga"), *[RIGA] * 30]))["material"]
 analizza(C, w["id"])
 ok(dove(C) == {"Shigella": ["Lezione 1", "Lezione 2"], "Malaria": ["Lezione 2"]}, f"la frase si cerca nel testo di ogni lezione: {dove(C)}")
@@ -429,7 +433,7 @@ ok(len(lezioni.of(r["material"])) == 3 and not r["material"]["lessons"].get("han
 
 print("tabelle nei Word, anche caricati con la 1.6.1")
 Y = app_nuova()
-y = Y.ingest("s", "Sbobine.docx", in_colonna)["material"]
+y = metti(Y, "s", "Sbobine.docx", in_colonna)["material"]
 analizza(Y, y["id"])
 giuste = {f"{x} {k}": [f"Lezione {k}: {n}"] for k, n in enumerate("Cuore Polmone Rene Fegato Milza".split(), 1) for x in ("Tema", "Tabella")}
 ok(dove(Y) == giuste, f"quello che sta in una tabella è della sua lezione ({dove(Y).get('Tabella 1')})")
@@ -443,7 +447,7 @@ Y = App(Y.root)
 Y.state()
 ok(Y.store.get("materials", y["id"]).get("lessons") is None and Y.store.text_path(y["id"]).read_text("utf-8") == "\n".join(in_fondo), "con l'analisi a metà il testo non si tocca, così si può riprendere")
 Y.store.put("materials", vecchio)
-scrivi = Path.write_text
+scrivi = Path.write_bytes
 
 
 def disco_pieno(p, *a, **k):
@@ -453,13 +457,13 @@ def disco_pieno(p, *a, **k):
     raise OSError("disco pieno")
 
 
-Path.write_text = disco_pieno
+Path.write_bytes = disco_pieno
 try:
     st = Y.state()
 except OSError as e:
     st = {"topics": e}
 finally:
-    Path.write_text = scrivi
+    Path.write_bytes = scrivi
 ok(st["topics"] == Y.store.all("topics"), "disco pieno alla prima apertura: i propri dati si aprono lo stesso")
 ok(Y.store.text_path(y["id"]).read_text("utf-8") == "\n".join(in_fondo), "e il testo di prima resta")
 Y.store.put("materials", vecchio)
@@ -467,9 +471,9 @@ ok(dove(Y) == giuste and Y.store.text_path(y["id"]).read_text("utf-8") == nuovo,
 
 print("materia nata con la 1.6.1")
 D = app_nuova()
-v = D.ingest("s", "Corso intero.pdf", pdf(corso, [[1, "Lezione 1", 1], [1, "Lezione 2", 2], [1, "Lezione 3", 4]]))["material"]
+v = metti(D, "s", "Corso intero.pdf", pdf(corso, [[1, "Lezione 1", 1], [1, "Lezione 2", 2], [1, "Lezione 3", 4]]))["material"]
 analizza(D, v["id"])
-W = D.ingest("s", "Sbobine.docx", word(["Lezione 1", *[RIGA] * 30, "Lezione 2", *[RIGA] * 30]))["material"]
+W = metti(D, "s", "Sbobine.docx", word(["Lezione 1", *[RIGA] * 30, "Lezione 2", *[RIGA] * 30]))["material"]
 im = D.store.put("materials", {"id": "m-img", "subjectId": "s", "name": "Foto", "kind": "immagini", "at": 5, "pages": 2})
 for i in (v["id"], W["id"]):  # com'erano salvati prima
     D.store.put("materials", {k: x for k, x in D.store.get("materials", i).items() if k not in ("lessons", "segStarts")})
@@ -522,7 +526,7 @@ print("analisi interrotta prima dell'aggiornamento")
 lungo = pdf([[*([f"Lezione {k}"] if not j else []), tema(f"Tema {k}.{j}".replace(".", " bis "), f"punto della lezione {k} pagina {j} del corso"), *corpo(2)] for k in range(1, 7) for j in range(6)])
 for caso in ("ripresa", "con lezioni corrette", "da capo"):
     G = app_nuova()
-    g = G.ingest("s", "Corso.pdf", lungo)["material"]
+    g = metti(G, "s", "Corso.pdf", lungo)["material"]
     lez = g["lessons"]
     if caso != "con lezioni corrette":  # come la lasciava la 1.6.1: niente lezioni, parti tagliate alla vecchia maniera
         G.store.put("materials", {k: x for k, x in g.items() if k != "lessons"})
@@ -550,7 +554,7 @@ for caso in ("ripresa", "con lezioni corrette", "da capo"):
 print("nomi e testi che non devono fermare niente")
 K = app_nuova()
 for i, nome in enumerate(("❶", "12 ſettembre", "Lezione İ", "Lezione ²", "１２", "9" * 119, "Lezione ٣", "31 febbraio", "._.")):
-    K.ingest("s", nome + ".txt", f"{nome}\n{RIGA} {i}\n".encode() * 3)
+    metti(K, "s", nome + ".txt", f"{nome}\n{RIGA} {i}\n".encode() * 3)
     try:
         n = len(K.state()["sections"]["s"])
     except Exception as e:
@@ -574,7 +578,7 @@ for x in ("data", "Lezione", "Lezione n", "caso", "Fisiologia - Lezione", "12 ot
 lezioni.find([("Lezione 1\n" + "x " * 200 + "\nLezione 2\n" + "x " * 200 + "\n") * 4000], [], False)
 dt = time.process_time() - t0
 ok(dt < 6, f"puntini, date, titoli e numeri a migliaia: {dt:.1f} s")
-w = K.ingest("s", "Appunti.docx", word(["Lezione 1", tema("Alfa", "il primo punto della prima lezione"), *[RIGA] * 30, "Lezione 2", tema("Beta", "il primo punto della seconda lezione"), *[RIGA] * 30]))["material"]
+w = metti(K, "s", "Appunti.docx", word(["Lezione 1", tema("Alfa", "il primo punto della prima lezione"), *[RIGA] * 30, "Lezione 2", tema("Beta", "il primo punto della seconda lezione"), *[RIGA] * 30]))["material"]
 analizza(K, w["id"])
 ok(dove(K) == {"Alfa": ["Lezione 1"], "Beta": ["Lezione 2"]}, "un Word diviso")
 for f in (K.store.pages_path(w["id"]), K.store.text_path(w["id"])):
@@ -601,7 +605,7 @@ again = H.export_pack(new)[1]
 I = app_nuova()
 I.import_pack(again)
 ok(dove(I) == dove(B), "e di nuovo esportato e importato")
-more = I.ingest("s", "x.txt", ("x " * 200).encode())  # un materiale nuovo accanto a quelli importati
+more = metti(I, "s", "x.txt", ("x " * 200).encode())  # un materiale nuovo accanto a quelli importati
 ok(len(I.state()["places"]) == len(dove(B)), "la materia importata convive con materiali nuovi")
 
 
@@ -626,7 +630,7 @@ ok(len(con(bad)) == len(pk["argomenti"]), "dati rovinati nel pacchetto: ignorati
 
 print("quattrocento schede")
 big_app = app_nuova()
-z = big_app.ingest("s", "Fisiologia completa.pdf", big)["material"]
+z = metti(big_app, "s", "Fisiologia completa.pdf", big)["material"]
 for k in range(400):
     page = 3 + (k * 599 // 400) % 598
     big_app.store.data["topics"][f"t{k}"] = {**base, "id": f"t{k}", "title": f"Scheda {k}", "materialId": z["id"], "materials": [z["id"]], "extra": {}, "figures": [],

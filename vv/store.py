@@ -33,9 +33,9 @@ def app_dir() -> Path:
     return root
 
 
-def atomic_write(path: Path, data: str) -> None:
+def atomic_write(path: Path, data: str | bytes) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(data, encoding="utf-8")
+    tmp.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
     for i in range(20):  # su Windows un antivirus può tenere aperto il file per un attimo
         try:
             os.replace(tmp, path)
@@ -43,6 +43,10 @@ def atomic_write(path: Path, data: str) -> None:
         except PermissionError:
             time.sleep(0.05 * (i + 1))
     os.replace(tmp, path)
+
+
+def remove(path: Path) -> None:
+    path.unlink(missing_ok=True)
 
 
 class Store:
@@ -132,7 +136,7 @@ class Store:
         if coll == "sessions":
             with self.lock:
                 self.sessions.pop(doc_id, None)
-                (self.root / "sessioni" / f"{doc_id}.json").unlink(missing_ok=True)
+                remove(self.root / "sessioni" / f"{doc_id}.json")
             return
         if coll not in COLLS:
             raise ValueError("raccolta sconosciuta")
@@ -185,7 +189,7 @@ class Store:
             self.current = obj
             path = self.root / "in-corso.json"
             if obj is None:
-                path.unlink(missing_ok=True)
+                remove(path)
             else:
                 atomic_write(path, json.dumps(obj, ensure_ascii=False))
 
@@ -195,6 +199,12 @@ class Store:
 
     def pages_path(self, mid: str) -> Path:
         return self.root / "materiali" / f"{mid}.pagine.json"
+
+    def marks_path(self, mid: str) -> Path:
+        return self.root / "materiali" / f"{mid}.segni.json"
+
+    async def saved(self) -> None:
+        """Torna quando tutto è al sicuro. Sul computer lo è già; nel sito aspetta l'archivio del browser, ed è un errore se lo spazio è finito."""
 
     def snapshot(self) -> dict:
         with self.lock:

@@ -7,6 +7,7 @@ Se tutti chiedono una pausa breve si aspetta, una volta sola. Fonti verificate i
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -20,7 +21,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .ai import AIError, Shape, _test_base, lines, log_fail, pause, shaped
+from . import attesa
+from .ai import AIError, Shape, _test_base, log_fail, pause, shaped
 from .nome import NOME
 
 DAY = re.compile(r"per[ _-]?day|\bdaily\b|\(rpd\)|\(tpd\)|limit: 0\b")
@@ -83,9 +85,9 @@ class FreeAI:
         return (self.settings.get(self.key_setting) or "").strip()
 
     # ---------------------------------------------------------------- rete
-    def _open(self, req: urllib.request.Request, timeout: float):
+    async def _open(self, req: urllib.request.Request, timeout: float):
         try:
-            return urllib.request.urlopen(req, timeout=timeout)
+            return await attesa.open(req, timeout)
         except urllib.error.HTTPError as e:
             try:
                 raw = e.read(20000).decode("utf-8", "replace")
@@ -102,10 +104,11 @@ class FreeAI:
                 raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
             raise AIError("offline", f"Non riesco a raggiungere {self.label}: controlla la connessione a internet.") from None
 
-    def _events(self, res, cancel, until):
-        """Gli eventi JSON di una risposta in streaming, non oltre l'ora until()."""
+    async def _events(self, res, cancel, until):
+        """Gli eventi JSON di una risposta in streaming, non oltre l'ora until(). Da usare con aclosing: chi smette a metà chiude subito la rete."""
+        rows = attesa.Lines(res, cancel, until)
         try:
-            for raw in lines(res, cancel, until):
+            while (raw := await rows.next()) is not None:
                 line = raw.decode("utf-8", "replace").strip()
                 if not line.startswith("data:"):  # righe vuote e commenti (": OPENROUTER PROCESSING")
                     continue
@@ -113,13 +116,18 @@ class FreeAI:
                 if data == "[DONE]":
                     return
                 try:
-                    yield json.loads(data)
+                    ev = json.loads(data)
                 except ValueError:
                     continue
+                yield ev
+        except attesa.Cancelled:
+            raise AIError("cancelled", "Annullato.") from None
         except TimeoutError:
             raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
         except (OSError, http.client.HTTPException) as e:
             raise AIError("upstream", f"{self.label} ha interrotto la risposta: {e}") from None
+        finally:
+            rows.close()
 
     def error(self, code: int, raw: str, headers=None) -> AIError:
         try:
@@ -146,23 +154,24 @@ class FreeAI:
         return AIError("upstream", f"Errore di {self.label} ({code}): {msg[:200]}".rstrip(": "))
 
     # ---------------------------------------------------------------- modelli
-    def _fetch_models(self) -> list:
+    async def _fetch_models(self) -> list:
         raise NotImplementedError
 
-    def models(self, refresh: bool = False) -> list:
-        if self._models is None or refresh or self._models_key != self.key():
+    async def models(self, refresh: bool = False) -> list:
+        k = self.key()
+        if self._models is None or refresh or self._models_key != k:
             try:
-                names = self._fetch_models()
+                names = await self._fetch_models()
             except (OSError, http.client.HTTPException, ValueError):  # elenco interrotto, o una pagina della rete al suo posto
                 raise AIError("upstream", f"{self.label} non dà l'elenco dei modelli: controlla la connessione e riprova.") from None
-            if self._models_key != self.key():
+            if self._models_key != k:
                 self._rest.clear()
             self._gone.clear()
-            self._models, self._models_key = names, self.key()
+            self._models, self._models_key = names, k
         return self._models
 
     def rank(self, tier: str) -> list[str]:
-        """I modelli adatti, dal preferito in giù."""
+        """I modelli adatti, dal preferito in giù, tra quelli dell'ultimo elenco letto (models)."""
         raise NotImplementedError
 
     def order(self, tier: str) -> list[str]:
@@ -180,17 +189,14 @@ class FreeAI:
         """I modelli da proporre nella prossima richiesta, tra quelli non ancora provati."""
         return names[:1]
 
-    def model_for(self, tier: str) -> str:
-        return self.order(tier)[0]
-
-    def status(self, refresh: bool = False) -> dict:
+    async def status(self, refresh: bool = False) -> dict:
         k = self.key()
         st = {"name": self.name, "label": self.label, "installed": True, "ready": False, "detail": "", "keySet": bool(k), "keyHint": "…" + k[-4:] if k else ""}
         if not self.key():
             st["detail"] = "Nessuna chiave: prendine una gratis e incollala qui."
             return st
         try:
-            self.models(refresh)
+            await self.models(refresh)
             q, d = self.rank("quick"), self.rank("default")
             if not (q and d):
                 raise AIError("bad_key", f"Nessun modello gratuito disponibile su {self.label} con questa chiave.")
@@ -203,14 +209,14 @@ class FreeAI:
         return st
 
     # ---------------------------------------------------------------- risposta
-    def ask(self, names: list[str], system: str, messages: list[dict], tier: str, images: list[Path], want_json: bool, on_text, cancel, timeout: float,
-            shape: Shape | None) -> str:
+    async def ask(self, names: list[str], system: str, messages: list[dict], tier: str, images: list[Path], want_json: bool, on_text, cancel, timeout: float,
+                  shape: Shape | None) -> str:
         """Una richiesta. Lascia in self.last il modello che ha risposto; se si rompe a metà lo dice l'errore (e.model)."""
         raise NotImplementedError
 
-    def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
-                 want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: float = 0, patient: bool = True,
-                 shape: Shape | None = None) -> str:
+    async def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
+                       want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: float = 0, patient: bool = True,
+                       shape: Shape | None = None) -> str:
         """patient=False: se nessun modello risponde non aspetta, perché c'è un'altra AI pronta."""
         if not self.key():
             raise AIError("not_configured", f"Manca la chiave di {self.label}.")
@@ -218,12 +224,13 @@ class FreeAI:
         for turn in (1, 2) if patient else (2,):
             tried: set[str] = set()
             for _ in range(self.TRIES):
+                await self.models()
                 names = self.group([n for n in self.order(tier) if n not in tried], tier)
                 if not names or (errs and time.time() - t0 > self.SPEND[tier]):
                     break
                 try:
-                    out = shaped(lambda m, names=names: self.ask(names, system, m, tier, images or [], want_json, on_text, cancel, timeout or self.SILENCE[tier], shape),
-                                 messages, shape)
+                    out = await shaped(lambda m, names=names: self.ask(names, system, m, tier, images or [], want_json, on_text, cancel, timeout or self.SILENCE[tier], shape),
+                                       messages, shape)
                     self._rest.pop(self.last, None)
                     return out
                 except AIError as e:
@@ -247,7 +254,7 @@ class FreeAI:
             waits = [e.wait for e in errs.values() if e.wait and not e.day]
             if turn == 2 or not waits or min(waits) > self.PATIENCE[tier] or time.time() - t0 + min(waits) > self.SPEND[tier]:
                 break
-            pause(min(waits) + 0.5, cancel)  # un modello si libera tra poco: aspetto quello, una volta sola
+            await pause(min(waits) + 0.5, cancel)  # un modello si libera tra poco: aspetto quello, una volta sola
         raise self._tired(errs)
 
     def _rest_for(self, e: AIError) -> float:
@@ -291,14 +298,13 @@ class Gemini(FreeAI):
         super().__init__(settings)
         self.base = _test_base("VIVAVOCE_GEMINI_BASE", "https://generativelanguage.googleapis.com")
 
-    def _req(self, path: str, body: dict | None = None, timeout: float = 30):
-        return self._open(urllib.request.Request(f"{self.base}/v1beta/{path}", data=json.dumps(body).encode() if body is not None else None,
+    async def _req(self, path: str, body: dict | None = None, timeout: float = 30):
+        return await self._open(urllib.request.Request(f"{self.base}/v1beta/{path}", data=json.dumps(body).encode() if body is not None else None,
                                                  method="POST" if body is not None else "GET",
                                                  headers={"Content-Type": "application/json", "x-goog-api-key": self.key()}), timeout)
 
-    def _fetch_models(self) -> list:
-        with self._req("models?pageSize=200") as res:
-            data = json.loads(res.read().decode("utf-8"))
+    async def _fetch_models(self) -> list:
+        data = json.loads(await attesa.read(await self._req("models?pageSize=200")))
         return [m["name"].split("/", 1)[-1] for m in data.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
 
     def rank(self, tier: str) -> list[str]:
@@ -307,35 +313,36 @@ class Gemini(FreeAI):
             m = re.search(r"gemini-(\d+(?:\.\d+)?)", n)
             return float(m.group(1)) if m else 0.0
         best: dict[str, str] = {}
-        for n in sorted((n for n in self.models() if n.startswith("gemini") and not self.BAD.search(n)), key=len):
+        for n in sorted((n for n in self._models or [] if n.startswith("gemini") and not self.BAD.search(n)), key=len):
             # versioni datate e numerate dello stesso modello hanno lo stesso limite: ne basta una
             best.setdefault(re.sub(r"(-\d{3}|-\d{2}-\d{2,4})+$", "", n), n)
         lite = tier == "quick"
         return sorted(best.values(), key=lambda n: ("flash" in n, ("lite" in n) == lite, "preview" not in n, version(n), -len(n)), reverse=True)
 
-    def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
+    async def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
         t0, begun, self.last = time.time(), False, names[0]
         contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in messages]
         for p in images:
             mt = "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
             contents[-1]["parts"].append({"inline_data": {"mime_type": mt, "data": base64.b64encode(p.read_bytes()).decode()}})
         gen = {"temperature": 0.5, "maxOutputTokens": 16384, **({"responseMimeType": "application/json"} if want_json else {})}
-        res = self._req(f"models/{urllib.parse.quote(names[0])}:streamGenerateContent?alt=sse",
-                        {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": gen}, timeout)
+        res = await self._req(f"models/{urllib.parse.quote(names[0])}:streamGenerateContent?alt=sse",
+                              {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents, "generationConfig": gen}, timeout)
         acc = finish = ""
-        for ev in self._events(res, cancel, lambda: t0 + (self.TOTAL[tier] if begun else timeout)):
-            if ev.get("error"):  # la risposta era già cominciata
-                raise self.error(int((ev["error"] or {}).get("code") or 500), json.dumps(ev))
-            for c in ev.get("candidates", []):
-                for part in (c.get("content") or {}).get("parts", []):
-                    if part.get("text") and not part.get("thought"):
-                        acc += part["text"]
-                finish = c.get("finishReason") or finish
-            if (ev.get("promptFeedback") or {}).get("blockReason"):
-                raise AIError("refused", "Gemini ha bloccato la richiesta.")
-            begun = begun or bool((shape.live(acc) if shape else acc).strip())
-            if on_text and acc:
-                on_text(acc)
+        async with contextlib.aclosing(self._events(res, cancel, lambda: t0 + (self.TOTAL[tier] if begun else timeout))) as evs:
+            async for ev in evs:
+                if ev.get("error"):  # la risposta era già cominciata
+                    raise self.error(int((ev["error"] or {}).get("code") or 500), json.dumps(ev))
+                for c in ev.get("candidates", []):
+                    for part in (c.get("content") or {}).get("parts", []):
+                        if part.get("text") and not part.get("thought"):
+                            acc += part["text"]
+                    finish = c.get("finishReason") or finish
+                if (ev.get("promptFeedback") or {}).get("blockReason"):
+                    raise AIError("refused", "Gemini ha bloccato la richiesta.")
+                begun = begun or bool((shape.live(acc) if shape else acc).strip())
+                if on_text and acc:
+                    on_text(acc)
         if not acc.strip():
             if finish in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION"):
                 raise AIError("refused", "Gemini ha bloccato la risposta.")
@@ -350,27 +357,26 @@ class Compat(FreeAI):
     info: dict[str, dict] = {}  # quello che l'elenco dei modelli dice di ognuno
     BAD = re.compile(r"(whisper|tts|guard|embed|audio|image|vision|orpheus|playai|compound|rerank|tool|coder|\bcode|decider|tiny|nano|math)", re.I)
 
-    def _req(self, path: str, body: dict | None = None, timeout: float = 30):
-        return self._open(urllib.request.Request(f"{self.base}/{path}", data=json.dumps(body).encode() if body is not None else None,
+    async def _req(self, path: str, body: dict | None = None, timeout: float = 30):
+        return await self._open(urllib.request.Request(f"{self.base}/{path}", data=json.dumps(body).encode() if body is not None else None,
                                                  method="POST" if body is not None else "GET",
                                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key()}",
                                                           "User-Agent": "VivaVoce", "X-Title": NOME}), timeout)
 
-    def _fetch_models(self) -> list:
-        with self._req("models") as res:
-            data = json.loads(res.read().decode("utf-8"))
+    async def _fetch_models(self) -> list:
+        data = json.loads(await attesa.read(await self._req("models")))
         self.info = {m["id"]: m for m in data.get("data", []) if isinstance(m, dict) and m.get("id")}
         return [n for n, m in self.info.items() if m.get("active") is not False and not self.BAD.search(n)]
 
     def rank(self, tier: str) -> list[str]:
         def place(n):
             return next((i for i, want in enumerate(self.prefer) if want in n), len(self.prefer))
-        return sorted(self.models(), key=place)
+        return sorted(self._models or [], key=place)
 
     def extra(self, names: list[str], tier: str) -> dict:
         return {}
 
-    def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
+    async def ask(self, names, system, messages, tier, images, want_json, on_text, cancel, timeout, shape) -> str:
         # chi non legge le immagini lavora sul testo (descrizioni e didascalie): meglio che fermarsi
         t0, begun, used, acc = time.time(), False, "", ""
         body = {"model": names[0], "messages": [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages],
@@ -379,26 +385,27 @@ class Compat(FreeAI):
             body["response_format"] = {"type": "json_object"}
         optional = [k for k in ("response_format", "reasoning", "reasoning_effort", "include_reasoning", "reasoning_format") if k in body]
         try:
-            res = self._req("chat/completions", body, timeout)
+            res = await self._req("chat/completions", body, timeout)
         except AIError as e:
             if not (optional and "(400)" in e.message):
                 raise
             for k in optional:  # alcuni modelli non accettano queste opzioni: parse_json regge anche il testo
                 body.pop(k)
-            res = self._req("chat/completions", body, timeout)
+            res = await self._req("chat/completions", body, timeout)
         try:
-            for ev in self._events(res, cancel, lambda: t0 + (self.TOTAL[tier] if begun else timeout)):
-                used = str(ev.get("model") or used)
-                if ev.get("error"):
-                    err = ev["error"] if isinstance(ev["error"], dict) else {}
-                    code = str(err.get("code") or "")
-                    raise self.error(int(code) if code.isdigit() else 500, json.dumps(ev))
-                for c in ev.get("choices") or []:  # delta.reasoning, il ragionamento a parte, non si legge
-                    acc += (c.get("delta") or {}).get("content") or ""
-                shown = no_think(acc)
-                begun = begun or bool((shape.live(shown) if shape else shown).strip())
-                if on_text and shown:
-                    on_text(shown)
+            async with contextlib.aclosing(self._events(res, cancel, lambda: t0 + (self.TOTAL[tier] if begun else timeout))) as evs:
+                async for ev in evs:
+                    used = str(ev.get("model") or used)
+                    if ev.get("error"):
+                        err = ev["error"] if isinstance(ev["error"], dict) else {}
+                        code = str(err.get("code") or "")
+                        raise self.error(int(code) if code.isdigit() else 500, json.dumps(ev))
+                    for c in ev.get("choices") or []:  # delta.reasoning, il ragionamento a parte, non si legge
+                        acc += (c.get("delta") or {}).get("content") or ""
+                    shown = no_think(acc)
+                    begun = begun or bool((shape.live(shown) if shape else shown).strip())
+                    if on_text and shown:
+                        on_text(shown)
             acc = no_think(acc)
             if not acc:
                 raise AIError("upstream", f"{self.label} non ha dato risposta.")
@@ -431,10 +438,10 @@ class Groq(Compat):
             return {"reasoning_effort": "none" if tier == "quick" else "low", "reasoning_format": "hidden"}
         return {}
 
-    def complete(self, system, messages, **kw) -> str:
+    async def complete(self, system, messages, **kw) -> str:
         if self.key() and len(system) + sum(len(m["content"]) for m in messages) > self.MAX_CHARS:
             raise AIError("too_large", "Testo troppo lungo per Groq gratuito.")
-        return super().complete(system, messages, **kw)
+        return await super().complete(system, messages, **kw)
 
 
 class OpenRouter(Compat):
@@ -463,17 +470,16 @@ class OpenRouter(Compat):
         """«Più modelli gratuiti», spento finché non lo accende lo studente: vanno bene anche i fornitori che possono usare i testi per addestrare l'AI."""
         return self.settings.get("openrouterMore") is True
 
-    def _fetch_models(self) -> list:
-        names = [n for n in super()._fetch_models() if n.endswith(":free")]
-        self.blocked = self._more() and self._account_blocks()
+    async def _fetch_models(self) -> list:
+        names = [n for n in await super()._fetch_models() if n.endswith(":free")]
+        self.blocked = self._more() and await self._account_blocks()
         return [n for n in names if not self._slow(n)] or names
 
-    def _account_blocks(self) -> bool:
+    async def _account_blocks(self) -> bool:
         """L'account vieta i modelli gratuiti che possono addestrarsi sui testi: si cambia solo sul sito di OpenRouter
         (https://openrouter.ai/docs/guides/privacy/provider-logging). Se non si riesce a saperlo, si prova lo stesso."""
         try:
-            with self._req("key", timeout=10) as res:
-                return json.loads(res.read().decode("utf-8"))["data"]["data_policy"]["free_model_training_disabled"] is True
+            return json.loads(await attesa.read(await self._req("key", timeout=10)))["data"]["data_policy"]["free_model_training_disabled"] is True
         except (AIError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
             return False
 
@@ -518,10 +524,10 @@ class OpenRouter(Compat):
     def day_left(self) -> float:
         return -time.time() % 86400 + 60
 
-    def status(self, refresh: bool = False) -> dict:
+    async def status(self, refresh: bool = False) -> dict:
         if self._try and time.time() - self._try["at"] > self.LOGIN_S:
             self._try, self.login = None, {"status": "", "error": "Tempo scaduto: premi di nuovo «Collega OpenRouter».", "url": ""}
-        st = super().status(refresh)
+        st = await super().status(refresh)
         if not self.key():
             st["detail"] = "Non collegato."
         return {**st, "login": self.login["status"], "loginError": self.login["error"], "loginUrl": self.login["url"], "more": self._more(), "blocked": self._more() and self.blocked}
@@ -538,7 +544,7 @@ class OpenRouter(Compat):
         self.login = {"status": "waiting", "error": "", "url": url}
         return url
 
-    def finish_login(self, state: str, code: str) -> str:
+    async def finish_login(self, state: str, code: str) -> str:
         """Scambia il codice con una chiave; la restituisce. ValueError se non è il ritorno di questo tentativo."""
         t = self._try
         if not t or not hmac.compare_digest(state.encode(), t["state"].encode()) or time.time() - t["at"] > self.LOGIN_S:
@@ -548,9 +554,9 @@ class OpenRouter(Compat):
             if not code:
                 raise AIError("auth_denied", "Collegamento annullato.")
             body = json.dumps({"code": code, "code_verifier": t["verifier"], "code_challenge_method": "S256"}).encode()
-            with self._open(urllib.request.Request(f"{self.base}/auth/keys", data=body, method="POST",
-                                                   headers={"Content-Type": "application/json", "User-Agent": "VivaVoce"}), 30) as r:
-                key = str(json.loads(r.read().decode("utf-8")).get("key") or "")
+            res = await self._open(urllib.request.Request(f"{self.base}/auth/keys", data=body, method="POST",
+                                                          headers={"Content-Type": "application/json", "User-Agent": "VivaVoce"}), 30)
+            key = str(json.loads(await attesa.read(res)).get("key") or "")
             if not re.fullmatch(r"[\x21-\x7e]{10,300}", key):
                 raise AIError("upstream", "OpenRouter non ha dato la chiave.")
         except AIError as e:

@@ -28,7 +28,7 @@ orr["meta"] = {m: {"reasoning": r} for m, r in {GLM: FORCED, INT: FORCED, PAR: {
 os.environ.update({"VIVAVOCE_HOME": tempfile.mkdtemp(prefix="vv-forma-"), "VIVAVOCE_OPENROUTER_BASE": obase, "VIVAVOCE_GROQ_BASE": gbase, "VIVAVOCE_GEMINI_BASE": "http://127.0.0.1:9"})
 sys.path.insert(0, str(ROOT))
 from vv import ai as vai  # noqa: E402
-from vv import gratuite, server  # noqa: E402
+from vv import attesa, gratuite, server  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
 httpd, app = server.serve(app_dir(), 0)
@@ -99,6 +99,7 @@ try:
     put(openrouterKey="sk-or-finta-1234", provider="openrouter")
     print("== quali modelli")
     fresh()
+    attesa.run(OR.models())
     names = OR.order("quick")
     ok(names == [G31, G26, DS, GLM, INT, PAR, NEM], f"battute: prima chi risponde subito; via chi ragiona per minuti, i doppioni «~» e i modelli piccolissimi ({names})")
     ok(OR.order("default")[:3] == [GLM, G31, G26], "analisi e voto: prima il più bravo")
@@ -243,7 +244,7 @@ try:
     threading.Timer(0.5, stop.set).start()
     t = time.time()
     try:
-        OR.complete("s", [{"role": "user", "content": "x"}], tier="quick", cancel=stop)
+        attesa.run(OR.complete("s", [{"role": "user", "content": "x"}], tier="quick", cancel=stop))
         ok(False, "annullata")
     except vai.AIError as e:
         ok(e.code == "cancelled" and time.time() - t < 1.2, "«Annulla» vale subito, anche se l'AI è muta")
@@ -274,7 +275,7 @@ try:
     said, key = [], R.openrouter.key
     R.openrouter.key = lambda: ""
     R.claude.complete = lambda **k: "DOCENTE: Bene.\n<<<JSON>>>\n" + '{"valuta": null, "azione": "apertura"}'
-    who = R.complete(on_switch=lambda p, e: said.append((p.name, e.message)), system="s", messages=[{"role": "user", "content": "x"}], tier="quick", shape=vai.TURN)[1]
+    who = attesa.run(R.complete(on_switch=lambda p, e: said.append((p.name, e.message)), system="s", messages=[{"role": "user", "content": "x"}], tier="quick", shape=vai.TURN))[1]
     ok(who == "claude" and said == [("claude", "OpenRouter non è pronto.")], f"l'AI scelta non è più collegata: si passa a un'altra, ma lo si dice {said}")
     R.openrouter.key = key
 

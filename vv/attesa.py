@@ -1,0 +1,117 @@
+"""Le attese: rete, pause, lavori lunghi, lettura dei file. È il punto in cui il programma sul computer e il sito sono diversi.
+
+Qui ogni attesa ferma il suo filo, e una funzione «async» arriva in fondo al primo colpo (run): come se non lo fosse.
+Nel sito c'è un filo solo: al posto di questo file c'è sito/attesa.py, e mentre una funzione aspetta le altre richieste vanno avanti.
+Perciò nel codice in comune: mai aspettare (await) con un lock preso; rete, pause e thread solo da qui.
+Lo controlla tests/attesa_sospesa.py, che sul PC si comporta come il sito.
+"""
+from __future__ import annotations
+
+import contextlib
+import http.client
+import inspect
+import queue
+import threading
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+
+class Cancelled(Exception):
+    """Annullato mentre si aspettava."""
+
+
+def run(coro):
+    """Il risultato di una funzione «async», quando chi chiama non lo è."""
+    try:
+        coro.send(None)
+    except StopIteration as e:
+        return e.value
+    coro.close()
+    raise RuntimeError("un'attesa vera in una funzione che non aspetta")
+
+
+async def value(x):
+    """x, o il suo risultato se è una funzione «async» partita: Claude e ChatGPT rispondono subito, le AI gratuite no."""
+    return await x if inspect.isawaitable(x) else x
+
+
+async def wait(secs: float, cancel: threading.Event | None = None) -> None:
+    if (cancel or threading.Event()).wait(secs):
+        raise Cancelled
+
+
+async def open(req: urllib.request.Request, timeout: float):
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+async def read(res) -> bytes:
+    with res:
+        return res.read()
+
+
+class Lines:
+    """Le righe di una risposta che arriva poco per volta, non oltre l'ora until(): poi TimeoutError. La rete si legge in un filo a parte, perché
+    chi ragiona a lungo manda di continuo righe vuote o commenti, e il tempo massimo del collegamento ricomincerebbe ogni volta da capo."""
+
+    def __init__(self, res, cancel: threading.Event | None, until):
+        self.cancel, self.until = cancel, until
+        self.box: queue.Queue = queue.Queue()
+        self.gone = threading.Event()
+        threading.Thread(target=self._read, args=(res,), daemon=True).start()
+
+    def _read(self, res) -> None:
+        try:
+            for raw in res:
+                self.box.put(raw)
+                if self.gone.is_set():
+                    break
+            self.box.put(None)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            self.box.put(e)
+        finally:
+            with contextlib.suppress(OSError):
+                res.close()
+
+    async def _get(self):
+        return self.box.get(timeout=0.2)
+
+    async def next(self) -> bytes | None:
+        """La prossima riga; None alla fine."""
+        while True:
+            if self.cancel and self.cancel.is_set():
+                raise Cancelled
+            if time.time() > self.until():
+                raise TimeoutError
+            try:
+                got = await self._get()
+            except queue.Empty:
+                continue
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+    def close(self) -> None:
+        self.gone.set()
+
+
+async def together(coros: list) -> list:
+    """Insieme: una lenta non fa aspettare le altre."""
+    with ThreadPoolExecutor(len(coros)) as pool:
+        return list(pool.map(run, coros))
+
+
+def start(coro) -> None:
+    """Un lavoro lungo, che va avanti da solo."""
+    threading.Thread(target=run, args=(coro,), daemon=True).start()
+
+
+async def reader(fn, *args):
+    """Una lettura di PDF, immagini o Word (vv/ingest.py, vv/domande.py). Nel sito la fa un aiutante a parte, che poi si spegne:
+    PyMuPDF occupa molta memoria e sul telefono non deve restare acceso durante l'esame."""
+    return fn(*args)
+
+
+async def figures(paths: list, use):
+    """use() con i grafici a portata di mano: nel sito stanno nell'archivio del browser e si prendono solo quando servono."""
+    return await value(use())
