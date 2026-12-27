@@ -8,6 +8,7 @@ Lo controlla tests/attesa_sospesa.py, che sul PC si comporta come il sito.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.client
 import inspect
 import queue
@@ -17,8 +18,15 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 
+ASLEEP = 20  # secondi: se tra due passi ne passano così tanti, il computer o il telefono dormiva
+
+
 class Cancelled(Exception):
     """Annullato mentre si aspettava."""
+
+
+class Slept(OSError):
+    """Il computer o il telefono si è addormentato durante l'attesa: la rete è persa, ma l'AI non c'entra. Si rifà la stessa richiesta."""
 
 
 def run(coro):
@@ -73,8 +81,11 @@ class Lines:
             with contextlib.suppress(OSError):
                 res.close()
 
-    async def _get(self):
-        return self.box.get(timeout=0.2)
+    async def _get(self) -> bytes | None:
+        got = self.box.get(timeout=0.2)
+        if isinstance(got, Exception):
+            raise got
+        return got
 
     async def next(self) -> bytes | None:
         """La prossima riga; None alla fine."""
@@ -83,12 +94,15 @@ class Lines:
                 raise Cancelled
             if time.time() > self.until():
                 raise TimeoutError
+            before = time.time()
             try:
                 got = await self._get()
-            except queue.Empty:
-                continue
-            if isinstance(got, Exception):
-                raise got
+            except (queue.Empty, OSError, http.client.HTTPException, ValueError) as e:
+                if time.time() - before > ASLEEP:
+                    raise Slept from None
+                if isinstance(e, queue.Empty):
+                    continue
+                raise
             return got
 
     def close(self) -> None:
@@ -104,6 +118,11 @@ async def together(coros: list) -> list:
 def start(coro) -> None:
     """Un lavoro lungo, che va avanti da solo."""
     threading.Thread(target=run, args=(coro,), daemon=True).start()
+
+
+async def digest(data: bytes) -> str:
+    """L'impronta di un file. Nel sito data è il file scelto dallo studente, che non passa dalla memoria del programma."""
+    return hashlib.sha1(data).hexdigest()
 
 
 async def reader(fn, *args):

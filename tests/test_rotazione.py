@@ -256,6 +256,23 @@ try:
     r = call("POST", "/api/providers/ask/chatgpt")[1]
     ok(not r["ready"], "ChatGPT non collegato: lo dice")
 
+    print("== il telefono (o il computer) si addormenta a metà risposta")
+    fresh(openrouterKey=KEYS["openrouterKey"])
+    get, naps, attesa.ASLEEP = attesa.Lines._get, [2], 0.3
+
+    async def dozing(self):
+        if naps[0]:
+            naps[0] -= 1
+            time.sleep(0.5)  # l'orologio salta avanti e la rete non dà più niente
+            raise OSError("collegamento perso")
+        return await get(self)
+    attesa.Lines._get = dozing
+    ev, _, sw = ai()
+    attesa.Lines._get, attesa.ASLEEP = get, 20
+    asked = [c["models"] for c in orr["calls"]]
+    ok(ev["t"] == "done" and len(asked) == 3 and asked[0] == asked[1] == asked[2] and not sw, f"la stessa domanda, da capo, agli stessi modelli ({len(asked)} richieste, {ev.get('message') or 'risposta arrivata'})")
+    ok(not R.openrouter._rest and not R._down, "nessuna AI perde il posto: non è colpa sua")
+
     print("== analisi con Groq soltanto")
     fresh(groqKey=KEYS["groqKey"])
     call("PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Microbiologia", "notes": "", "style": "equilibrato", "at": 1})

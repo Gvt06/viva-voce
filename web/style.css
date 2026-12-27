@@ -1,5 +1,5 @@
-@font-face{font-family:Bricolage;font-weight:500;font-display:swap;src:url(/font/bricolage-500.woff2) format("woff2")}
-@font-face{font-family:Bricolage;font-weight:700 900;font-display:swap;src:url(/font/bricolage-800.woff2) format("woff2")}
+@font-face{font-family:Bricolage;font-weight:500;font-display:swap;src:url(font/bricolage-500.woff2) format("woff2")}
+@font-face{font-family:Bricolage;font-weight:700 900;font-display:swap;src:url(font/bricolage-800.woff2) format("woff2")}
 /* grafica «Vivace» (1.4.0): corallo e viola, bordi spessi, ombre piene. --hot è un fondo (testo scuro sopra), --hot-t è il corallo per il testo */
 :root{color-scheme:light dark;--bg:light-dark(#fff8f3,#150b24);--ink:light-dark(#1d1030,#fff3ea);--mute:light-dark(#6b5a78,#c3b2d6);--line:light-dark(#ecdcd2,#3b2760);--edge:light-dark(#1d1030,#6c4fa3);--card:light-dark(#fff,#20123a);--wine:light-dark(#3a1f6b,#2d1a4d);--pink:light-dark(#ffe7da,#2d1a4d);--fascia:light-dark(#3a1f6b,#5a3a94);--hot:light-dark(#ff5a36,#ff7a52);--on-hot:#1d1030;--hot-t:light-dark(#c2360f,#ff8f6b);--violet:light-dark(#7b3fe4,#b18cff);--ok:light-dark(#00875a,#3ee0a0);--mid:light-dark(#a35400,#ffb25a);--sh:4px 4px 0 var(--edge)}
 *{box-sizing:border-box;min-width:0}

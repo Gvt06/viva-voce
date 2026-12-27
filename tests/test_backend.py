@@ -149,8 +149,9 @@ try:
         ok(r.headers["Content-Type"] == "image/png" and len(r.read()) > 5000, "PNG del grafico servito")
 
     print("immagini sciolte")
-    imgs = [{"name": n, "data": base64.b64encode((SAMPLES / n).read_bytes()).decode()} for n in ("grafico_wiggers.png", "curva_frank-starling.jpg")]
-    s, b = call("POST", "/api/upload-images", {"subject": "subj-1", "name": "2 immagini", "files": imgs})
+    imgs = [(n, (SAMPLES / n).read_bytes()) for n in ("grafico_wiggers.png", "curva_frank-starling.jpg")]
+    several = lambda items, **q: call("POST", "/api/upload-images?" + urllib.parse.urlencode({"subject": "subj-1", **q, "files": json.dumps([[n, len(d)] for n, d in items])}), raw=b"".join(d for _, d in items))
+    s, b = several(imgs, name="2 immagini")
     r = json.loads(b)
     ok(s == 200 and r["material"]["kind"] == "immagini" and len(r["figures"]) == 2, f"due immagini, un materiale ({s})")
     ok(r["figures"][1]["caption"] == "curva frank starling", f"titolo dal nome del file: {r['figures'][1]['caption']!r}")
@@ -164,7 +165,7 @@ try:
         ok(im.mode == "RGB" and im.getpixel((3, 3)) == (255, 255, 255), "trasparenza resa su bianco")
     s, b = call("POST", "/api/upload?subject=subj-1&name=solo.png", raw=(SAMPLES / "grafico_wiggers.png").read_bytes())
     ok(s == 200 and json.loads(b)["material"]["kind"] == "immagini", "una sola immagine anche dal caricamento normale")
-    s, b = call("POST", "/api/upload-images", {"subject": "subj-1", "files": [{"name": "rotta.png", "data": base64.b64encode(b"non sono un png").decode()}]})
+    s, b = several([("rotta.png", b"non sono un png")])
     ok(s == 400 and "PNG o JPG" in json.loads(b)["error"], "immagine rotta: errore chiaro")
 
     print("streaming e modelli")

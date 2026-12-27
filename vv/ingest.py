@@ -210,33 +210,39 @@ def _render(page, rect, path: Path, max_px: int = 1400) -> tuple[int, int]:
 
 # ---------------------------------------------------------------- lettori
 
-def read_pdf(data: bytes, fig_dir: Path, prefix: str, progress=None) -> Extracted:
-    ex = Extracted(kind="pdf")
+def open_pdf(data: bytes | Path, fig_dir: Path):
+    """(documento, risultato da riempire con read_page una pagina per volta). Un Path si legge a pezzi, senza tenerlo tutto in memoria."""
     fig_dir.mkdir(parents=True, exist_ok=True)
-    doc = fitz.open(stream=data, filetype="pdf")
-    n = doc.page_count
-    ex.marks = _pdf_marks(doc)
-    for pno in range(n):
-        page = doc[pno]
-        txt = clean(page.get_text("text"))
-        ex.pages.append(txt)
-        try:
-            found = find_figures(page)
-        except Exception as e:  # una pagina strana non blocca tutto
-            ex.warnings.append(f"pagina {pno + 1}: {e}")
-            found = []
-        if found:
-            words = page.get_text("words")
-            title = _page_title(page)
-            for k, (core, r, kind) in enumerate(found):
-                name = f"{prefix}-p{pno + 1}-{k + 1}.png"
-                w, h = _render(page, r, fig_dir / name)
-                ex.figures.append(Figure(page=pno + 1, rect=tuple(round(v, 1) for v in r), kind=kind, file=name,
-                                         width=w, height=h, caption=_caption(core, words), context=title))
-        if progress:
-            progress(pno + 1, n)
-    if sum(len(p) for p in ex.pages) < 50 * max(1, n) and not ex.figures:
+    doc = fitz.open(data, filetype="pdf") if isinstance(data, Path) else fitz.open(stream=data, filetype="pdf")
+    return doc, Extracted(kind="pdf", marks=_pdf_marks(doc))
+
+
+def read_page(doc, ex: Extracted, fig_dir: Path, prefix: str) -> None:
+    """La pagina dopo l'ultima letta: testo, grafici (salvati in fig_dir) e avvisi. Il sito legge così i PDF grossi, a pezzi."""
+    pno = len(ex.pages)
+    page = doc[pno]
+    ex.pages.append(clean(page.get_text("text")))
+    try:
+        found = find_figures(page)
+    except Exception as e:  # una pagina strana non blocca tutto
+        ex.warnings.append(f"pagina {pno + 1}: {e}")
+        found = []
+    if found:
+        words = page.get_text("words")
+        title = _page_title(page)
+        for k, (core, r, kind) in enumerate(found):
+            name = f"{prefix}-p{pno + 1}-{k + 1}.png"
+            w, h = _render(page, r, fig_dir / name)
+            ex.figures.append(Figure(page=pno + 1, rect=tuple(round(v, 1) for v in r), kind=kind, file=name,
+                                     width=w, height=h, caption=_caption(core, words), context=title))
+    if pno + 1 == doc.page_count and sum(len(p) for p in ex.pages) < 50 * doc.page_count and not ex.figures:
         ex.warnings.append("Il PDF contiene pochissimo testo leggibile.")
+
+
+def read_pdf(data: bytes, fig_dir: Path, prefix: str) -> Extracted:
+    doc, ex = open_pdf(data, fig_dir)
+    for _ in range(doc.page_count):
+        read_page(doc, ex, fig_dir, prefix)
     return ex
 
 
@@ -307,11 +313,13 @@ SUPPORTED = ("pdf", "docx", "txt", "md", "markdown", "html", "htm", "srt", "vtt"
 IMAGES = ("png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp")
 
 
-def read_images(items: list[tuple[str, bytes]], fig_dir: Path, prefix: str) -> Extracted:
-    """Immagini sciolte (screenshot, grafici esportati): una «pagina» per immagine, titolo dal nome del file."""
+def read_images(files: list, data: bytes, fig_dir: Path, prefix: str) -> Extracted:
+    """Immagini sciolte (screenshot, grafici esportati): una «pagina» per immagine, titolo dal nome del file.
+    files: [nome, quanti byte], nell'ordine in cui stanno in data."""
     fig_dir.mkdir(parents=True, exist_ok=True)
-    ex = Extracted(kind="immagini")
-    for k, (name, data) in enumerate(items, 1):
+    ex, every, at = Extracted(kind="immagini"), data, 0
+    for k, (name, size) in enumerate(files, 1):
+        data, at = every[at:at + size], at + size
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else "png"
         title = re.sub(r"[_\-]+", " ", Path(name).stem).strip() or f"Immagine {k}"
         try:
@@ -335,16 +343,16 @@ def read_images(items: list[tuple[str, bytes]], fig_dir: Path, prefix: str) -> E
     return ex
 
 
-def read_any(name: str, data: bytes, fig_dir: Path, prefix: str, progress=None) -> Extracted:
+def read_any(name: str, data: bytes, fig_dir: Path, prefix: str) -> Extracted:
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext == "pdf" or data[:5] == b"%PDF-":
-        return read_pdf(data, fig_dir, prefix, progress)
+        return read_pdf(data, fig_dir, prefix)
     if ext == "docx":
         return read_docx(data)
     if ext in SUPPORTED or not ext:
         return read_text(data, ext)
     if ext in IMAGES:
-        return read_images([(name, data)], fig_dir, prefix)
+        return read_images([[name, len(data)]], data, fig_dir, prefix)
     if ext in ("ppt", "pptx", "key", "odp"):
         raise ValueError(f"«{name}»: esporta le slide in PDF e caricale così (i grafici vengono estratti dal PDF).")
     raise ValueError(f"«{name}»: formato non supportato. Usa PDF, immagini (PNG, JPG), Word (.docx) o testo.")

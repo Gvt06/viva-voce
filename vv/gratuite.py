@@ -28,6 +28,8 @@ from .nome import NOME
 DAY = re.compile(r"per[ _-]?day|\bdaily\b|\(rpd\)|\(tpd\)|limit: 0\b")
 LONG = re.compile(r"request too large|reduce your message size|reduce the length|context[ _]length|maximum context|too many tokens")
 RESET = re.compile(r'x-ratelimit-reset":\s*"?(\d{13})\b', re.I)
+SLEPT = "La connessione si è interrotta: riprova."
+NAPS = 5  # quante volte si rifà una richiesta persa perché il telefono o il computer si è addormentato
 
 
 def _wait(raw: str, headers) -> float:
@@ -88,6 +90,8 @@ class FreeAI:
     async def _open(self, req: urllib.request.Request, timeout: float):
         try:
             return await attesa.open(req, timeout)
+        except attesa.Slept:
+            raise AIError("slept", SLEPT) from None
         except urllib.error.HTTPError as e:
             try:
                 raw = e.read(20000).decode("utf-8", "replace")
@@ -122,6 +126,8 @@ class FreeAI:
                 yield ev
         except attesa.Cancelled:
             raise AIError("cancelled", "Annullato.") from None
+        except attesa.Slept:
+            raise AIError("slept", SLEPT) from None
         except TimeoutError:
             raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
         except (OSError, http.client.HTTPException) as e:
@@ -214,6 +220,15 @@ class FreeAI:
         """Una richiesta. Lascia in self.last il modello che ha risposto; se si rompe a metà lo dice l'errore (e.model)."""
         raise NotImplementedError
 
+    async def _awake(self, *args) -> str:
+        """ask, rifatta uguale se nel frattempo il telefono si è addormentato: il modello non c'entra e non perde il posto."""
+        for nap in range(NAPS + 1):
+            try:
+                return await self.ask(*args)
+            except AIError as e:
+                if e.code != "slept" or nap == NAPS:
+                    raise
+
     async def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
                        want_json: bool = False, on_text=None, cancel: threading.Event | None = None, timeout: float = 0, patient: bool = True,
                        shape: Shape | None = None) -> str:
@@ -229,7 +244,7 @@ class FreeAI:
                 if not names or (errs and time.time() - t0 > self.SPEND[tier]):
                     break
                 try:
-                    out = await shaped(lambda m, names=names: self.ask(names, system, m, tier, images or [], want_json, on_text, cancel, timeout or self.SILENCE[tier], shape),
+                    out = await shaped(lambda m, names=names: self._awake(names, system, m, tier, images or [], want_json, on_text, cancel, timeout or self.SILENCE[tier], shape),
                                        messages, shape)
                     self._rest.pop(self.last, None)
                     return out
@@ -533,13 +548,13 @@ class OpenRouter(Compat):
         return {**st, "login": self.login["status"], "loginError": self.login["error"], "loginUrl": self.login["url"], "more": self._more(), "blocked": self._more() and self.blocked}
 
     # ---------------------------------------------------------------- collegamento con un clic
-    def start_login(self, port: int) -> str:
-        """Indirizzo della pagina di OpenRouter in cui lo studente accede e autorizza. Il ritorno porta un codice che vale una volta."""
+    def start_login(self, back: str) -> str:
+        """Indirizzo della pagina di OpenRouter in cui lo studente accede e autorizza. Il ritorno, a back, porta un codice che vale una volta."""
         verifier = secrets.token_urlsafe(48)
         self._try = {"state": secrets.token_urlsafe(24), "verifier": verifier, "at": time.time()}
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         url = f"{self.site}/auth?" + urllib.parse.urlencode({
-            "callback_url": f"http://localhost:{port}/openrouter/ritorno/{self._try['state']}", "code_challenge": challenge,
+            "callback_url": back + self._try["state"], "code_challenge": challenge,
             "code_challenge_method": "S256", "key_label": NOME})
         self.login = {"status": "waiting", "error": "", "url": url}
         return url

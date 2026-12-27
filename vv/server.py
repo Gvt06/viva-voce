@@ -5,7 +5,6 @@ X-VV-Token con il codice generato all'avvio, così un sito esterno non può usar
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import html
 import io
@@ -65,9 +64,9 @@ def rid(prefix: str) -> str:
 
 
 class App:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, store: Store | None = None):
         self.root = root
-        self.store = Store(root)
+        self.store = store or Store(root)  # il sito ha il suo, che scrive nell'archivio del browser
         segnala.open_log(root / "errori.json")
         self.router = Router(root / "ai-lavoro", self.store.settings)
         if self.store.settings.get("provider") == "codex":  # dalla 1.5.0 ChatGPT si collega con «Sign in with ChatGPT»
@@ -78,6 +77,7 @@ class App:
         self.jobs: dict[str, dict] = {}
         self.wheres: dict[str, tuple] = {}  # materiale → (inizi delle lezioni, dove sta ogni frase): si rifà se le lezioni cambiano
         self.port = 0
+        self.back = ""  # nel sito: l'indirizzo a cui torna OpenRouter dopo l'accesso
         self.last_seen = time.time()   # ultima richiesta della finestra (battito ogni 15 s)
         self.bye_at: float | None = None  # la finestra ha detto che si sta chiudendo
         self.quit = threading.Event()
@@ -134,7 +134,7 @@ class App:
     async def ingest(self, subject_id: str, name: str, data: bytes) -> dict:
         if not self.store.get("subjects", subject_id):
             raise ValueError("Materia non trovata.")
-        digest = self._not_twice(subject_id, name, data)
+        digest = self._not_twice(subject_id, name, await attesa.digest(data))
         mid = rid("m")
         try:
             ex = await attesa.reader(ingest.read_any, name, data, self.root / "figure", mid)
@@ -146,27 +146,28 @@ class App:
         if len(ex.text.strip()) < 200 and not ex.figures:
             raise ValueError(f"«{name}»: poco o nessun testo leggibile. Se è una scansione senza grafici, incolla il testo.")
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else "txt"
-        atomic_write(self.root / "materiali" / f"{mid}.{ext if re.match(r'^[a-z0-9]{1,6}$', ext) else 'bin'}", data)
+        if isinstance(data, bytes):  # nel sito il file non si tiene: serve solo il testo, e lo spazio è poco
+            atomic_write(self.root / "materiali" / f"{mid}.{ext if re.match(r'^[a-z0-9]{1,6}$', ext) else 'bin'}", data)
         return self._save_material(subject_id, mid, name, ex, digest)
 
-    def _not_twice(self, subject_id: str, name: str, data: bytes) -> str:
-        """Impronta del file. Lo stesso file nella stessa materia non si ricarica: sarebbe un'analisi in più per niente."""
-        digest = hashlib.sha1(data).hexdigest()
+    def _not_twice(self, subject_id: str, name: str, digest: str) -> str:
+        """Lo stesso file (la stessa impronta) nella stessa materia non si ricarica: sarebbe un'analisi in più per niente."""
         same = next((m for m in self.store.all("materials") if m.get("subjectId") == subject_id and m.get("digest") == digest), None)
         if same:
             raise ValueError(f"«{name}» c'è già in questa materia («{same.get('name', '')}»): non l'ho caricato di nuovo.")
         return digest
 
-    async def ingest_images(self, subject_id: str, name: str, items: list[tuple[str, bytes]]) -> dict:
-        """Più immagini scelte insieme diventano un solo materiale: una sola analisi le collega agli argomenti."""
+    async def ingest_images(self, subject_id: str, name: str, files: list, data: bytes) -> dict:
+        """Più immagini scelte insieme diventano un solo materiale: una sola analisi le collega agli argomenti.
+        files: [nome, quanti byte] di ognuna; in data stanno una dopo l'altra."""
         if not self.store.get("subjects", subject_id):
             raise ValueError("Materia non trovata.")
-        if not items:
+        if not files:
             raise ValueError("Nessuna immagine ricevuta.")
-        digest = self._not_twice(subject_id, name or items[0][0], b"".join(d for _, d in items))
+        digest = self._not_twice(subject_id, name or files[0][0], await attesa.digest(data))
         mid = rid("m")
-        ex = await attesa.reader(ingest.read_images, items, self.root / "figure", mid)
-        return self._save_material(subject_id, mid, name or items[0][0], ex, digest)
+        ex = await attesa.reader(ingest.read_images, files, data, self.root / "figure", mid)
+        return self._save_material(subject_id, mid, name or files[0][0], ex, digest)
 
     def _save_material(self, subject_id: str, mid: str, name: str, ex, digest: str = "") -> dict:
         text = self._save_text(mid, ex)
@@ -276,6 +277,9 @@ class App:
             return {"material": self.store.get("materials", mid), **self.arrange()}
 
     # ------------------------------------------------------------ pacchetti: materie pronte da condividere
+    def fig_paths(self, sid: str) -> list[Path]:
+        return [self.root / "figure" / f["file"] for f in self.store.all("figures") if f.get("subjectId") == sid and FIG_RE.match(str(f.get("file") or ""))]
+
     def export_pack(self, sid: str, with_figures: bool = False) -> tuple[str, bytes]:
         """Una materia con i suoi argomenti in un file .vivavoce (zip), senza progressi e senza i file originali.
         I grafici sono ritagliati dalle slide del corso: entrano solo se lo studente lo sceglie (with_figures)."""
@@ -721,9 +725,9 @@ class App:
         """Una parte del materiale letta dall'AI. Se per lei è troppo lunga (Groq gratuito) la divide in due e unisce."""
         for attempt in range(2):
             try:
-                raw, who = await self.router.complete(system=ANALYSIS_SYSTEM, messages=[{"role": "user", "content": prompt(text, short)}],
-                                                      tier="default", images=images, want_json=True, cancel=job["cancel"],
-                                                      on_switch=lambda p, e: job.update(message=f"{e.message} Continuo con {p.label}…"))
+                raw, who = await attesa.figures(images, lambda: self.router.complete(
+                    system=ANALYSIS_SYSTEM, messages=[{"role": "user", "content": prompt(text, short)}], tier="default", images=images, want_json=True,
+                    cancel=job["cancel"], on_switch=lambda p, e: job.update(message=f"{e.message} Continuo con {p.label}…")))
                 data = parse_json(raw)
                 return (data if isinstance(data, dict) else {"argomenti": data if isinstance(data, list) else []}), who
             except AIError as e:
@@ -1297,7 +1301,8 @@ def make_handler(app: App):
             m = re.match(r"^/api/export/([\w.~:@+-]+)$", path)
             if m:
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                name, data = app.export_pack(m.group(1), with_figures=q.get("figure") == ["1"])
+                figs = q.get("figure") == ["1"]
+                name, data = await attesa.figures(app.fig_paths(m.group(1)) if figs else [], lambda: app.export_pack(m.group(1), with_figures=figs))
                 quoted = urllib.parse.quote(name)
                 return self._send(200, data, "application/zip", {"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"})
             m = re.match(r"^/api/text/([\w-]+)$", path)
@@ -1423,13 +1428,11 @@ def make_handler(app: App):
             if path == "/api/import":
                 return self._json(app.import_pack(self._body(), q.get("subject", [""])[0]))
             if path == "/api/upload-images":
-                b = self._jbody() or {}
-                files = b.get("files") or []
+                data, files = self._body(), json.loads(q.get("files", ["[]"])[0])
                 if not isinstance(files, list) or len(files) > 80:
                     return self._err(400, "Al massimo 80 immagini per volta.")
-                items = [(str(f.get("name") or f"immagine-{k + 1}.png"), base64.b64decode(str(f.get("data") or ""), validate=False))
-                         for k, f in enumerate(files) if isinstance(f, dict)]
-                return self._json(await app.ingest_images(str(b.get("subject", "")), str(b.get("name", ""))[:120], items))
+                files = [[str(f[0] or f"immagine-{k + 1}.png"), int(f[1])] for k, f in enumerate(files)]
+                return self._json(await app.ingest_images(q.get("subject", [""])[0], q.get("name", [""])[0][:120], files, data))
             if path == "/api/paste":
                 b = self._jbody() or {}
                 return self._json(await app.add_text(str(b.get("subject", "")), str(b.get("name", "")), str(b.get("text", ""))))
@@ -1494,7 +1497,7 @@ def make_handler(app: App):
                 app.router.chatgpt.seen()
                 return self._json({"ok": True})
             if path == "/api/openrouter/login":  # accesso ufficiale di OpenRouter per le app: il ritorno arriva su questo server
-                url = app.router.openrouter.start_login(app.port)
+                url = app.router.openrouter.start_login(app.back or f"http://localhost:{app.port}/openrouter/ritorno/")
                 open_url(url)
                 return self._json({"url": url})
             m = re.match(r"^/api/keypage/(\w+)$", path)
@@ -1556,18 +1559,14 @@ def make_handler(app: App):
                     for m in (b.get("messages") or []) if str(m.get("content") or "").strip()]
             if not msgs or msgs[-1]["role"] != "user":
                 return self._err(400, "Richiesta non valida.")
-            images = []
-            for fid in (b.get("figures") or [])[:6]:
-                f = app.store.get("figures", str(fid))
-                if f and (app.root / "figure" / f["file"]).exists():
-                    images.append(app.root / "figure" / f["file"])
+            images = [app.root / "figure" / f["file"] for fid in (b.get("figures") or [])[:6] if (f := app.store.get("figures", str(fid)))]
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            cancel = threading.Event()
+            self.cancel = cancel = threading.Event()
             last = [0.0, 0]
 
             def emit(obj) -> bool:
@@ -1591,9 +1590,9 @@ def make_handler(app: App):
 
             emit({"t": "start"})
             try:
-                text, who = await app.router.complete(system=system, messages=msgs, tier=str(b.get("tier") or "default"),
-                                                      images=images or None, want_json=bool(b.get("json")), on_text=on_text, cancel=cancel,
-                                                      on_switch=on_switch, shape=TURN if b.get("turn") else None)
+                text, who = await attesa.figures(images, lambda: app.router.complete(
+                    system=system, messages=msgs, tier=str(b.get("tier") or "default"), images=[p for p in images if p.exists()] or None,
+                    want_json=bool(b.get("json")), on_text=on_text, cancel=cancel, on_switch=on_switch, shape=TURN if b.get("turn") else None))
                 emit({"t": "done", "text": text, "provider": who})
             except AIError as e:
                 emit({"t": "error", "code": e.code, "message": e.message})

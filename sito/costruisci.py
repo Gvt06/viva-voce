@@ -1,0 +1,108 @@
+"""Costruisce il sito: pagine, programma e librerie in una cartella sola, pronta per Cloudflare Pages. Non pubblica niente.
+
+    python sito/costruisci.py [cartella]      di partenza dist-sito/
+
+Le librerie si scaricano una volta sola in build/sito, con impronte fisse, e non entrano nel repository.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import io
+import json
+import shutil
+import sys
+import tarfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+CACHE = REPO / "build" / "sito"
+MAX = 25 * 1024 * 1024  # il limite di Cloudflare Pages per un file
+sys.path.insert(0, str(REPO))
+from vv.nome import NOME  # noqa: E402
+
+PYODIDE = ("https://registry.npmjs.org/pyodide/-/pyodide-0.29.5.tgz", "6749b10ee515a1458ecea36d860c8ce2a48366e85b3f92d749ad1840e4aff181")
+CDN = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/"
+WHEELS = [  # nell'ordine in cui si caricano
+    ("https://files.pythonhosted.org/packages/58/8c/d897dcd32a25b58186c968b15ce4324ca029e9d96460de12325314e390be/pymupdf-1.28.2-cp313-abi3-pyemscripten_2025_0_wasm32.whl",
+     "2e1b574c0fd2cb238021033fd3c0f9c4388816638df064e4bfb56d9d81736dc8"),
+    (CDN + "lxml-6.0.2-cp313-cp313-pyemscripten_2025_0_wasm32.whl", "726fd93726e98fb9472d6ded592bc1a564e7e1bf1895bd51fb86cd0b03aac43f"),
+    (CDN + "typing_extensions-4.15.0-py3-none-any.whl", "42190f892f6219350c50e107954f57cb6196acac818fece4a7d21689c94f71de"),
+    ("https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl",
+     "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7"),
+]
+
+
+def fetch(url: str, sha: str) -> bytes:
+    """Il file scaricato, controllato ogni volta: se non è quello previsto non si usa."""
+    f = CACHE / url.rsplit("/", 1)[-1]
+    if not f.exists():
+        print(f"Scarico {f.name}…", flush=True)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=120) as r:
+            f.write_bytes(r.read())
+    data = f.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha:
+        f.unlink()
+        raise SystemExit(f"{f.name}: impronta diversa da quella prevista. Riprova; se succede ancora, il file è cambiato.")
+    return data
+
+
+def python_in(app: Path) -> None:
+    py = app / "py"
+    py.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(fetch(*PYODIDE))) as t:
+        for n in ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"):
+            (py / n).write_bytes(t.extractfile(f"package/{n}").read())
+    for url, sha in WHEELS:
+        (py / url.rsplit("/", 1)[-1]).write_bytes(fetch(url, sha))
+
+
+def program(app: Path) -> None:
+    """Il programma: gli stessi file di vv/, più l'avvio e il lettore del sito."""
+    with zipfile.ZipFile(app / "programma.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for f in [*sorted((REPO / "vv").glob("*.py")), HERE / "nucleo.py", HERE / "lettore.py"]:
+            info = zipfile.ZipInfo(f"vv/{f.name}" if f.parent.name == "vv" else f.name)  # senza data: a file uguali, zip uguale
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, f.read_bytes())
+
+
+def page(name: str) -> str:
+    return (REPO / "web" / name).read_text("utf-8").replace("__VV_NAME__", html.escape(NOME)).replace("__VV_TOKEN__", "")
+
+
+def pages(app: Path) -> None:
+    (app / "index.html").write_text(page("index.html").replace('<script src="app.js">', '<script src="db.js"></script>\n<script src="ponte.js"></script>\n<script src="app.js">'), "utf-8")
+    for n in ("app.js", "style.css"):
+        shutil.copyfile(REPO / "web" / n, app / n)
+    shutil.copytree(REPO / "web" / "font", app / "font")
+    for n in ("db.js", "ponte.js", "nucleo.js"):
+        shutil.copyfile(HERE / n, app / n)
+    names = json.dumps([u.rsplit("/", 1)[-1] for u, _ in WHEELS])
+    (app / "lettore.js").write_text((HERE / "lettore.js").read_text("utf-8").replace("const WHEELS = [];", f"const WHEELS = {names};"), "utf-8")
+
+
+def build(out: Path) -> Path:
+    if out.exists():
+        if not (out / "_headers").exists():
+            raise SystemExit(f"{out} esiste e non è un sito costruito da qui: non lo tocco.")
+        shutil.rmtree(out)
+    app = out / "app"
+    app.mkdir(parents=True)
+    python_in(app)
+    program(app)
+    pages(app)
+    shutil.copyfile(HERE / "_headers", out / "_headers")
+    for f in out.rglob("*"):
+        if f.is_file() and f.stat().st_size >= MAX:
+            raise SystemExit(f"{f.relative_to(out)} supera i 25 MB di Cloudflare Pages.")
+    return out
+
+
+if __name__ == "__main__":
+    out = build(Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "dist-sito")
+    size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
+    print(f"Sito pronto in {out} ({size / 1e6:.0f} MB). Per vederlo: python sito/servi.py")

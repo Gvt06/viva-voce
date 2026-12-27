@@ -20,7 +20,7 @@ const colorFor = v => v >= 75 ? 'var(--ok)' : v >= 50 ? 'var(--mid)' : 'var(--ho
 const clone = o => JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const figUrl = f => '/figure/' + encodeURIComponent(f.file);
+const figUrl = f => 'figure/' + encodeURIComponent(f.file);
 
 /* ================================================================ configurazione */
 const DEF = {tts: true, voice: '', rate: 1, autoSend: true, tier: 'quick', provider: 'auto'};
@@ -64,12 +64,13 @@ const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
 const NAME = $('meta[name="vv-name"]').content;  // il nome mostrato sta in vv/nome.py
 const OFFLINE = `${NAME} non risponde: si è chiuso. Riaprilo dalla sua icona.`;
+const net = window.VV_NET || ((path, o) => fetch(path, o));  // nel sito risponde un aiutante nella pagina (sito/ponte.js)
 async function api(method, path, body, raw, keepalive) {
   const headers = {'X-VV-Token': TOKEN};
   if (raw) headers['Content-Type'] = 'application/octet-stream';
   else if (body !== undefined) headers['Content-Type'] = 'application/json';
   let r;
-  try { r = await fetch(path, {method, headers, keepalive: !!keepalive, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
+  try { r = await net(path, {method, headers, keepalive: !!keepalive, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined}); }
   catch { throw {code: 'offline', message: OFFLINE}; }
   let j = {};
   try { j = await r.json(); } catch {}
@@ -109,7 +110,7 @@ function updChip() {
 async function ai({system, messages, tier = 'default', json = false, turn = false, figures = [], onText, signal}) {  // turn: una battuta del docente, nel suo formato
   let r;
   try {
-    r = await fetch('/api/ai', {method: 'POST', signal, headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
+    r = await net('/api/ai', {method: 'POST', signal, headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
       body: JSON.stringify({system, messages, tier, json, turn, figures})});
   } catch (e) {
     if (e?.name === 'AbortError') throw {code: 'cancelled', message: 'Annullato.'};
@@ -1460,7 +1461,6 @@ function resume(evaluate) {
 
 /* ================================================================ materiali e analisi */
 const IMG_RE = /\.(png|jpe?g|gif|bmp|tiff?|webp)$/i;
-const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
 async function uploadFiles(subj, files, msg) {
   const made = [], warns = [], fails = [];
   const imgs = files.filter(f => IMG_RE.test(f.name));
@@ -1470,9 +1470,8 @@ async function uploadFiles(subj, files, msg) {
     try {
       const stem = n => n.replace(/\.[^.]+$/, '');
       const name = imgs.length === 1 ? stem(imgs[0].name) : `${imgs.length} immagini: ${imgs.map(f => stem(f.name)).join(', ')}`.slice(0, 110);
-      const payload = {subject: subj.id, name, files: []};
-      for (const f of imgs.slice(0, 80)) payload.files.push({name: f.name, data: await b64(f)});
-      const res = await api('POST', '/api/upload-images', payload);
+      const some = imgs.slice(0, 80);  // una dopo l'altra nello stesso invio, con nome e lunghezza di ognuna
+      const res = await api('POST', '/api/upload-images?' + new URLSearchParams({subject: subj.id, name, files: JSON.stringify(some.map(f => [f.name, f.size]))}), new Blob(some), true);
       S.materials.set(res.material.id, res.material);
       for (const fg of res.figures || []) S.figures.set(fg.id, fg);
       made.push(res.material); warns.push(...(res.warnings || []));

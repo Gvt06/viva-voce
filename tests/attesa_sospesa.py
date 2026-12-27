@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import vv.attesa as vera
 
-Cancelled, value = vera.Cancelled, vera.value
+Cancelled, Slept, value, digest = vera.Cancelled, vera.Slept, vera.value, vera.digest
 LOOP, POOL = asyncio.new_event_loop(), ThreadPoolExecutor(40)
 MAIN = threading.Thread(target=LOOP.run_forever, daemon=True)
 MAIN.start()
