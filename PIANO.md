@@ -41,7 +41,7 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 | T3 | Pagina di ingresso, privacy, licenze | fatta |
 | T4 | Collaudi, revisione, prova generale su GitHub | in corso |
 
-**Richieste vere alle AI usate: 0 su 10.**
+**Richieste vere alle AI usate: 4 su 10** (28 dicembre, Claude Code: analisi del PDF di prova, due battute, verbale; cartella dei dati nuova).
 
 ## Skill e agenti usati (li ha chiesti Gaetano il 27 dicembre: solo quelli utili, nessuno da installare)
 
@@ -161,8 +161,17 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 1. Il codice che va online deve essere già su GitHub: la licenza chiede che chi usa il sito possa leggerlo.
 2. Sul PC: `python sito/costruisci.py`. Crea `dist-sito/`, 81 file, già sotto i limiti gratuiti (25 MB per file, 1.000 file trascinandoli).
 3. Su dash.cloudflare.com crea un account gratuito. Poi «Workers & Pages», «Create application», «Get started», «Drag and drop your files»: scrivi il nome, trascina la cartella `dist-sito` e premi «Deploy site».
+   Lascia spenta «Web Analytics»: aggiunge un programma alla pagina, e il sito rifiuta le pagine modificate (e promette niente statistiche).
 4. Apri l'indirizzo dal telefono, fai una prova, poi crea il QR con quell'indirizzo.
 5. Per aggiornarlo: rifai il punto 2, apri lo stesso progetto e premi «Create a new deployment».
+
+## T4. Collaudi finali
+
+- **Suite completa sul PC:** 38 collaudi su 38.
+- **Sito in Chromium, WebKit e Firefox, PC e telefono.** I guasti chiesti e dove si provano: microfono muto (`sito_microfono.py`), audio bloccato (`sito_voce.py`, `sito_ingresso.py`), rete che cade (`sito_ai.py`, `sito_pagina.py`, `sito_voce.py`), AI piena (`sito_ai.py`), spazio finito e due schede (`sito_dati.py`, `sito_pagina.py`), copia rovinata (`sito_copia.py`, `test_copia.py`).
+- **Tutte le schermate guardate**, da telefono (chiare e scure) e da PC: corretto il timbro del voto, che era fuori centro.
+- **Prova vera con Claude Code**, 4 richieste: analisi del PDF di prova (28 s, 2 argomenti con i grafici giusti), domanda sul grafico (15 s), incalzo sul punto mancante (29 s), verbale (29 s). Nessun errore.
+- **Non provato qui:** un iPhone vero, un account OpenRouter o Groq vero dal sito (servono le tue chiavi, che non leggo), Cloudflare.
 
 # Versione 1.7.0 (pubblicata il 25 dicembre): gli argomenti divisi per lezione
 

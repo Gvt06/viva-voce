@@ -276,7 +276,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .stamp{width:clamp(150px,22vw,210px);aspect-ratio:1;border-radius:50%;background:var(--hot);color:var(--on-hot);display:grid;place-content:center;text-align:center;transform:rotate(-8deg);box-shadow:0 0 0 4px #1d1030,8px 8px 0 4px #1d1030;animation:timbro .5s cubic-bezier(.3,1.6,.5,1)}
 @keyframes timbro{from{transform:rotate(-30deg) scale(1.6);opacity:0}}
 .stamp b{font-size:clamp(56px,8vw,82px);line-height:.9;white-space:nowrap}
-.stamp b.band{font-size:clamp(30px,4.4vw,46px)}
+.stamp b.band{font-size:clamp(30px,4.4vw,46px);padding:0}
 .stamp span{font-weight:800}
 .stamp.fail{background:#fff;color:#1d1030}
 .rh h1{font-size:clamp(32px,4.5vw,48px);margin:8px 0 12px}
