@@ -354,7 +354,7 @@ def _bridge():
 
 
 async def request(n: int, method: str, path: str, body: str, key: str, size: int) -> None:
-    h = RUNNING[n] = BRIDGE(n, method, path, File(key, size) if key else body.encode("utf-8"))
+    h = RUNNING[n] = BRIDGE(n, method, path, File(key, size) if key else body.encode("utf-8") if isinstance(body, str) else body.to_bytes())
     try:
         await h.reply()
         sito.fine(n)

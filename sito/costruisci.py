@@ -1,8 +1,8 @@
 """Costruisce il sito: pagine, programma e librerie in una cartella sola, pronta per Cloudflare Pages. Non pubblica niente.
 
-    python sito/costruisci.py [cartella]      di partenza dist-sito/
+    python sito/costruisci.py [cartella] [--senza-pacchi]      di partenza dist-sito/
 
-Le librerie si scaricano una volta sola in build/sito, con impronte fisse, e non entrano nel repository.
+Le librerie e i modelli della voce si scaricano una volta sola in build/sito, con impronte fisse, e non entrano nel repository.
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CACHE = REPO / "build" / "sito"
 MAX = 25 * 1024 * 1024  # il limite di Cloudflare Pages per un file
-sys.path.insert(0, str(REPO))
+sys.path[:0] = [str(REPO), str(HERE)]
+import pacchi  # noqa: E402
 from vv.nome import NOME  # noqa: E402
 
 PYODIDE = ("https://registry.npmjs.org/pyodide/-/pyodide-0.29.5.tgz", "6749b10ee515a1458ecea36d860c8ce2a48366e85b3f92d749ad1840e4aff181")
@@ -80,7 +81,8 @@ HEAD = f"""<link rel="stylesheet" href="style.css">
 <meta name="theme-color" content="#fff8f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#150b24" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Il docente ti interroga a voce sulle tue slide e sbobine. Gratis, senza installare.">"""
-SCRIPTS = "\n".join(f'<script src="{n}"></script>' for n in ("db.js", "ponte.js", "pagina.js", "app.js"))
+OURS = ("db.js", "ponte.js", "voce.js", "pagina.js")
+SCRIPTS = "\n".join(f'<script src="{n}"></script>' for n in (*OURS, "app.js"))
 
 
 def page(name: str) -> str:
@@ -97,10 +99,28 @@ def pages(app: Path) -> None:
     for n in ("app.js", "style.css"):
         shutil.copyfile(REPO / "web" / n, app / n)
     shutil.copytree(REPO / "web" / "font", app / "font")
-    for f in [HERE / n for n in ("db.js", "ponte.js", "pagina.js", "nucleo.js")] + sorted((HERE / "icone").iterdir()):
+    for f in [HERE / n for n in (*OURS, "nucleo.js")] + sorted(HERE.glob("*.mjs")) + sorted((HERE / "icone").iterdir()):
         shutil.copyfile(f, app / f.name)
     names = json.dumps([u.rsplit("/", 1)[-1] for u, _ in WHEELS])
     (app / "lettore.js").write_text((HERE / "lettore.js").read_text("utf-8").replace("const WHEELS = [];", f"const WHEELS = {names};"), "utf-8")
+
+
+def extras(app: Path, packs: dict) -> None:
+    """I pacchetti che si scaricano solo se lo studente vuole, e ONNX Runtime che li fa andare. Senza, la pagina non li propone."""
+    if not packs:
+        return
+    url, sha, names = pacchi.ENGINE
+    (app / "ort").mkdir()
+    with tarfile.open(fileobj=io.BytesIO(fetch(url, sha))) as t:
+        for n in names:
+            (app / "ort" / n).write_bytes(t.extractfile(f"package/dist/{n}").read())
+    index = json.dumps(pacchi.write(app, packs))
+    text = (app / "voce.js").read_text("utf-8").replace("const PACKS = {}, ENGINE = [],", f"const PACKS = {index}, ENGINE = {json.dumps([f'ort/{n}' for n in names])},")
+    (app / "voce.js").write_text(text, "utf-8")
+
+
+def real_packs() -> dict:
+    return {"voce": pacchi.voice(CACHE, fetch), "scritto": pacchi.speech(CACHE, fetch)}
 
 
 def worker(app: Path) -> None:
@@ -111,7 +131,7 @@ def worker(app: Path) -> None:
     (app / "sw.js").write_text((HERE / "sw.js").read_text("utf-8").replace("const FILES = {}, CORE = [];", f"const FILES = {json.dumps(files)}, CORE = {json.dumps(core)};"), "utf-8")
 
 
-def build(out: Path) -> Path:
+def build(out: Path, packs: dict) -> Path:
     if out.exists():
         if not (out / "_headers").exists():
             raise SystemExit(f"{out} esiste e non è un sito costruito da qui: non lo tocco.")
@@ -121,6 +141,7 @@ def build(out: Path) -> Path:
     python_in(app)
     program(app)
     pages(app)
+    extras(app, packs)
     worker(app)
     shutil.copyfile(HERE / "_headers", out / "_headers")
     for f in out.rglob("*"):
@@ -130,6 +151,7 @@ def build(out: Path) -> Path:
 
 
 if __name__ == "__main__":
-    out = build(Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "dist-sito")
+    where = [a for a in sys.argv[1:] if not a.startswith("--")]
+    out = build(Path(where[0]) if where else REPO / "dist-sito", {} if "--senza-pacchi" in sys.argv else real_packs())
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"Sito pronto in {out} ({size / 1e6:.0f} MB). Per vederlo: python sito/servi.py")

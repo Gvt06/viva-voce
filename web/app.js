@@ -95,6 +95,7 @@ async function loadState(dataOnly) {
 async function refreshProviders(refresh) {
   try { S.prov = await api('GET', '/api/providers' + (refresh ? '?refresh=1' : '')); S.provFail = false; } catch { S.prov = null; S.provFail = true; }
   updChip();
+  if (SITE) updSession();  // con Groq appena collegato il microfono può comparire
   realSyncAll();
 }
 const aiReady = () => !!S.prov?.active;
@@ -317,9 +318,12 @@ const synth = window.speechSynthesis;
 let voices = [];
 const loadVoices = () => { voices = synth ? synth.getVoices().filter(v => /^it([-_]|$)/i.test(v.lang)) : []; };
 if (synth) { loadVoices(); synth.addEventListener?.('voiceschanged', () => { loadVoices(); if (!$('#modal').hidden && $('#st-voice')) fillVoices(); }); }
+const NATURAL = v => /natural|neural|online/i.test(v.name);
+const ROBOT = v => /eloquence|^(Eddy|Flo|Grandma|Grandpa|Nonna|Nonno|Reed|Rocko|Sandy|Shelley)\b/i.test(`${v.voiceURI} ${v.name}`);  // su Apple stanno nello stesso elenco di quelle normali
 function pickVoice() {
   if (!voices.length) loadVoices();
-  return voices.find(v => v.name === S.settings.voice) || voices.find(v => /natural|neural|online/i.test(v.name)) || voices.find(v => /google/i.test(v.name)) || voices[0] || null;
+  return voices.find(v => v.name === S.settings.voice) || voices.find(NATURAL) || SITE && voices.find(v => /premium|enhanced/i.test(`${v.voiceURI} ${v.name}`))
+    || voices.find(v => /google/i.test(v.name)) || SITE && voices.find(v => !ROBOT(v)) || voices[0] || null;
 }
 function splitSentences(t) {
   const parts = String(t).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(t)];
@@ -333,7 +337,9 @@ const later = n => Math.max(Date.now(), n + 1);  // con due finestre aperte vinc
 /* Una lettura appartiene al punto in cui è partita (V.own: 'session', 'explain', 'modal'): uscire da lì la ferma.
    Pausa e stop sono diversi: la pausa tiene il segno, lo stop chiude tutto. */
 const V = {own: '', active: false, paused: false, b: null, e: false};  // b: frasi della voce del browser e quella in corso; e: legge Edge
-let bGen = 0, kDone = null, resumeWait = [];
+let bGen = 0, bLate = 0, kDone = null, resumeWait = [];
+const START_MS = 4000;  // nel telefono una frase può non partire mai: la si richiede una volta, poi resta il testo
+const muted = tok => { if (tok !== speakTok) return; stopVoice(); note("L'audio non è partito: forse il browser lo blocca. Tocca «Ripeti» o «Ascolta» per sentire il docente."); };
 const voiceHere = () => $('#modal').hidden ? S.view : 'modal';
 function speak(text, force, own) {
   if ((!S.settings.tts && !force) || !text) return;
@@ -343,22 +349,25 @@ function speak(text, force, own) {
   if (chain.length) kvSpeak(text, chain, tok); else browserSpeak(splitSentences(text), 0, tok);
 }
 function voiceEnd(tok) { if (tok !== speakTok) return; Object.assign(V, {active: false, paused: false, b: null, e: false}); setSpeaking(false); voiceUI(); }
-function browserSpeak(chunks, from, tok) {
+function browserSpeak(chunks, from, tok, again) {
   if (!synth) { voiceEnd(tok); return; }
   const v = pickVoice(), gen = ++bGen;  // una pausa o uno stop cambiano gen: le frasi cancellate non contano più
   V.b = {chunks, i: from};
+  clearTimeout(bLate);
+  if (SITE) bLate = setTimeout(() => { if (gen !== bGen || tok !== speakTok) return; if (again) { muted(tok); return; } bGen++; synth.cancel(); browserSpeak(chunks, from, tok, true); }, START_MS);
   chunks.slice(from).forEach((c, k) => {
     const i = from + k, u = new SpeechSynthesisUtterance(c);
     u.lang = v?.lang || 'it-IT'; if (v) u.voice = v;
     u.rate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
-    u.onstart = () => { if (tok === speakTok && gen === bGen) { V.b.i = i; setSpeaking(true); } };
+    u.onstart = () => { clearTimeout(bLate); if (tok === speakTok && gen === bGen) { V.b.i = i; setSpeaking(true); } };
     if (i === chunks.length - 1) u.onend = u.onerror = () => { if (gen === bGen) voiceEnd(tok); };
+    if (SITE) u.addEventListener?.('error', e => { if (gen === bGen && e.error === 'not-allowed') muted(tok); });
     synth.speak(u);
   });
 }
 function setSpeaking(on) { document.body.classList.toggle('speaking', on); if (!on) $('#ss-stage')?.classList.remove('kv'); stageUpd(); }
 function stopVoice() {
-  speakTok++; bGen++; kvAbort?.abort(); synth?.cancel();
+  speakTok++; bGen++; clearTimeout(bLate); kvAbort?.abort(); synth?.cancel();
   if (V.e) edStop();
   if (kAudio) { kAudio.pause(); kAudio = null; }
   kDone?.(); kDone = null; resumeWait.splice(0).forEach(f => f());
@@ -397,13 +406,14 @@ const kv = {supported: false, ready: false, rtf: null, mb: 0, job: null, pct: 0,
 let kAudio = null, kCtx = null, kAn = null, kvAbort = null;
 const AZV = {isabella: 'Isabella', diego: 'Diego'}, EDV = {...AZV, elsa: 'Elsa', giuseppe: 'Giuseppe'};
 const KOKORO_OF = {isabella: 'sara', elsa: 'sara', diego: 'nicola', giuseppe: 'nicola'};
-const VNAME = {...EDV, sara: 'Sara', nicola: 'Nicola', browser: 'la voce del browser'};
+const VNAME = {...EDV, ...(SITE ? {sara: 'Giulia', nicola: 'Marco', browser: 'la voce del dispositivo'} : {sara: 'Sara', nicola: 'Nicola', browser: 'la voce del browser'})};  // nel sito: Supertonic (sito/voce.js)
+const KV_SLOW = SITE ? 1.1 : 1.5;  // secondi di lavoro per ogni secondo di voce: oltre, tra una frase e l'altra ci sarebbe silenzio
 const azOn = () => !!(S.settings.azureKeySet && S.settings.azureRegion);
 let azDown = '', azUntil = 0;  // Azure in pausa: un minuto se è un intoppo, fino alla prossima apertura se chiave o mese finito
 const azPaused = () => !!azDown && Date.now() < azUntil;
 const ed = {ok: false, down: '', until: 0, fails: 0};  // Edge in pausa: un minuto la prima volta, poi fino alla prossima apertura
 const edPaused = () => !!ed.down && Date.now() < ed.until;
-const kvChoice = () => S.settings.kVoice || (azOn() || ed.ok ? 'isabella' : kv.ready && !(kv.rtf > 1.5) ? 'sara' : 'browser');
+const kvChoice = () => S.settings.kVoice || (azOn() || ed.ok ? 'isabella' : kv.ready && !(kv.rtf > KV_SLOW) ? 'sara' : 'browser');
 function voiceChain() {  // la voce scelta e poi i ripieghi, con il motore che la legge; vuota = voce del browser
   const c = kvChoice(), k = KOKORO_OF[c] || c, out = [];
   if (AZV[c] && azOn() && !azPaused()) out.push({e: 'azure', v: c});
@@ -470,10 +480,20 @@ async function kvFollow(job) {
   if (kv.job) { kv.job = null; kv.err = `Non riesco a seguire il download della voce: riapri ${NAME}.`; kvShow(); }
   kv.following = false;
 }
-function kvWarm() { try { kCtx ??= new (window.AudioContext || window.webkitAudioContext)(); kCtx.resume(); } catch {} }  // dentro un clic: l'audio può partire
+/* Dentro un clic: l'audio può partire. Nel telefono vale solo per l'elemento e per la voce usati in quel momento: si sbloccano qui,
+   con un suono muto, e poi suonano le frasi quando arrivano. */
+const SILENCE = 'UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==';
+let kEl = null, kWired = null;
+function kvWarm() {
+  try { kCtx ??= new (window.AudioContext || window.webkitAudioContext)(); kCtx.resume(); } catch {}
+  if (!SITE || kEl) return;
+  kEl = new Audio(URL.createObjectURL(new Blob([Uint8Array.from(atob(SILENCE), c => c.charCodeAt(0))], {type: 'audio/wav'})));
+  kEl.play().catch(() => {});
+  if (PHONE && synth && !V.active) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
+}
 function kvFetch(text, {e, v: voice}, tok) {
   const az = e === 'azure';
-  const p = fetch(az ? '/api/azure/parla' : '/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
+  const p = net(az ? '/api/azure/parla' : '/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'},
     body: JSON.stringify(az ? {text, voice} : {text, voice, turn: tok}), signal: kvAbort.signal})
     .then(async r => {
       if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error || 'La voce non risponde.'), {code: j.code}); }
@@ -486,10 +506,12 @@ function kvFetch(text, {e, v: voice}, tok) {
 }
 function kvMeter(a) {  // le barre del docente seguono il volume vero della voce
   const pv = $('#ss-stage');
+  if (SITE && PHONE) return;  // passando da qui, su iPhone la voce tace quando il microfono ferma il contesto audio
   if (!pv || kCtx?.state !== 'running' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   try {
     if (!kAn) { kAn = kCtx.createAnalyser(); kAn.fftSize = 512; kAn.connect(kCtx.destination); }
-    kCtx.createMediaElementSource(a).connect(kAn);
+    if (a !== kWired) kCtx.createMediaElementSource(a).connect(kAn);
+    kWired = a;
   } catch { return; }
   const buf = new Float32Array(kAn.fftSize);
   pv.classList.add('kv');
@@ -506,14 +528,16 @@ function kvMeter(a) {  // le barre del docente seguono il volume vero della voce
 function kvPlay(blob, tok) {
   return new Promise(done => {
     if (tok !== speakTok) { done(); return; }
-    const a = new Audio(URL.createObjectURL(blob)); kAudio = a;
+    const a = kEl || new Audio(), url = URL.createObjectURL(blob);
+    a.src = url; kAudio = a;
     a.playbackRate = clamp(Number(S.settings.rate) || 1, 0.7, 1.5);
     kvMeter(a);
-    const end = () => { if (kDone === end) kDone = null; if (kAudio === a) kAudio = null; URL.revokeObjectURL(a.src); done(); };
+    let over = false;  // nel sito l'elemento è sempre lo stesso: quello che succede dopo la fine riguarda la frase dopo
+    const end = () => { if (over) return; over = true; if (kDone === end) kDone = null; if (kAudio === a) kAudio = null; URL.revokeObjectURL(url); done(); };
     kDone = end;  // lo stop conclude la frase; la pausa no
     a.onplaying = () => { if (tok === speakTok) { setSpeaking(true); if (kAn && kCtx?.state === 'running') $('#ss-stage')?.classList.add('kv'); } };  // dopo «Riprendi» il cerchio torna a seguire il volume
     a.onended = a.onerror = end;
-    a.play().catch(() => { if (!V.paused) end(); });
+    a.play().catch(e => { if (over || V.paused) return; if (SITE && e.name === 'NotAllowedError') muted(tok); else end(); });
   });
 }
 const vPost = (path, o, opt) => fetch(path, {method: 'POST', headers: {'X-VV-Token': TOKEN, 'Content-Type': 'application/json'}, body: JSON.stringify(o), ...opt});
@@ -521,7 +545,11 @@ const vPost = (path, o, opt) => fetch(path, {method: 'POST', headers: {'X-VV-Tok
    «ferma» vale per quelle fatte fin lì, anche se arriva in ritardo. */
 let edSeq = Date.now(), edHushed = 0;
 const edStop = () => { edHushed = edSeq; vPost('/api/edge/ferma', {seq: edSeq}, {keepalive: true}).catch(() => {}); };
-const edWarm = force => { if ((force || S.settings.tts) && voiceChain()[0]?.e === 'edge') vPost('/api/edge/pronta', {}).catch(() => {}); };  // Edge si apre mentre l'AI prepara la frase
+const edWarm = force => {  // la voce si apre mentre l'AI prepara la frase
+  const e = (force || S.settings.tts) && voiceChain()[0]?.e;
+  if (e === 'edge') vPost('/api/edge/pronta', {}).catch(() => {});
+  else if (SITE && e === 'kokoro') net('/api/voce/pronta', {method: 'POST'}).catch(() => {});
+};
 async function edSpeak(parts, i, v, tok, done) {  // legge dalla frase i; done(k) a ogni frase finita
   while (i < parts.length) {
     await unpaused(); if (tok !== speakTok) return;
@@ -546,10 +574,18 @@ async function edSpeak(parts, i, v, tok, done) {  // legge dalla frase i; done(k
     if (i < parts.length && edHushed < seq) return;  // non l'ho fermato io: un'altra finestra di Viva voce ha preso la parola
   }
 }
+function bites(text) {  // la voce del sito: pezzi abbastanza lunghi da suonare naturali e abbastanza corti da cominciare presto
+  const out = [''];
+  for (const w of String(text).match(/\S+\s*/g) || []) {
+    const cur = out[out.length - 1];
+    if (cur.length > 140 || cur.length > 50 && /[.!?;:,]\s*$/.test(cur)) out.push(w); else out[out.length - 1] += w;
+  }
+  return out;
+}
 async function kvSpeak(text, chain, tok) {
   // Edge e Azure: frasi fino a 220 caratteri (meno richieste, il piano gratuito di Azure ne ammette 20 al minuto); Kokoro: brevi, parte prima.
   // Mai oltre 400 caratteri: un titolo senza punteggiatura non viene tagliato.
-  const parts = (chain[0].e !== 'kokoro' ? splitSentences(text) : String(text).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(text)])
+  const parts = (chain[0].e !== 'kokoro' ? splitSentences(text) : SITE ? bites(text) : String(text).match(/[^.!?;:]+[.!?;:]*\s*/g) || [String(text)])
     .flatMap(p => p.length > 400 ? p.match(/[\s\S]{1,400}(?:\s|$)|[\s\S]{1,400}/g) : [p]).filter(p => p.trim());
   kvAbort = new AbortController();
   const drop = (c, e) => {  // la voce che non va si salta; Azure ed Edge restano in pausa per un po'
@@ -590,10 +626,13 @@ async function kvSpeak(text, chain, tok) {
 let rec = null, listening = false, wantListen = false, sendAfterStop = false, endWaiters = [];
 /* livello del microfono: distingue «il microfono non sente» da «la dettatura non trascrive» */
 const meter = {stream: null, ctx: null, raf: 0, voiceSince: 0, firstVoiceAt: 0};
-async function meterStart() {
+async function meterStart(keep) {  // keep: registra anche
+  const my = micN;
   try {
-    meter.stream = await navigator.mediaDevices.getUserMedia({audio: true});
-    if (!listening) { meterStop(); return; }
+    const st = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (!listening || my !== micN) { st.getTracks().forEach(t => t.stop()); return; }  // spento, o riacceso, mentre il browser chiedeva il permesso
+    meter.stream = st;
+    if (keep) taker = recorder(st);
     meter.ctx = new (window.AudioContext || window.webkitAudioContext)();
     const an = meter.ctx.createAnalyser();
     an.fftSize = 1024;
@@ -614,7 +653,7 @@ async function meterStart() {
       meter.raf = requestAnimationFrame(tick);
     };
     tick();
-  } catch { /* nessun accesso diretto al microfono: lo segnala la dettatura */ }
+  } catch (e) { if (!meter.stream && my === micN && !dictOn()) micDenied(e.name === 'NotFoundError' ? 'audio-capture' : 'not-allowed'); }  // con la dettatura accesa lo segnala lei
 }
 function meterStop() {
   cancelAnimationFrame(meter.raf);
@@ -624,11 +663,134 @@ function meterStop() {
   const lv = $('#mic-level'); if (lv) lv.style.width = '0';
 }
 const IS_EDGE = /Edg\//.test(navigator.userAgent), IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent);
-const OS_DICTATION = IS_MAC
+const OS_DICTATION = PHONE
+  ? 'oppure tocca la casella della risposta e usa il microfono della tastiera.'
+  : IS_MAC
   ? 'oppure clicca nella casella della risposta e usa la Dettatura del Mac (premi due volte il tasto fn, o il tasto con il microfono).'
   : 'oppure clicca nella casella della risposta e premi il tasto Windows + H: detti con la digitazione vocale di Windows.';
 let dictT = 0, gotText = false, silenceHint = false;
+
+/* Nel sito, dove il browser non sa dettare o la dettatura si blocca, registro la risposta e la trascrivo: con Groq, se lo studente l'ha collegato,
+   o con Whisper nel suo computer (sito/voce.js). Sul PC la registrazione va di pari passo con la dettatura: se lei tace, non si perde niente.
+   Sul telefono il microfono serve uno solo per volta: o la dettatura, o la registrazione. */
+const ANDROID = /Android/.test(navigator.userAgent), STOP_MS = 1600, DEAF_MS = 7000, SILENT_MS = 12000, TALK_MS = 5 * 60000;
+const tr = {supported: false, ready: false, job: null, pct: 0, mb: 0, err: ''};  // Whisper nel computer
+let micN = 0, dictBad = false, soundAt = 0, taker = null, lost = null, writing = false;  // lost: una registrazione non ancora trascritta
+const recWays = () => !SITE || !window.MediaRecorder || !navigator.mediaDevices ? [] : [readyAIs().some(p => p.name === 'groq') && 'groq', tr.ready && 'qui'].filter(Boolean);
+const dictOn = () => !!SR && !dictBad;
+const canMic = () => dictOn() || recWays().length > 0;
+function recorder(stream) {
+  const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported(t));
+  const m = new MediaRecorder(stream, {...(type && {mimeType: type}), audioBitsPerSecond: 48000}), parts = [];
+  m.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  const whole = new Promise(ok => { m.onstop = m.onerror = () => ok(new Blob(parts, {type: m.mimeType || type || 'audio/webm'})); });
+  const long = setTimeout(() => { if (m.state === 'inactive') return; note('Risposta lunga: scrivo quello che hai detto fin qui, poi puoi continuare.'); micStop(false); }, TALK_MS);
+  m.start();
+  return () => { clearTimeout(long); if (m.state !== 'inactive') m.stop(); return whole; };
+}
+async function trLoad() {
+  try { Object.assign(tr, await api('GET', '/api/scritto')); } catch { return; }
+  updSession();  // durante un'interrogazione il microfono compare, o sparisce, subito
+  if (tr.job && !tr.following) trFollow();
+}
+async function trFollow() {
+  tr.following = true;
+  while (tr.job) {
+    await sleep(1000);
+    const st = await api('GET', '/api/jobs/scritto').catch(() => ({}));
+    tr.pct = st.n ? Math.min(99, Math.floor(st.i * 100 / st.n)) : 0;
+    if (st.status !== 'running') { await trLoad(); S.rerenderSettings?.(); } else if ($('#tr-line')) $('#tr-line').textContent = trLine();
+  }
+  tr.following = false;
+}
+const trLine = () => tr.job ? `Scarico: ${tr.pct}%. Intanto puoi usare ${NAME} come sempre.` : tr.err ? tr.err : tr.ready ? 'È nel tuo computer e funziona anche senza rete.'
+  : `Si scarica una volta sola: ${tr.mb} MB. Gratis, senza account, anche senza rete. È meno precisa di Groq: rileggi prima di inviare.`;
+function micSection(st) {
+  if (!SITE) return `<p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : `Questo browser non ha la dettatura: apri ${NAME} con Chrome o Edge.`}</p>`;
+  const groq = recWays()[0] === 'groq', on = dictOn(), start = on ? 'Se si blocca, registro' : 'Registro';
+  return `<p class="small">${on ? 'Parli e il testo compare da solo: ci pensa la dettatura del browser.' : SR ? 'La dettatura di questo browser si è bloccata.' : 'Questo browser non sa dettare.'}
+    ${groq ? `${start} la risposta e la trascrive Groq, con la tua chiave. La registrazione non si conserva.` : tr.ready ? `${start} la risposta e la trascrivo nel tuo computer.`
+      : PHONE ? 'Di riserva puoi collegare Groq, qui sopra, oppure usare il microfono della tastiera.' : 'Di riserva puoi collegare Groq, qui sopra, oppure scaricare la trascrizione.'}</p>
+  ${dictBad ? '<div class="row"><button class="btn sm" type="button" data-act="dictAgain">Riprova la dettatura del browser</button></div>' : ''}
+  ${tr.supported && !PHONE && (tr.ready || tr.job || !groq) ? `<div class="prov"><div class="prov-h"><b>Trascrizione nel computer</b>${tr.ready ? '<span class="pill ok">✓ Scaricata</span>' : '<span class="tag free">gratis</span>'}</div>
+    <p class="small ${tr.err ? 'err-t' : 'mute'}" id="tr-line">${esc(trLine())}</p>
+    <div class="row">${tr.job ? '<button class="btn sm" type="button" data-act="trCancel">Annulla il download</button>' : tr.ready ? `<button class="btn sm" type="button" data-act="trDrop">Togli e libera ${tr.mb} MB</button>`
+      : `<button class="btn sm" type="button" data-act="trGet">${tr.err ? 'Riprova' : `Scarica (${tr.mb} MB)`}</button>`}</div></div>` : ''}`;
+}
+async function pcm(blob) {  // come la vuole Whisper: un canale, 16.000 campioni al secondo
+  const c = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const a = await c.decodeAudioData(await blob.arrayBuffer()), o = new OfflineAudioContext(1, Math.ceil(a.duration * 16000), 16000), s = o.createBufferSource();
+    s.buffer = a; s.connect(o.destination); s.start();
+    return (await o.startRendering()).getChannelData(0);
+  } finally { c.close().catch(() => {}); }
+}
+const kindOf = blob => /mp4/.test(blob.type) ? 'mp4' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
+async function wordsOf(blob) {  // le parole di una registrazione, con il primo modo che risponde
+  let err = {message: "collega Groq nelle Impostazioni."};
+  for (const way of recWays()) {
+    try {
+      const j = way === 'groq' ? await api('POST', `/api/trascrivi?tipo=${kindOf(blob)}&tema=${encodeURIComponent((S.sess?.line || '').slice(0, 400))}`, new Uint8Array(await blob.arrayBuffer()), true)
+        : await api('POST', '/api/scritto/trascrivi', await pcm(blob), true);
+      return j.text;
+    } catch (e) { seen('trascrizione ' + way, e); err = e; }
+  }
+  throw err;
+}
+async function write(blob) {
+  const s = S.sess; writing = true; lost = null; updMic(); updSession();
+  let text = '', err = null;
+  try { text = await wordsOf(blob); } catch (e) { err = e; }
+  writing = false; updMic();
+  if (S.sess !== s) return;
+  if (text) appendAnswer(text);
+  else if (err) { lost = blob; sendAfterStop = false; micHelp(`Non riesco a trascrivere la risposta: ${err.message}`, 'micRewrite'); }
+  else micHelp('Non ho riconosciuto parole. Prova ad avvicinarti al microfono.', 'micAgain');
+  updSession();
+}
+function micHelp(text, again) {  // senza testo si chiude
+  const el = $('#mic-help'); el.hidden = !text;
+  el.innerHTML = text ? `<span>${esc(text)}</span><button class="btn sm" type="button" data-act="${again}">Riprova</button><button class="btn sm" type="button" data-act="micType">Scrivi</button>` : '';
+}
+function micDenied(code) {
+  if (S.sess) setTyping(true);
+  micCut();
+  note(code === 'audio-capture' ? 'Non trovo un microfono collegato: collegane uno o scrivi la risposta.'
+    : PHONE ? "Microfono non consentito: permettilo per questo sito nelle impostazioni del browser, oppure scrivi la risposta."
+    : "Microfono non consentito: permettilo dal lucchetto o dall'icona del microfono del browser, oppure scrivi la risposta.", true);
+}
+/* La dettatura del browser si è bloccata: si passa alla registrazione, o si chiede allo studente. */
+function dictSwap() {
+  dictBad = true; clearInterval(dictT);
+  if (taker) { try { rec?.abort(); } catch {} note('La dettatura del browser non scrive. Continua pure a parlare: registro la risposta e la trascrivo quando finisci.'); return; }
+  micCut();
+  if (recWays().length) { micStart(); note('La dettatura si è bloccata. Ricomincia a parlare: adesso registro la risposta e la trascrivo quando finisci.'); return; }
+  dictBad = false;  // non c'è altro: resta «Riprova»
+  micHelp(PHONE ? 'La dettatura si è bloccata: a volte succede dopo che ha parlato il docente. Riprova, o scrivi con il microfono della tastiera.' : `La dettatura di questo browser non scrive. Riprova, scrivi, ${OS_DICTATION}`, 'micAgain');
+}
+function micCut() {  // ferma tutto e non trascrive
+  micN++; wantListen = listening = sendAfterStop = false; clearInterval(dictT);
+  try { rec?.abort(); } catch {}
+  taker?.(); taker = null; meterStop(); $('#partial').textContent = ''; updMic(); updSession();
+  endWaiters.splice(0).forEach(f => f());
+}
+function micEnd() {  // finito di parlare: la risposta è nella casella, o si trascrive dalla registrazione
+  if (!listening) return;
+  const heard = !!meter.firstVoiceAt || meter.ctx?.state !== 'running', sound = taker?.(), half = $('#partial').textContent;
+  taker = null; listening = false; clearInterval(dictT); meterStop();
+  if (SITE) appendAnswer(half);  // il telefono a volte si ferma senza confermare le ultime parole
+  $('#partial').textContent = ''; updMic(); updSession();
+  const end = () => {
+    endWaiters.splice(0).forEach(f => f());
+    if (sendAfterStop) { sendAfterStop = false; if (S.settings.autoSend && $('#ans').value.trim()) sendAnswer(); }
+  };
+  if (!sound || gotText) { end(); return; }
+  if (!heard) { micHelp('Non ho sentito la tua voce: controlla il microfono.', 'micAgain'); end(); return; }
+  sound.then(write).then(end);
+}
+
 function dictFail(code) {
+  if (SITE) { dictSwap(); return; }
   if (S.sess) setTyping(true);
   clearInterval(dictT);
   wantListen = false;
@@ -638,12 +800,13 @@ function dictFail(code) {
   $('#ans').focus();
 }
 function dictWatch() {
-  const t0 = performance.now();
-  clearInterval(dictT);
+  const t0 = performance.now(), blind = SITE && PHONE;  // sul telefono non c'è il livello: si guarda quello che dice la dettatura
+  clearInterval(dictT); soundAt = 0;
   dictT = setInterval(() => {
     if (!listening) { clearInterval(dictT); return; }
-    const now = performance.now();
-    if (!gotText && meter.firstVoiceAt && now - meter.firstVoiceAt > 7000) { seen('dettatura', 'muta'); dictFail(''); }
+    const now = performance.now(), heardAt = blind ? soundAt : meter.firstVoiceAt;
+    if (!gotText && heardAt && now - heardAt > DEAF_MS) { seen('dettatura', 'muta'); dictFail(''); }
+    else if (blind) { if (!gotText && now - t0 > SILENT_MS && !silenceHint) { silenceHint = true; micHelp('Ti ascolto, ma non mi arrivano parole. Se stai già parlando, la dettatura si è bloccata.', 'micAgain'); } }
     else if (!gotText && meter.stream && !meter.firstVoiceAt && now - t0 > 20000 && !silenceHint) {
       silenceHint = true;
       note(IS_MAC ? 'Non sento la tua voce: controlla il microfono in Impostazioni di Sistema > Suono > Ingresso, e in Privacy e sicurezza > Microfono.'
@@ -651,42 +814,61 @@ function dictWatch() {
     }
   }, 500);
 }
-function micStart() {
-  if (!SR) return;
-  stopVoice();
-  gotText = false; silenceHint = false;
-  rec = new SR(); rec.lang = 'it-IT'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onresult = e => {
-    gotText = true;
+function dictStart() {
+  const my = micN, r = rec = new SR();
+  r.lang = 'it-IT'; r.continuous = !ANDROID; r.interimResults = true; r.maxAlternatives = 1;  // Chrome per Android con «continuous» ripete le parole
+  r.onresult = e => {
+    if (my !== micN) return;
+    gotText = true; micHelp();
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i];
-      if (r.isFinal) appendAnswer(r[0].transcript); else interim += r[0].transcript;
+      const x = e.results[i];
+      if (x.isFinal && !(ANDROID && !x[0].confidence)) appendAnswer(x[0].transcript); else interim += x[0].transcript;
     }
     $('#partial').textContent = interim;
   };
-  rec.onerror = e => {
+  r.onsoundstart = r.onspeechstart = () => { soundAt ||= performance.now(); };
+  let ran = false;
+  r.onerror = e => {
+    if (my !== micN) return;
     if (e.error !== 'aborted' && e.error !== 'no-speech') seen('dettatura', e.error);
-    if (e.error === 'not-allowed') { wantListen = false; if (S.sess) setTyping(true); note('Microfono non consentito: permettilo dal lucchetto o dall\'icona del microfono del browser, oppure scrivi la risposta.', true); }
-    else if (e.error === 'audio-capture') { wantListen = false; if (S.sess) setTyping(true); note('Non trovo un microfono collegato: collegane uno o scrivi la risposta.', true); }
+    if (e.error === 'not-allowed' && ran && SITE) { micEnd(); micHelp('Il browser ha fermato la dettatura: tocca «Riprova» per continuare a parlare.', 'micAgain'); }
+    else if (e.error === 'not-allowed' || e.error === 'audio-capture') micDenied(e.error);
     else if (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') dictFail(e.error === 'network' ? 'servizio non raggiungibile' : e.error);
   };
-  rec.onend = () => {
-    if (wantListen) { try { rec.start(); return; } catch {} }
-    listening = false; clearInterval(dictT); meterStop(); $('#partial').textContent = ''; updMic(); updSession();
-    endWaiters.splice(0).forEach(f => f());
-    if (sendAfterStop) { sendAfterStop = false; if (S.settings.autoSend && $('#ans').value.trim()) sendAnswer(); }
+  r.onend = () => {
+    if (my !== micN || taker && dictBad) return;  // spento, oppure la dettatura si è bloccata e la registrazione va avanti
+    ran = true;
+    if (wantListen) {
+      if (SITE) { appendAnswer($('#partial').textContent); $('#partial').textContent = ''; }
+      try { r.start(); return; } catch {}
+    }
+    micEnd();
   };
-  wantListen = true; listening = true;
-  try { rec.start(); } catch { listening = false; }
-  if (listening) { meterStart(); dictWatch(); }
+  try { r.start(); } catch { listening = false; }
+}
+function micStart() {
+  if (!canMic()) return;
+  stopVoice(); micHelp();
+  gotText = false; silenceHint = false; rec = null; micN++;
+  wantListen = listening = true;
+  if (dictOn()) dictStart();
+  if (listening && !(SITE && PHONE && rec)) meterStart(recWays().length > 0);
+  if (listening && rec) dictWatch();
   updMic(); updSession();
 }
-function micStop(send) { wantListen = false; sendAfterStop = !!send; try { rec?.stop(); } catch {} }
+function micStop(send) {
+  wantListen = false; sendAfterStop = !!send;
+  if (!rec || dictBad) { micEnd(); return; }
+  try { rec.stop(); } catch {}
+  const my = micN;
+  if (SITE) setTimeout(() => { if (my === micN && listening) { try { rec.abort(); } catch {} micEnd(); } }, STOP_MS);  // su iPhone la fine può non arrivare
+}
 function stopAndWait() {
   return new Promise(res => {
-    if (!listening) return res();
-    endWaiters.push(res); micStop(false); setTimeout(res, 1600);
+    if (!listening && !writing) return res();
+    endWaiters.push(res); if (listening) micStop(false);
+    if (!SITE) setTimeout(res, STOP_MS);
   });
 }
 function appendAnswer(t) {
@@ -695,16 +877,16 @@ function appendAnswer(t) {
 }
 function micClick() {
   const s = S.sess;
-  if (!SR || !s || s.status !== 'answer') return;
+  if (!canMic() || !s || s.status !== 'answer' || writing) return;
   if (listening) micStop(true); else micStart();
 }
 function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); document.body.classList.toggle('listening', listening); stageUpd(); }
 /* Palcoscenico dell'interrogazione: chi parla, a chi tocca, cosa succede. Il cerchio segue il volume vero (--lv). */
-const STAGE = {prof: 'Parla il docente', me: 'Ti ascolto', turn: 'Tocca a te', prep: 'Il docente si prepara', eval: 'Sto valutando la risposta', report: 'Preparo il verbale', err: 'Qualcosa si è fermato', idle: ''};
+const STAGE = {prof: 'Parla il docente', me: 'Ti ascolto', write: 'Scrivo la tua risposta', turn: 'Tocca a te', prep: 'Il docente si prepara', eval: 'Sto valutando la risposta', report: 'Preparo il verbale', err: 'Qualcosa si è fermato', idle: ''};
 function stageUpd() {
   const s = S.sess, el = $('#ss-stage'); if (!s || !el) return;
   const st = s.status, k = st === 'error' || st === 'repfail' ? 'err' : st === 'report' ? 'report' : document.body.classList.contains('speaking') ? 'prof'
-    : listening ? 'me' : st === 'answer' ? 'turn' : st === 'thinking' ? (s.turns.length > 1 ? 'eval' : 'prep') : 'idle';
+    : listening ? 'me' : writing ? 'write' : st === 'answer' ? 'turn' : st === 'thinking' ? (s.turns.length > 1 ? 'eval' : 'prep') : 'idle';
   if (el.dataset.s === k) return;
   el.dataset.s = k; el.style.setProperty('--lv', '0'); $('#ss-say').textContent = STAGE[k];
   if (k !== 'prof' && k !== 'prep') $('#ss-say-sr').textContent = STAGE[k];  // a voce lo dice già il docente
@@ -1391,7 +1573,7 @@ async function profTurn() {
     saveCurrent();
     if (s.spoke !== say && S.view === 'session') speak(say, false, 'session');  // uscito? al ritorno «Ripeti la domanda»
     if (data?.fine === true || tooLong(s)) { finish(); return; }
-    if (SR && !$('#ss-me').classList.contains('typing')) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
+    if (canMic() && !$('#ss-me').classList.contains('typing')) $('#mic').focus(); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
     s.status = 'error'; s.off = e?.code === 'offline'; s.err = aiFail(e); updSession();
@@ -1416,7 +1598,8 @@ const REPEAT_RE = new RegExp(String.raw`^(?:(?:mi\s+)?scusi|scusa)?[,.\s]*(?:non
 const REPHRASE_RE = new RegExp(String.raw`^(?:(?:mi\s+)?scusi|scusa)?[,.\s]*(?:come(?:\s+scusi)?|prego|non\s+ho\s+capito(?:\s+la\s+domanda)?|(?:(?:pu[oò]|potrebbe|puoi|potresti)\s+)?(?:riformulare|riformuli|riformula)(?:\s*la\s+domanda)?)${PLEASE}[\s?.!]*$`, 'i');
 async function sendAnswer(kind) {
   const s = S.sess; if (!s || s.status !== 'answer') return;
-  if (listening) await stopAndWait();
+  if (kind && taker) micCut();  // «Non lo so»: quello che si è registrato non serve
+  if (listening || writing) await stopAndWait();
   if (s.status !== 'answer') return;
   const ta = $('#ans'), txt = ta.value.trim();
   // «Può ripetere?» detto a voce: rileggo la domanda senza chiamare l'AI; «Può riformulare?» come il pulsante
@@ -1448,7 +1631,7 @@ const farApart = (a, b) => bandOf(a) !== bandOf(b) || Math.abs(a.voto - b.voto) 
 async function finish() {
   const s = S.sess; if (!s || s.status === 'report') return;
   try { s.ctl?.abort(); } catch {}
-  if (listening) await stopAndWait();
+  if (SITE) micCut(); else if (listening) await stopAndWait();
   const answered = s.items.some(i => i.who === 'stu' && i.kind !== 'rephrase');
   if (!answered) { S.sess = null; clearCurrent(); stopVoice(); go('home'); note('Interrogazione chiusa senza risposte: niente da valutare.'); return; }
   s.status = 'report'; s.err = ''; s.streaming = s.slow = false; updSession();
@@ -1666,7 +1849,8 @@ function micCheck(then) {
     stop(); stopVoice(); const my = gen; tryB.disabled = true;
     heard = said = false; out.textContent = 'Ti ascolto…'; out.className = 'mc-out';
     const bad = txt => { out.textContent = txt; out.className = 'mc-out bad'; };
-    try {
+    const alone = SITE && PHONE && dictOn();  // sul telefono il microfono serve uno solo per volta: qui alla dettatura
+    if (!alone) try {
       const st = await navigator.mediaDevices.getUserMedia({audio: true});
       if (my !== gen) { st.getTracks().forEach(x => x.stop()); return; }  // finestra chiusa o nuova prova nel frattempo
       stream = st;
@@ -1681,8 +1865,20 @@ function micCheck(then) {
       };
       tick();
     } catch { if (my === gen) { release(); bad("Il browser non può usare il microfono: permettilo dall'icona del lucchetto, oppure scrivi le risposte."); } return; }
+    if (SITE && !dictOn() && recWays().length) {
+      const end = recorder(stream);
+      t = setTimeout(async () => {
+        const sound = await end(); release();
+        if (my !== gen) return;
+        out.textContent = 'Scrivo quello che hai detto…';
+        try { const said = await wordsOf(sound); if (my !== gen) return; if (said) { out.textContent = said + ' · Funziona.'; out.className = 'mc-out ok'; } else bad('Non ho riconosciuto parole: prova ad avvicinarti al microfono.'); }
+        catch (e) { if (my === gen) bad(`Non riesco a trascrivere: ${e.message}`); }
+      }, 5000);
+      return;
+    }
     if (!SR) { release(); bad(`Il microfono funziona, ma questo browser non sa dettare. ${OS_DICTATION[0].toUpperCase() + OS_DICTATION.slice(1)}`); return; }
     const rr = r = new SR(); rr.lang = 'it-IT'; rr.interimResults = true; rr.continuous = false;
+    if (alone) rr.onsoundstart = rr.onspeechstart = () => { heard = true; };
     rr.onresult = e => { if (my !== gen) return; said = true; out.textContent = [...e.results].map(x => x[0].transcript).join(' '); out.className = 'mc-out ok'; };
     rr.onerror = e => { if (my === gen && e.error !== 'aborted' && e.error !== 'no-speech') bad(`La dettatura non risponde (${e.error}). ${dictHelp}`); };
     rr.onend = () => {
@@ -1938,6 +2134,8 @@ const PREVIEW = 'Buongiorno, si accomodi. Guardi questo grafico e mi descriva le
 function kvLine() {  // riquadro «Voce anche senza internet»
   if (kv.job) return `Scarico: ${kv.pct}%. Intanto puoi usare ${NAME} come sempre.`;
   if (kv.err) return kv.err;
+  if (SITE) return !kv.ready ? `Giulia e Marco parlano dentro il tuo dispositivo, anche senza rete. Si scaricano una volta sola: ${kv.mb} MB, meglio con il Wi-Fi. Gratis.`
+    : kv.rtf > KV_SLOW ? "È qui, ma questo dispositivo è lento: tra una frase e l'altra il docente farebbe delle pause. Per questo parte la voce del dispositivo; se vuoi, sceglila lo stesso." : 'È nel tuo dispositivo e funziona anche senza rete.';
   if (kv.ready) return kv.rtf > 1.5 ? "È su questo computer, ma qui è lenta: tra una frase e l'altra il docente può fare delle pause." : 'È già su questo computer.';
   return `Sara e Nicola parlano anche senza internet. Si scaricano una volta sola: ${kv.mb} MB.`;
 }
@@ -1946,12 +2144,30 @@ function voiceLine() {  // cosa succede con la voce scelta
   if (EDV[c] && !ed.ok && !(AZV[c] && azOn())) return `${VNAME[c]} ${ed.job ? 'si sta preparando' : "parla con Microsoft Edge, che qui non c'è"}: per ora parla ${now}.`;
   if (AZV[c] && azOn() && azPaused()) return first?.e === 'edge' ? `${azDown} Intanto ${now} parla con Microsoft Edge.` : `${azDown} Per ora parla ${now}.`;
   if (EDV[c] && first?.v !== c) return `${ed.down} Per ora parla ${now}.`;
-  if ((c === 'sara' || c === 'nicola') && !kv.ready) return `Finché non scarichi Sara e Nicola parla ${now}.`;
+  if ((c === 'sara' || c === 'nicola') && !kv.ready) return `Finché non scarichi ${VNAME.sara} e ${VNAME.nicola} parla ${now}.`;
   return '';
 }
-const vOpt = (k, sub) => `<button type="button" class="ai-opt" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}"><b>${k === 'browser' ? 'Browser' : VNAME[k]}</b><span class="small${/^✓/.test(sub) ? ' ok-t' : ''}">${sub}</span></button>`;
+const vOpt = (k, sub) => `<button type="button" class="ai-opt" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}"><b>${k !== 'browser' ? VNAME[k] : SITE ? 'Dispositivo' : 'Browser'}</b><span class="small${/^✓/.test(sub) ? ' ok-t' : ''}">${sub}</span></button>`;
 const EDGE_PAGE = 'https://www.microsoft.com/edge/download';
+const kvOffer = () => kv.supported && !kv.ready && !voices.some(NATURAL);  // in Edge ci sono già le voci naturali di Microsoft: niente da scaricare
+function voiceSite(st) {
+  const vl = voiceLine(), sub = kv.ready ? '✓ naturale' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare', own = kv.supported && (kv.ready || kv.job || kvOffer());
+  return `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
+  ${own ? `<div class="ai-pick" role="group" aria-label="Voce del docente">${vOpt('sara', sub)}${vOpt('nicola', sub)}${vOpt('browser', synth ? 'sempre pronta' : 'non disponibile')}</div>
+  ${vl ? `<p class="small mute" role="status">${esc(vl)}</p>` : ''}
+  <div class="prov"><div class="prov-h"><b>Voce naturale</b>${kv.ready ? '<span class="pill ok">✓ Scaricata</span>' : '<span class="tag free">gratis</span>'}</div>
+    <p class="small ${kv.err ? 'err-t' : 'mute'}" id="kv-line">${esc(kvLine())}</p>
+    <div class="row">${kv.job ? '<button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button>'
+      : kv.ready ? `<button class="btn sm" type="button" data-act="kvDrop">Togli e libera ${kv.mb} MB</button>`
+      : `<button class="btn sm pri" type="button" data-act="kvGet">${kv.err ? 'Riprova' : `Scarica (${kv.mb} MB)`}</button>`}</div></div>`
+    : voices.some(NATURAL) ? '<p class="small mute">In Edge il docente parla con le voci naturali di Microsoft, gratis e senza account. Quello che dice passa dai server di Microsoft, le tue risposte no.</p>' : ''}
+  <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
+  ${kvChoice() === 'browser' || !kv.ready ? '<label>Voce italiana del dispositivo<select id="st-voice"></select></label>' : ''}
+  <div class="row">${vctl('modal', 'Ascolta', 'btn sm', 'st-vc')}</div>
+  <p class="small mute">Sono voci sintetiche, generate da un'AI.${PHONE ? ' Se non senti niente, controlla il volume e la modalità silenziosa.' : ''}</p>`;
+}
 function voiceSection(st) {
+  if (SITE) return voiceSite(st);
   const ko = kv.ready ? '✓ anche offline' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare', vl = voiceLine();
   const nat = k => ed.ok || (AZV[k] && azOn()) ? ((!ed.ok || edPaused()) && !(AZV[k] && azOn() && !azPaused()) ? 'in pausa' : '✓ naturale') : ed.job ? 'in arrivo' : ed.can ? 'da preparare' : 'serve Edge';
   return `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
@@ -2139,7 +2355,7 @@ async function modalSettings(refresh) {
   <h3>Voce del docente</h3>
   ${voiceSection(st)}
   <h3>Microfono</h3>
-  <p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : `Questo browser non ha la dettatura: apri ${NAME} con Chrome o Edge.`}</p>
+  ${micSection(st)}
   <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>
   <h3>Ritmo predefinito del docente</h3>
   <label class="sr" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
@@ -2237,7 +2453,7 @@ function go(v, arg) {
   if (v !== 'explain') S.subjY = null; else if (S.view !== 'explain') S.subjY = S.view === 'subject' ? scrollY : null;
   if (v === 'subject' && !back) { refold(); S.find = ''; S.matsOpen = null; $('#v-subject').dataset.sid = ''; }
   // si lascia questo punto: la voce si ferma (non se si ridisegna la stessa schermata, né quando il verbale arriva da solo)
-  if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (listening) micStop(false); }
+  if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (SITE) micCut(); else if (listening) micStop(false); }
   if (v === 'subject' && arg) S.subj = arg;
   if (v === 'report' && arg) S.rep = arg;
   S.view = v;
@@ -2773,11 +2989,13 @@ function updSession() {
   const m = MODES[s.cfg.mode], st = s.status, can = st === 'answer';
   $('#ss-title').textContent = s.subjectName + ' · ' + m.name;
   $('#ss-prog').textContent = `Domanda ${Math.min(s.principale, s.cfg.n)} di ${s.cfg.n}`;
-  ['#send', '#idk', '#rephrase'].forEach(q => { $(q).disabled = !can; });
-  $('#mic').hidden = !SR; $('#mic').disabled = !can;
-  if (!SR && !$('#ss-me').classList.contains('typing')) setTyping(true);  // senza dettatura si scrive: niente microfono grande
-  $('#ss-type').hidden = !SR;
-  $('#mic-l').textContent = !SR ? '' : can ? (listening ? 'Ti ascolto. Tocca per finire' : 'Tocca per rispondere') : st === 'thinking' ? 'Ascolta il docente' : '';
+  const voice = canMic();
+  ['#send', '#idk', '#rephrase'].forEach(q => { $(q).disabled = !can || writing; });
+  $('#mic').hidden = !voice; $('#mic').disabled = !can || writing;
+  if (!voice && !$('#ss-me').classList.contains('typing')) setTyping(true);  // senza dettatura si scrive: niente microfono grande
+  $('#ss-type').hidden = !voice;
+  if (!can) micHelp();
+  $('#mic-l').textContent = !voice ? '' : writing ? 'Scrivo la tua risposta…' : can ? (listening ? 'Ti ascolto. Tocca per finire' : 'Tocca per rispondere') : st === 'thinking' ? 'Ascolta il docente' : '';
   $('#ss-state').textContent = st === 'thinking' ? (s.streaming ? 'Il docente sta parlando…' : 'Il docente sta pensando…') : st === 'answer' ? (listening ? 'Ti ascolto…' : 'Tocca a te') : st === 'report' ? 'Verbale in preparazione…' : '';
   $('#ss-wait').textContent = s.slow && !s.streaming && (st === 'thinking' || st === 'report') ? `Ci mette più del solito. Se non risponde, ${readyAIs().length > 1 ? "passo da solo a un'altra AI" : 'te lo dico tra poco'}.` : '';
   $('#ss-err').hidden = !(st === 'error' || st === 'repfail');
@@ -2789,7 +3007,9 @@ function updSession() {
   $('#ss-end').disabled = st === 'report';
   $('#ss-voice').hidden = $('#ss-vc').hidden = !synth && !voiceChain().length;
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
-  $('#ss-hint').textContent = SR ? 'Spazio accende e spegne il microfono' + (S.settings.autoSend ? ': quando lo spegni, la risposta parte da sola' : '') + '. Ctrl+Invio invia.' : 'La dettatura funziona in Chrome. Ctrl+Invio invia.';
+  $('#ss-hint').textContent = PHONE ? (voice ? (S.settings.autoSend ? 'Quando spegni il microfono la risposta parte da sola.' : '') : 'Per dettare tocca la casella e usa il microfono della tastiera.')
+    : voice ? 'Spazio accende e spegne il microfono' + (S.settings.autoSend ? ': quando lo spegni, la risposta parte da sola' : '') + '. Ctrl+Invio invia.'
+    : SITE ? 'Questo browser non sa dettare. Per rispondere a voce usa Chrome, oppure guarda «Microfono» nelle Impostazioni.' : 'La dettatura funziona in Chrome. Ctrl+Invio invia.';
   $('.prof').classList.toggle('busy', st === 'thinking' || st === 'report');
   stageUpd();
 }
@@ -3297,8 +3517,16 @@ const ACT = {
     try { azSync(await api('PUT', '/api/settings', {azureKey: null, azureRegion: null})); } catch (e) { note(e.message, true); return; }
     S.rerenderSettings?.();
   },
+  micAgain: () => { if (dictOn() && recWays().length) dictBad = true; if (listening) micCut(); micStart(); },
+  micType: () => { micCut(); micHelp(); setTyping(true); },
+  dictAgain: () => { dictBad = false; S.rerenderSettings?.(); },
+  trGet: async () => { tr.err = ''; await api('POST', '/api/scritto/install').catch(() => {}); await trLoad(); S.rerenderSettings?.(); },
+  trCancel: () => { api('POST', '/api/jobs/scritto/cancel').catch(() => {}); },
+  trDrop: async () => { await api('POST', '/api/scritto/togli').catch(() => {}); await trLoad(); S.rerenderSettings?.(); },
+  micRewrite: () => { const b = lost; micHelp(); if (b) write(b); },
   kvGet: () => kvInstall(),
   kvCancel: () => { if (kv.job) api('POST', `/api/jobs/${kv.job}/cancel`).catch(() => {}); },
+  kvDrop: async () => { stopVoice(); await api('POST', '/api/voce/togli').catch(() => {}); await kvLoad(); S.rerenderSettings?.(); },
   hideDays: () => { saveSettings({hideDays: true}, true); renderHome(); },
   openRep: (b, id) => { const d = S.sessions.get(id); if (d) go('report', d); },
   gapsQuick: (b, id) => { const ids = topicsOf(id).filter(t => t.gaps?.length).sort((x, y) => (x.mastery || 0) - (y.mastery || 0)).map(t => t.id).slice(0, 5); if (ids.length) quick(id, 'lacune', ids); },
@@ -3490,7 +3718,7 @@ async function orBack({state, code}) {
   const c = S.prov?.providers.find(p => p.name === 'openrouter');
   if (c?.ready) note('OpenRouter collegato: puoi farti interrogare.'); else note(c?.loginError || c?.detail || 'Collegamento scaduto: premi di nuovo «Collega OpenRouter».', true);
 }
-if (SITE) SITE.app = {S, ACT, saveSettings};  // per gli avvisi di sito/pagina.js
+if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer};  // per gli avvisi di sito/pagina.js
 (async () => {
   go('home');
   while (!S.loaded) try { await loadState(); }
@@ -3499,7 +3727,8 @@ if (SITE) SITE.app = {S, ACT, saveSettings};  // per gli avvisi di sito/pagina.j
     note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true;
   }
   schedule();
-  if (!SITE) kvLoad();
+  kvLoad();
+  if (SITE) trLoad();
   if (SITE?.ritorno) await orBack(SITE.ritorno); else await refreshProviders(false);
   schedule();
   followRunning();

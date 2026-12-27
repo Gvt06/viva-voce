@@ -3,7 +3,7 @@
    Un file si usa solo se è quello previsto (impronta): due versioni del sito non si mescolano mai. */
 importScripts('db.js');
 const FILES = {}, CORE = [];  // li scrive costruisci.py. FILES: percorso → impronta ('' è la pagina). CORE: le librerie che servono sempre
-const HEAVY = /^(py|voce|scritto)\//;  // si tengono quando servono la prima volta
+const HEAVY = /^(py|ort|voce|scritto)\//;  // si tengono quando servono la prima volta
 const HERE = new URL('./', location.href), STORE = 'vivavoce';
 const key = path => new URL(`${path}?${FILES[path]}`, HERE).href;
 
@@ -18,7 +18,7 @@ const have = async path => await (await caches.open(STORE)).match(key(path)) || 
 
 oninstall = e => e.waitUntil((async () => {
   const had = new Set((await (await caches.open(STORE)).keys()).map(r => decodeURIComponent(new URL(r.url).pathname.slice(HERE.pathname.length))));
-  await Promise.all(Object.keys(FILES).filter(p => !HEAVY.test(p) || had.has(p)).map(have));
+  await Promise.all(Object.keys(FILES).filter(p => !HEAVY.test(p) || p.startsWith('py/') && had.has(p)).map(have));
 })());
 onactivate = e => e.waitUntil((async () => {
   const c = await caches.open(STORE), good = new Set(Object.keys(FILES).map(key));

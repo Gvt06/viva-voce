@@ -35,6 +35,7 @@ from .voce import Voce
 WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "web"
 FIG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
 MAX_UPLOAD = 300 * 1024 * 1024
+SOUND_MAX = 24 * 1024 * 1024  # Groq gratuito accetta registrazioni fino a 25 MB
 COPY_MAX = 1024 * 1024 * 1024  # una copia di tutto, con i grafici di tante materie
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
@@ -1353,7 +1354,7 @@ def make_handler(app: App):
                 patch = self._jbody() or {}
                 allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                            "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates", "homeTold"}  # mai percorsi di programmi dal client
+                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates", "homeTold", "voiceTold"}  # mai percorsi di programmi dal client
                 for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                     v = patch.get(k)
                     if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
@@ -1478,6 +1479,10 @@ def make_handler(app: App):
                 return self._json({"ok": True})
             if path == "/api/ai":
                 return await self._ai(self._jbody() or {})
+            if path == "/api/trascrivi":  # una risposta registrata: la registrazione non si conserva
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                text = await app.router.groq.transcribe(self._body(SOUND_MAX), q.get("tipo", [""])[0], q.get("tema", [""])[0])
+                return self._json({"text": text})
             if path == "/api/novita":  # «Più tardi»
                 self._body()
                 novita.later(app.store)

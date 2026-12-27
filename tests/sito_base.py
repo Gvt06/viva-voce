@@ -42,10 +42,15 @@ class Seen(servi.Handler):
 
 
 @contextmanager
-def site():
-    """(indirizzo dell'app, cartella del sito): si può cambiare un file per simulare un guasto."""
+def site(packs: dict | None = None, swap: dict | None = None):
+    """(indirizzo dell'app, cartella del sito): si può cambiare un file per simulare un guasto. packs: i pacchetti facoltativi, di solito finti;
+    swap: file del sito da sostituire (nome → testo), per esempio l'aiutante della voce."""
     tmp = Path(tempfile.mkdtemp(prefix="vv-sito-"))
-    out = costruisci.build(tmp / "sito")
+    out = costruisci.build(tmp / "sito", packs or {})
+    for name, text in (swap or {}).items():
+        (out / "app" / name).write_text(text, "utf-8")
+    if swap:
+        costruisci.worker(out / "app")
     h = out / "_headers"  # le AI finte stanno su questo computer: solo nei collaudi la pagina può chiamarle
     h.write_text(re.sub(r"connect-src 'self'", "connect-src 'self' http://127.0.0.1:*", h.read_text("utf-8")), "utf-8")
     srv = servi.serve(out, handler=Seen)

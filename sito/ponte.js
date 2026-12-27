@@ -72,5 +72,5 @@
     },
     kept: key => worker ? DB.get('arrivi', key).then(Boolean, () => false) : false
   };
-  window.VV_NET = ask;
+  window.VV_NET = async (path, o) => await window.VV_SITE.mine(path, o) || ask(path, o);  // voce e trascrizione rispondono da voce.js
 })();

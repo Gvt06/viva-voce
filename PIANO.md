@@ -98,7 +98,7 @@ Provati su Chromium, WebKit (il motore di Safari) e Firefox, con slide, testo, W
 
 ### A che punto è
 
-Fatto e provato su Chromium, WebKit e Firefox:
+Fatto. Tutto provato almeno una volta; dopo le ultime modifiche va rilanciato quello scritto in «Da rilanciare»:
 
 - **Dati** (`tests/sito_dati.py`): ogni scrittura confermata resta anche se la pagina si chiude di colpo; spazio finito senza dati a metà.
 - **Lettura dei file:** i file scelti si mettono da parte tutti subito. Se la pagina si chiude la lettura riprende dall'ultima pagina, da sola; dopo tre blocchi nello stesso punto il file si lascia perdere e lo si dice.
@@ -110,6 +110,17 @@ Fatto e provato su Chromium, WebKit e Firefox:
 - **Copie** (`vv/copia.py`, `tests/test_copia.py`, `tests/sito_copia.py`): lo stesso file per programma e sito.
 
 Scelte sulle copie: caricarne una **aggiunge e non toglie niente**. Di un file vale l'analisi più recente, di un argomento il progresso più recente, i verbali si uniscono. Quello che era stato eliminato qui, se nella copia c'è, torna. Entrano solo cinque impostazioni elencate per nome: mai chiavi, accessi, cartelle o file originali. Prima di scrivere si ricontrolla tutto il file.
+
+- **Voce del docente** (`sito/voce.js`, `tests/sito_voce.py`): in Edge le voci naturali del browser; altrove Supertonic, 103 MB, proposta una volta sola e scaricata solo se lo studente accetta (Giulia e Marco); altrimenti quella del dispositivo. Non si usa da sola se è lenta, si spegne dopo due blocchi della pagina, si toglie con un clic.
+- **Risposte a voce** (`web/app.js`, `vv/gratuite.py` `transcribe`, `tests/test_trascrivi.py`, `tests/sito_microfono.py`): dettatura del browser; sul PC intanto si registra, così se la dettatura tace non si perde niente e trascrive Groq, o Whisper nel computer (78 MB, solo PC). Sul telefono il microfono serve uno solo per volta. Se si blocca: «Riprova» e «Scrivi». Il docente tace prima che si ascolti. La trascrizione riceve come aiuto solo la domanda, mai i punti attesi. Solo nel sito: nel programma per PC non cambia niente.
+
+**Da rilanciare** prima di chiudere la tappa (in Safari di prova il microfono non c'è: solo la parte «telefono»):
+- `sito_microfono.py` in Firefox; `sito_voce.py scarico` in WebKit e Firefox; `voce_vera.py firefox`;
+- `sito_dati.py`: `ripresa` (riscritta), `chiusure`, `lettura` nei tre browser, `spazio` in WebKit e Firefox; `sito_ai.py` nei tre; `sito_uso.py` in WebKit e Firefox;
+- `sito_pagina.py`: `rete` in Chromium e Firefox, `schede` e `avvisi` in WebKit e Firefox, `versione` in Chromium; `sito_copia.py firefox guasti`;
+- la suite completa dell'app.
+
+**Manca ancora nella tappa 2:** link Google nel sito; Impostazioni del sito senza «Chiudi» e senza la riga degli aggiornamenti; aspetto da telefono (skill di grafica) e guardare le schermate; licenze di terzi; collaudi del sito in `run_all.py` e su GitHub; spazio finito mentre si legge un file; revisione del codice e della sicurezza; CLAUDE.md e README. Poi le tappe 3 e 4. Richieste vere alle AI usate: 0 di 10.
 
 ### Misure e prove fatte
 

@@ -39,7 +39,8 @@ GREZZO = "RAGIONAMENTO: lo studente comincia ora. Devo salutarlo e fargli la pri
 
 def make(key: str, models: list[str]):
     # meta: {modello: altri campi dell'elenco}; vieta: l'account non permette i modelli gratuiti che si addestrano; keys: quante volte si è letto /key
-    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}, "vieta": False, "keys": 0, "asks": [], "paths": [], "wait": 0}
+    state = {"mode": "ok", "calls": [], "per": {}, "key": key, "logins": {}, "meta": {}, "vieta": False, "keys": 0, "asks": [], "paths": [], "wait": 0,
+             "heard": [], "said": [(" Il ciclo cardiaco comincia con la sistole atriale.", 0.01, -0.2)]}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -99,10 +100,31 @@ def make(key: str, models: list[str]):
                     return
                 self._json(200, {"data": [{"id": m, **state["meta"].get(m, {})} for m in models]})
 
+        def _listen(self, raw):
+            """La trascrizione di Groq: un modulo con più campi, tra cui la registrazione."""
+            if not self._auth():
+                return
+            mark, got = self.headers["Content-Type"].split("boundary=")[1].encode(), {}
+            for piece in raw.split(b"--" + mark)[1:-1]:
+                head, _, value = piece[2:-2].partition(b"\r\n\r\n")
+                got[head.split(b'name="')[1].split(b'"')[0].decode()] = (head.decode(), value)
+            text = {k: v.decode() for k, (_, v) in got.items() if k != "file"}
+            state["heard"].append({**text, "file": got["file"][1], "head": got["file"][0]})
+            mode = state["mode"] if state["mode"] != "ok" else state["per"].get(text["model"], "ok")
+            if mode in ERR:
+                return self._json(*ERR[mode])
+            time.sleep(state["wait"])
+            said = state["said"]  # (parole, quanto è probabile che lì non parli nessuno, quanto è sicuro)
+            return self._json(200, {"text": " ".join(t for t, *_ in said), "language": "Italian",
+                                    "segments": [{"text": t, "no_speech_prob": n, "avg_logprob": p} for t, n, p in said]})
+
         def do_POST(self):
             state["paths"].append(self.path)
             n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(n) or b"{}")
+            raw = self.rfile.read(n)
+            if self.path.endswith("/audio/transcriptions"):
+                return self._listen(raw)
+            body = json.loads(raw or b"{}")
             if self.path.endswith("/auth/keys"):
                 q = state["logins"].pop(body.get("code"), None)
                 want = base64.urlsafe_b64encode(hashlib.sha256(str(body.get("code_verifier")).encode()).digest()).decode().rstrip("=")

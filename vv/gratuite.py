@@ -478,6 +478,40 @@ class Groq(Compat):
             raise AIError("too_large", "Testo troppo lungo per Groq gratuito.")
         return await super().complete(system, messages, **kw)
 
+    # ---------------------------------------------------------------- dalla voce al testo
+    EARS = ("whisper-large-v3-turbo", "whisper-large-v3")  # gratis per ognuno: 100 registrazioni e 2 ore al giorno (console.groq.com/docs/rate-limits)
+    SOUNDS = ("webm", "mp4", "ogg", "wav")
+
+    async def transcribe(self, sound: bytes, kind: str, about: str = "") -> str:
+        """Le parole di una risposta registrata. about: la domanda del docente, perché scriva bene i termini di cui si parla."""
+        if kind not in self.SOUNDS or not sound:
+            raise ValueError("Registrazione non valida.")
+        if not self.key():
+            raise AIError("not_configured", "Collega Groq nelle Impostazioni.")
+        for model in self.EARS:
+            try:
+                return await self._listen(model, sound, kind, about)
+            except AIError as e:
+                if e.code not in ("rate_limited", "bad_model", "upstream") or model == self.EARS[-1]:
+                    raise
+        raise AssertionError  # pragma: no cover
+
+    async def _listen(self, model: str, sound: bytes, kind: str, about: str) -> str:
+        fields = {"model": model, "language": "it", "temperature": "0", "response_format": "verbose_json", "prompt": " ".join(about.split())[:400]}
+        mark = secrets.token_hex(16)
+        part = f"--{mark}\r\nContent-Disposition: form-data; name="
+        form = [f'{part}"{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items() if v]
+        form += [f'{part}"file"; filename="risposta.{kind}"\r\nContent-Type: audio/{kind}\r\n\r\n'.encode(), sound, f"\r\n--{mark}--\r\n".encode()]
+        req = urllib.request.Request(f"{self.base}/audio/transcriptions", data=b"".join(form), method="POST",
+                                     headers={"Content-Type": f"multipart/form-data; boundary={mark}", "Authorization": f"Bearer {self.key()}", "User-Agent": "VivaVoce"})
+        try:
+            d = json.loads(await attesa.read(await self._open(req, 45)))
+        except (OSError, http.client.HTTPException, ValueError):  # caduta la rete a metà, o una pagina della rete al posto della risposta
+            raise AIError("offline", "La trascrizione si è interrotta: controlla la connessione e riprova.") from None
+        # dove non parla nessuno il modello inventa («Grazie», «Sottotitoli a cura di…»): è la regola di Whisper per riconoscerlo
+        said = [s for s in d.get("segments") or [] if not (s.get("no_speech_prob", 0) > 0.6 and s.get("avg_logprob", 0) < -1)]
+        return " ".join("".join(str(s.get("text") or "") for s in said).split())
+
 
 class OpenRouter(Compat):
     """Modelli «:free»: 50 richieste al giorno (1.000 per chi ha comprato almeno 10 crediti) e 20 al minuto; il giorno ricomincia a

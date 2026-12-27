@@ -19,6 +19,9 @@
     icona: [() => IOS && !HOME && !is.dentro && app()?.S.loaded && !app().S.settings.homeTold && !app().S.subjects.size,
       `<b>Prima di iniziare, metti ${NAME} sulla schermata Home.</b> Tocca Condividi <span aria-hidden="true">(il quadrato con la freccia)</span>, poi «Aggiungi alla schermata Home», e apri ${NAME} da lì. Altrimenti Safari può cancellare le tue materie dopo 7 giorni senza uso.`,
       '', null, 'Continua in Safari'],
+    voce: [() => { const a = app(); return a?.S.topics.size && !a.S.sess && !a.S.job && a.S.settings.tts && !a.S.settings.voiceTold && !a.kv.job && !a.kv.err && a.kvOffer(); },
+      () => `<b>Vuoi una voce più naturale per il docente?</b> Si scarica una volta sola, ${app().kv.mb} MB: meglio con il Wi-Fi. Poi funziona anche senza rete.`,
+      'Scarica', () => { app().saveSettings({voiceTold: true}, true); app().ACT.kvGet(); draw(); }, 'No, va bene così'],
     lento: [() => is.lento, `<b>Preparo ${NAME}…</b> La prima volta scarica circa 6 MB. Poi parte subito, anche senza rete.`]
   };
   async function copyOrOpen(b) {
@@ -37,7 +40,7 @@
     if (name === shown) return;
     shown = name;
     const [, text, yes, , no] = BANDS[name] || [];
-    box.innerHTML = name ? `<section class="band resume"><div class="wrap"><p>${text}</p><div class="row">${yes ? `<button class="btn pri" type="button" data-si>${yes}</button>` : ''}${no ? `<button class="btn" type="button" data-no>${no}</button>` : ''}</div></div></section>` : '';
+    box.innerHTML = name ? `<section class="band resume"><div class="wrap"><p>${typeof text === 'function' ? text() : text}</p><div class="row">${yes ? `<button class="btn pri" type="button" data-si>${yes}</button>` : ''}${no ? `<button class="btn" type="button" data-no>${no}</button>` : ''}</div></div></section>` : '';
   }
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -45,6 +48,7 @@
     if (shown === 'nuova') waiting = null;
     if (shown === 'dentro') is.dentroNo = true;
     if (shown === 'icona') app().saveSettings({homeTold: true}, true);
+    if (shown === 'voce') app().saveSettings({voiceTold: true}, true);
     draw();
   });
 
