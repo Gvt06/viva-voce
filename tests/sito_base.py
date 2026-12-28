@@ -101,7 +101,13 @@ def browser(name: str = "chromium", **opts):
         ctx = getattr(pw, name).launch_persistent_context(tmp, **opts)
         ctx.set_default_timeout(90000)
         said: list[str] = []
-        ctx.on("console", lambda m: said.append(f"{m.type}: {m.text[:300]}") if m.type in ("error", "warning") else None)
+
+        def hear(m):
+            if m.type in ("error", "warning"):
+                said.append(f"{m.type}: {m.text[:300]}")
+            if m.text.startswith("nucleo"):  # l'aiutante è caduto o non è partito, e riparte da solo: non è un errore, ma si vuole sapere
+                print("  nota:", m.text[:300], flush=True)
+        ctx.on("console", hear)
         try:
             yield ctx
         except Exception:  # che cosa si vedeva quando la prova si è fermata, e che cosa aveva detto il browser
