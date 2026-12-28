@@ -80,14 +80,20 @@
   const SW = navigator.serviceWorker;
   async function stay() {
     if (!SW) return;
-    const old = !!SW.controller;
+    const old = !!SW.controller, offer = w => { if (w && old) { waiting = w; draw(); } };
     SW.addEventListener('controllerchange', () => { if (old && !app()?.S.sess) location.reload(); });
+    keep(4000, offer);
+    (await SW.ready).active.postMessage('tieni');
+  }
+  /* L'aiutante si installa solo se arrivano tutti i file: se la rete ne perde uno si riprova da soli, sempre più di rado. */
+  async function keep(pause, offer) {
+    const again = () => { if (pause < 300000) setTimeout(keep, pause, pause * 2, offer); };
     try {
-      const reg = await SW.register('sw.js'), offer = w => { if (w && old) { waiting = w; draw(); } };
-      offer(reg.waiting);
-      reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
-      (await SW.ready).active.postMessage('tieni');
-    } catch (e) { console.warn('service worker', e.name); }  // in incognito può mancare: il sito va lo stesso
+      const reg = await SW.register('sw.js');
+      const moved = ({target: w}) => { if (w.state === 'installed') offer(w); if (w.state === 'redundant' && !reg.active) again(); };
+      const look = () => reg.installing?.addEventListener('statechange', moved);
+      offer(reg.waiting); look(); reg.addEventListener('updatefound', look);
+    } catch (e) { console.warn('service worker', e.name); again(); }  // in incognito può mancare: il sito va lo stesso
   }
 
   /* I grafici li dà il service worker; dove non c'è, si prendono qui dall'archivio. */

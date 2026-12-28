@@ -1,7 +1,7 @@
 """La pagina del sito: si apre anche senza rete, i grafici non passano dalla rete, una versione nuova si propone e non si mescola con la vecchia,
 due schede non lavorano insieme, e gli avvisi per spazio finito, Instagram e iPhone.
 Uso: python tests/sito_pagina.py [chromium|webkit|firefox] [rete|versione|schede|avvisi]"""
-from sito_base import DOWN, PATHS, ROOT, browser, call, costruisci, end, ok, site, until, upload, watch  # per primo: importa isola
+from sito_base import DOWN, LOST, PATHS, ROOT, browser, call, costruisci, end, helped, ok, site, until, upload, watch  # per primo: importa isola
 import json
 import sys
 
@@ -17,8 +17,12 @@ home = lambda page: page.wait_for_selector("#v-home .band.wine")
 
 
 def offline(ctx, page, url, out):
+    LOST.add("icona-piena.png")  # la chiede solo l'aiutante, mentre si installa
     page.goto(url)
     home(page)
+    until(lambda: not LOST, "l'aiutante comincia a installarsi")
+    helped(page, 25)
+    ok(True, "se un file si perde, l'uso senza rete si prepara lo stesso poco dopo")
     until(lambda: any("pyodide.asm.wasm" in k for k in kept(page)), "le librerie restano nel dispositivo")
     ok(not any(".whl" in k for k in kept(page)), "il lettore dei PDF non si scarica finché non serve")
     call(page, "PUT", "/api/doc/subjects/s1", BASE)

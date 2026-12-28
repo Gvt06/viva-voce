@@ -500,6 +500,7 @@ class Router:
         self.openrouter = OpenRouter(settings)
         self.by_name = {p.name: p for p in (self.claude, self.chatgpt, self.gemini, self.groq, self.openrouter)}
         self._down: dict[str, float] = {}  # fornitori in fondo alla fila, fino a quando
+        self._woken: dict[str, float] = {}  # quando lo studente ha scelto ognuno, l'ultima volta
 
     async def statuses(self, refresh: bool = False) -> dict:
         async def one(p) -> dict:
@@ -534,6 +535,7 @@ class Router:
     def wake(self, name) -> None:
         """Scelta a mano: si prova subito, anche se poco fa non rispondeva."""
         self._down.pop(name, None)
+        self._woken[name] = time.time()
 
     def pick(self, tier: str = "quick"):
         return next(self.chain(tier=tier), None)
@@ -578,7 +580,7 @@ class Router:
                     e.message = f"{p.label} non ha dato una risposta leggibile: riprova."
                 log_fail(p.label, e)
                 errs[p.name] = e
-                if e.day or e.code in TIRED:
+                if (e.day or e.code in TIRED) and self._woken.get(p.name, 0) <= t0:  # una domanda partita prima della scelta non la annulla
                     self._down[p.name] = time.time() + (min(e.wait or 3600, 3600) if e.day else TIRED[e.code])
         if not errs:
             raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")

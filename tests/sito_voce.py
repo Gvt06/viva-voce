@@ -1,6 +1,6 @@
 """La voce del docente nel sito: un pacchetto che si scarica solo se lo studente vuole. Qui il motore è finto e il pacchetto pesa poco.
 
-    uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/sito_voce.py [chromium|webkit|firefox] [scarico|guasti|dispositivo]
+    uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/sito_voce.py [chromium|webkit|firefox] [scarico|subito|guasti|dispositivo]
 
 Quella vera si prova con tests/voce_vera.py.
 """
@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import sys
 
-from sito_base import DOWN, PATHS, attempt, browser, call, end, ok, site, until, watch
+from sito_base import DOWN, LOST, PATHS, attempt, browser, call, end, helped, ok, site, until, watch
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
-PART = next((a for a in sys.argv[1:] if a in ("scarico", "guasti", "dispositivo")), "")
+PART = next((a for a in sys.argv[1:] if a in ("scarico", "subito", "guasti", "dispositivo")), "")
 PACKS = {"voce": {"dati.json": b"{}", "vocoder.onnx": bytes(range(256)) * 60000}}  # 15 MB: quattro parti
 
 # un motore finto: legge una parte del pacchetto, poi dà un suono di mezzo secondo per frase. secondi/lento/muore si comandano dal testo e da slow
@@ -42,7 +42,7 @@ def speech(*names: str) -> str:
 
 def ready(page) -> None:
     until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded"), "il sito pronto")
-    until(lambda: page.evaluate("!!navigator.serviceWorker.controller"), "il service worker")
+    helped(page)
 
 
 def seed(page) -> None:
@@ -103,6 +103,18 @@ def download() -> None:
         ok(page.locator("#modal .prov a[href='../licenze/#voce']").count() == 1, "i limiti d'uso anche accanto a «Scarica» nelle Impostazioni")
         bad = [b for b in bad if "Failed to load" not in b and "ort.wasm" not in b]  # la rete l'ha tolta il collaudo
         ok(not bad, f"nessun errore nella pagina: {bad[:3]}")
+
+
+def early() -> None:
+    print("Scaricarla appena arrivati, con un file del sito che si perde")
+    with site(PACKS, {"voce-lavoro.mjs": FAKE.replace("SLOW", "0")}) as (url, _), browser(NAME) as ctx:
+        page = ctx.new_page()
+        LOST.add("icona-piena.png")  # l'aiutante che tiene la voce nel dispositivo si installa al secondo tentativo
+        page.goto(url)
+        until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded") and not LOST, "il sito pronto")
+        call(page, "POST", "/api/voce/install")
+        got = until(lambda: "pronta" if (s := voice(page))["ready"] else s["err"], "la voce, o perché no")
+        ok(got == "pronta", f"chi la scarica appena arrivato non si sente dire che è in incognito: {got}")
 
 
 def faults() -> None:
@@ -166,7 +178,7 @@ def device() -> None:
 
 
 if __name__ == "__main__":
-    for name, run in (("scarico", download), ("guasti", faults), ("dispositivo", device)):
+    for name, run in (("scarico", download), ("subito", early), ("guasti", faults), ("dispositivo", device)):
         if PART in ("", name):
             attempt(name, run)
     end()

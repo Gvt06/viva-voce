@@ -238,6 +238,15 @@ try:
     orr["mode"] = "ok"
     app.router.wake("openrouter")
     ok(ask()[0]["provider"] == "openrouter", "scelta a mano, si prova subito")
+    fresh()
+    orr["mode"] = "commenti"
+    old = threading.Thread(target=ask)  # una domanda abbandonata, ancora in viaggio quando lo studente sceglie di nuovo OpenRouter
+    old.start()
+    time.sleep(0.5)
+    http("PUT", "/api/settings", {"provider": "openrouter"})
+    old.join()
+    orr["mode"] = "ok"
+    ok(ask()[0]["provider"] == "openrouter", "una domanda di prima, che scade dopo la scelta, non la annulla")
     stop = threading.Event()
     fresh()
     orr["mode"] = "commenti"

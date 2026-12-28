@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from sito_base import OFTEN, ROOT, attempt, big_pdf, browser, call, end, ok, site, sys, until, watch
+from sito_base import OFTEN, ROOT, attempt, big_pdf, browser, call, end, helped, ok, site, sys, until, watch
 
 import fake_openai
 
@@ -121,6 +121,7 @@ def analysis(ctx, page, url):
 
 def exam(ctx, page, url):
     fresh(page, url)
+    helped(page)  # senza, la pagina chiede i grafici al server e il browser scrive 404 prima di prenderli dall'archivio
     add(page, "Cuore.pdf", (ROOT / "tests" / "fixtures" / "prova_grafici.pdf").read_bytes(), "Cuore")
     until(lambda: state(page)["materials"] and state(page)["materials"][0]["analyzedAt"], "analisi")
     until(lambda: page.query_selector(".sh [data-act=custom]"), "la materia si apre")

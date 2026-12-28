@@ -16,7 +16,7 @@ import wave
 from pathlib import Path
 
 import fake_openai
-from sito_base import PATHS, attempt, browser, call, end, ok, seen, site, until, watch
+from sito_base import PATHS, attempt, browser, call, end, helped, ok, seen, site, until, watch
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PART = next((a for a in sys.argv[1:] if a in ("computer", "riserva", "telefono")), "")
@@ -183,7 +183,7 @@ def spare() -> None:
         page.click("#ai-chip")
         page.wait_for_selector("[data-act=trGet]")
         ok("5 MB" in page.inner_text("[data-act=trGet]"), f"nelle Impostazioni si può scaricare la trascrizione, e dice quanto pesa ({page.inner_text('[data-act=trGet]')!r})")
-        until(lambda: page.evaluate("!!navigator.serviceWorker.controller"), "il service worker")
+        helped(page)
         page.click("[data-act=trGet]")
         until(lambda: page.query_selector("[data-act=trDrop]"), "scaricata")
         page.keyboard.press("Escape")

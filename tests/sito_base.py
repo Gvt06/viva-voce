@@ -27,6 +27,7 @@ PATHS: list[str] = []  # quello che le pagine hanno chiesto al sito
 # il lettore salva ogni mezzo secondo e non ogni quattro: su un computer veloce il PDF di prova finirebbe prima di vedere una pagina
 OFTEN = {"lettore.js": lambda t: t.replace("await py.pyimport('lettore')", "await (py.runPython('import lettore; lettore.EVERY = 0.5'), py.pyimport('lettore'))")}
 DOWN = threading.Event()  # il sito non risponde: come senza rete, ma uguale in tutti i browser
+LOST: set[str] = set()  # file che la prima volta arrivano a metà: la rete è caduta
 
 
 # tutto l'elemento è sullo schermo, e niente gli sta sopra
@@ -41,7 +42,9 @@ def ok(c, m):
 
 
 def attempt(what: str, run) -> None:
-    """Una parte del collaudo: se si ferma lo dice, e quelle dopo si provano lo stesso."""
+    """Una parte del collaudo: se si ferma lo dice, e quelle dopo si provano lo stesso, con la rete."""
+    DOWN.clear()
+    LOST.clear()
     try:
         run()
     except Exception:  # noqa: BLE001
@@ -51,8 +54,15 @@ def attempt(what: str, run) -> None:
 
 class Seen(servi.Handler):
     def do_GET(self):
-        if DOWN.is_set():
+        name = self.path.split("?")[0].rsplit("/", 1)[-1]
+        if DOWN.is_set() or name in LOST:
             self.close_connection = True
+            if name in LOST:
+                LOST.discard(name)
+                self.send_response(200)
+                self.send_header("Content-Length", "99")
+                self.end_headers()
+                self.wfile.write(b"a meta")
             return
         PATHS.append(self.path)
         super().do_GET()
@@ -145,6 +155,15 @@ def until(fn, what: str, secs: float = 60):
                 raise
         time.sleep(0.15)
     raise AssertionError(f"non è successo in {secs:.0f} s: {what}")
+
+
+def helped(page, secs: float = 60) -> None:
+    """L'aiutante del sito (il service worker) è al lavoro: da qui in poi i grafici non passano dal server e la voce si può tenere."""
+    try:
+        until(lambda: page.evaluate("!!navigator.serviceWorker.controller"), "l'aiutante del sito", secs)
+    except AssertionError as e:
+        now = page.evaluate("navigator.serviceWorker.getRegistration().then(r => r ? ['installing', 'waiting', 'active'].map(k => r[k]?.state || '-').join() : 'nessuno')")
+        raise AssertionError(f"{e} ({now})") from None
 
 
 def big_pdf(n: int, sheets: bool = False) -> bytes:

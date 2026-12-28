@@ -115,7 +115,7 @@ try:
                 if fn():
                     return time.time() - t
                 page.wait_for_timeout(50)
-            raise AssertionError(f"non è successo in {secs} s: {what} (stato {state()!r}, errore {page.inner_text('#ss-err')!r}, avviso {page.inner_text('#note')!r})")
+            raise AssertionError(f"non è successo in {secs} s: {what} (stato {state()!r}, attesa {wait()!r}, errore {page.inner_text('#ss-err')!r}, avviso {page.inner_text('#note')!r})")
 
         def silent():
             """Niente ragionamenti in quello che si è letto o sentito finora."""
