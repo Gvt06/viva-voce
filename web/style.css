@@ -32,6 +32,8 @@ input,progress{accent-color:var(--violet)}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .row.end{justify-content:flex-end}
 input[type=text],input[type=password],input[type=url],input[type=number],input:not([type]),textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
+/* il menu a tendina lo disegniamo noi: quello di Safari sul Mac ignora altezza e margini */
+select{-webkit-appearance:none;appearance:none;padding-right:34px;background:conic-gradient(from -45deg at 50% 100%,currentColor 90deg,#0000 0) right 14px center/10px 5px no-repeat,var(--card)}
 textarea{resize:vertical;line-height:1.5}
 code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-size:14px}
 .code{display:block;padding:10px 12px;border-radius:10px;background:var(--pink);overflow-x:auto;white-space:pre}
@@ -46,7 +48,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .ai-chip{font-size:13px;font-weight:700;padding:5px 11px;border-radius:999px;background:var(--pink);color:var(--ink)}
 .ai-chip.off{background:var(--hot);color:var(--on-hot)}
 .sess-chip{font-size:13px;font-weight:800;min-height:32px;padding:5px 12px;border-radius:999px;border:0;background:var(--hot);color:var(--on-hot)}
-@media(max-width:620px){.top nav{margin-left:0;width:100%;justify-content:space-between}.top nav button{padding:8px 7px}.top nav .wide{display:none}}
+@media(max-width:620px){.top nav{margin-left:0;width:100%;justify-content:space-between}.top nav button{padding:8px 7px}.wide{display:none}}
 .note{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;width:max-content;max-width:min(92vw,640px);padding:10px 16px;border:2px solid var(--ink);border-radius:12px;background:var(--pink);box-shadow:var(--sh);font-size:15px;pointer-events:none}
 .note .linkbtn{pointer-events:auto;color:inherit}
 .note.warn{background:var(--hot);color:var(--on-hot)}
@@ -60,7 +62,7 @@ code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;fon
 .hero h1{font-size:clamp(34px,5vw,52px)}
 .lead{font-size:18px;margin-top:14px;max-width:62ch;opacity:.93}
 .quick{margin-top:24px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.quick select{width:auto;max-width:100%;background:#fff;color:#171214;border-color:#fff}
+.quick select{width:auto;max-width:100%;background-color:#fff;color:#171214;border-color:#fff}
 .seg{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:24px;background:rgba(255,255,255,.14)}
 .seg button{min-height:38px;padding:7px 13px;border:0;border-radius:999px;background:none;color:#fff;font-weight:700}
 .seg button[aria-pressed=true]{background:#fff;color:#3a1f6b}
@@ -452,7 +454,7 @@ th{font-size:14px;color:var(--mute)}
 @media(max-width:620px){
 .top{gap:2px 8px;padding-block:6px}
 .brand{margin-right:auto}
-.top nav{order:1}.top nav button{padding:8px 1.6vw;font-size:clamp(13.5px,3.9vw,16px)}
+.top nav{order:1;width:calc(100% + 3.2vw);margin-inline:-1.6vw}.top nav button{padding:8px 1.6vw;font-size:clamp(13.5px,3.8vw,16px)}
 .sess-chip:not([hidden])~.ai-chip,body:has(#v-session:not([hidden])) .top nav{display:none}
 .hero .art{max-width:210px}.hero.again .art{display:none}
 .band{padding-block:30px}

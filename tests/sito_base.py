@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -35,6 +36,15 @@ def ok(c, m):
     print(("  ok: " if c else "  FAIL: ") + m, flush=True)
     if not c:
         FAILS.append(m)
+
+
+def attempt(what: str, run) -> None:
+    """Una parte del collaudo: se si ferma lo dice, e quelle dopo si provano lo stesso."""
+    try:
+        run()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc(file=sys.stdout)
+        ok(False, f"{what}: si è fermata a metà")
 
 
 class Seen(servi.Handler):
@@ -93,7 +103,7 @@ def watch(page) -> list[str]:
     """Gli errori della pagina e degli aiutanti: alla fine non ce ne devono essere. In Safari una pagina chiusa mentre carica dà «access control checks»."""
     bad: list[str] = []
     # «juggler» è Playwright dentro Firefox. Safari scrive tra gli errori anche le risposte 401 e 429 delle AI finte, e quelle che non arrivano perché la prova ha tolto la rete
-    fine = re.compile(r"juggler|access control checks|Load failed|Failed to load resource: (the server responded with a status of 4(01|29)|Server returned nothing|WebKit encountered an internal error)")
+    fine = re.compile(r"juggler|access control checks|Load failed|Failed to load resource: (the server responded with a status of 4(01|29)|Server returned nothing|The network connection was lost|WebKit encountered an internal error)")
     note = lambda kind, text: None if fine.search(text) else bad.append(f"{kind}: {text[:300]}")
     page.on("pageerror", lambda e: note("errore", str(e)))
     page.on("console", lambda m: note(m.type, m.text) if m.type == "error" or m.text.startswith("lettore") else None)

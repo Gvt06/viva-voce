@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 
-from sito_base import DOWN, PATHS, browser, call, end, ok, site, until, watch
+from sito_base import DOWN, PATHS, attempt, browser, call, end, ok, site, until, watch
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PART = next((a for a in sys.argv[1:] if a in ("scarico", "guasti", "dispositivo")), "")
@@ -168,5 +168,5 @@ def device() -> None:
 if __name__ == "__main__":
     for name, run in (("scarico", download), ("guasti", faults), ("dispositivo", device)):
         if PART in ("", name):
-            run()
+            attempt(name, run)
     end()

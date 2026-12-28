@@ -188,7 +188,8 @@ def cleaning():
     mess = """for (let n = 0; n < 30; n++) { for (let i = 0; i < 400; i++) py.runPython('lambda: [0] * 50'); py.runPython("open('/in/file', 'rb').read()"); }\n    """
     hard = {"lettore.js": lambda t: t.replace("KEEP = 24", "KEEP = 0").replace("postMessage({acceso: true});", mess + "postMessage({acceso: true});")}
     with site(swap=hard) as (url, out), browser(WHICH) as ctx:
-        assert "lambda: [0]" in (out / "app" / "lettore.js").read_text("utf-8")
+        disturbed = (out / "app" / "lettore.js").read_text("utf-8")
+        assert "lambda: [0]" in disturbed and "KEEP = 0" in disturbed
         page = data_page(ctx, url)
         call(page, "PUT", "/api/doc/subjects/s1", BASE)
         d = docx.Document()

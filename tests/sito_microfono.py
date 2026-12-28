@@ -16,7 +16,7 @@ import wave
 from pathlib import Path
 
 import fake_openai
-from sito_base import PATHS, browser, call, end, ok, seen, site, until, watch
+from sito_base import PATHS, attempt, browser, call, end, ok, seen, site, until, watch
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PART = next((a for a in sys.argv[1:] if a in ("computer", "riserva", "telefono")), "")
@@ -102,6 +102,7 @@ def exam(ctx, url, senza=False, keys=True, tts=False, check=False):
 
 
 CHECKED: list[tuple] = []
+CLOCK = "async () => { const c = new AudioContext(); c.resume(); await new Promise(ok => setTimeout(ok, 800)); const t = c.currentTime; c.close(); return t; }"  # senza scheda audio resta a zero
 answer = lambda page: page.input_value("#ans")
 events = lambda page: page.evaluate("EV.splice(0)")
 
@@ -117,26 +118,29 @@ def computer() -> None:
         page.click("#mic")
         until(lambda: page.inner_text("#ss-state") == "Tocca a te", "il microfono si spegne")
         ok(not groq["heard"], "se la dettatura del browser va, a Groq non arriva niente")
-        page.fill("#ans", "")
-        page.evaluate("MODO = 'muta'")
-        page.click("#mic")
-        until(lambda: "registro la risposta" in page.inner_text("#note"), "la dettatura muta", 15)
-        ok(page.inner_text("#ss-state") == "Ti ascolto…", "la dettatura non scrive: lo dice e continua ad ascoltare, senza fermare lo studente")
-        page.wait_for_timeout(700)
-        page.click("#mic")
-        until(lambda: answer(page) == "Il ciclo cardiaco comincia con la sistole atriale.", "la trascrizione")
-        h = groq["heard"][-1]
-        ok(len(h["file"]) > 8000 and h["prompt"], f"quello che ha detto prima non si perde: la registrazione comincia dall'inizio ({len(h['file'])} byte)")
-        ok(not [p for p in PATHS if GROQ in p or "trascrivi" in p], "la registrazione e la chiave non passano dal sito")
-        page.fill("#ans", "")
-        n = len(orr["calls"])
-        page.click("#mic")
-        until(lambda: events(page), "si accende")
-        page.wait_for_timeout(900)
-        got = len(groq["heard"])
-        page.click("#idk")
-        until(lambda: len(orr["calls"]) > n, "il docente risponde")
-        ok("Non lo so" in orr["calls"][-1]["text"] and len(groq["heard"]) == got, "«Non lo so» mentre registra: la registrazione si butta, la risposta parte")
+        if page.evaluate(CLOCK):
+            page.fill("#ans", "")
+            page.evaluate("MODO = 'muta'")
+            page.click("#mic")
+            until(lambda: "registro la risposta" in page.inner_text("#note"), "la dettatura muta", 15)
+            ok(page.inner_text("#ss-state") == "Ti ascolto…", "la dettatura non scrive: lo dice e continua ad ascoltare, senza fermare lo studente")
+            page.wait_for_timeout(700)
+            page.click("#mic")
+            until(lambda: answer(page) == "Il ciclo cardiaco comincia con la sistole atriale.", "la trascrizione")
+            h = groq["heard"][-1]
+            ok(len(h["file"]) > 8000 and h["prompt"], f"quello che ha detto prima non si perde: la registrazione comincia dall'inizio ({len(h['file'])} byte)")
+            ok(not [p for p in PATHS if GROQ in p or "trascrivi" in p], "la registrazione e la chiave non passano dal sito")
+            page.fill("#ans", "")
+            n = len(orr["calls"])
+            page.click("#mic")
+            until(lambda: events(page), "si accende")
+            page.wait_for_timeout(900)
+            got = len(groq["heard"])
+            page.click("#idk")
+            until(lambda: len(orr["calls"]) > n, "il docente risponde")
+            ok("Non lo so" in orr["calls"][-1]["text"] and len(groq["heard"]) == got, "«Non lo so» mentre registra: la registrazione si butta, la risposta parte")
+        else:
+            print("  salto la dettatura muta: qui non c'è una scheda audio, e il livello della voce non si misura")
         page.close()
 
         page = exam(ctx, url)
@@ -247,5 +251,5 @@ def phone() -> None:
 if __name__ == "__main__":
     for name, run in (("computer", computer), ("riserva", spare), ("telefono", phone)):
         if PART in ("", name) and (NAME != "webkit" or run is phone):
-            run()
+            attempt(name, run)
     end()

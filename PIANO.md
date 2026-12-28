@@ -159,7 +159,7 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 ### Come si mette online (lo fai tu, quando decidi)
 
 1. Il codice che va online deve essere già su GitHub: la licenza chiede che chi usa il sito possa leggerlo.
-2. Sul PC: `python sito/costruisci.py`. Crea `dist-sito/`, 81 file, già sotto i limiti gratuiti (25 MB per file, 1.000 file trascinandoli).
+2. Sul PC: `python sito/costruisci.py`. Crea `dist-sito/`, 114 file, già sotto i limiti gratuiti (25 MB per file, 1.000 file trascinandoli).
 3. Su dash.cloudflare.com crea un account gratuito. Poi «Workers & Pages», «Create application», «Get started», «Drag and drop your files»: scrivi il nome, trascina la cartella `dist-sito` e premi «Deploy site».
    Lascia spenta «Web Analytics»: aggiunge un programma alla pagina, e il sito rifiuta le pagine modificate (e promette niente statistiche).
 4. Apri l'indirizzo dal telefono, fai una prova, poi crea il QR con quell'indirizzo.

@@ -34,6 +34,8 @@ def fits(page, what):
     page.wait_for_timeout(320)
     got = inside(page)
     ok(got[0] <= got[1], f"{what}: niente esce dai bordi {got}")
+    cut = page.evaluate("[...document.querySelectorAll('button,.btn')].filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)")
+    ok(not cut, f"{what}: nessun pulsante con il testo tagliato {cut or ''}")
 
 
 def walk(page):

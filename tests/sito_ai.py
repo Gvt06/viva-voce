@@ -4,7 +4,7 @@ Uso: python tests/sito_ai.py [chromium|webkit|firefox] [chiavi|ripiego|rete]"""
 import json
 import time
 
-from sito_base import browser, call, end, ok, servi, site, sys, until, watch
+from sito_base import attempt, browser, call, end, ok, servi, site, sys, until, watch
 
 import fake_openai
 
@@ -167,13 +167,17 @@ def network(ctx, page, url, bad):
     ok(not bad, f"nessun errore nella pagina {bad}")
 
 
-with site() as (url, out), browser(WHICH) as ctx:
+def one(fn):
+    with browser(WHICH) as ctx:
+        ctx.add_init_script(f"window.VV_ENV = {json.dumps(ENV)};")
+        ctx.set_default_timeout(20000)
+        page = ctx.new_page()
+        fn(ctx, page, watch(page))
+
+
+with site() as (url, out):
     print(f"AI del sito, {WHICH}")
-    ctx.add_init_script(f"window.VV_ENV = {json.dumps(ENV)};")
-    ctx.set_default_timeout(20000)
-    for name, fn in (("chiavi", lambda p, b: keys(p, url, b)), ("ripiego", lambda p, b: fallback(p, url, b)), ("rete", lambda p, b: network(ctx, p, url, b))):
+    for name, fn in (("chiavi", lambda c, p, b: keys(p, url, b)), ("ripiego", lambda c, p, b: fallback(p, url, b)), ("rete", lambda c, p, b: network(c, p, url, b))):
         if part(name):
-            page = ctx.new_page()
-            fn(page, watch(page))
-            page.close()
+            attempt(name, lambda: one(fn))  # noqa: B023 - si chiama subito
 end()

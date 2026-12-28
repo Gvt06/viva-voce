@@ -116,7 +116,7 @@ jobs:
         timeout-minutes: 5
         run: uv run --with playwright==1.63.0 playwright install --with-deps ${{ matrix.browser }}
       - name: Collaudi del sito (AI finte, nessun costo)
-        run: uv run tests/run_all.py --sito ${{ matrix.browser }} --breve
+        run: uv run tests/run_all.py --sito ${{ matrix.browser }}
       - if: failure()
         shell: bash
         run: mkdir -p fermo && cp "$(python3 -c 'import tempfile; print(tempfile.gettempdir())')"/vv-fermo-*.png fermo/ || true

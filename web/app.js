@@ -2916,7 +2916,7 @@ function sumHTML(c, b) {
     : min > 75 ? 'È lunga: puoi chiudere quando vuoi e riprenderla dalla pagina Materie, oppure terminare prima e avere il verbale.' : '';
   return `<h2>${esc(subj?.name || '')}</h2>
     <p class="su-big"><b id="su-n">${n}</b><span>${n === 1 ? 'domanda' : 'domande'}<small>${n ? 'circa ' + time : ''}</small></span></p>
-    <button class="btn light go" type="button" id="su-go" data-act="start"${base && aiReady() ? '' : ' disabled'}>Inizia l'interrogazione</button>
+    <button class="btn light go" type="button" id="su-go" data-act="start"${base && aiReady() ? '' : ' disabled'}>Inizia<span class="wide"> l'interrogazione</span></button>
     ${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}${aiReady() ? '' : '<p class="small">Collega prima un\'AI dalle Impostazioni.</p>'}
     <dl><dt>Modalità</dt><dd>${esc(m.name)}</dd>${flash || b.gaps ? '' : `<dt>Domande d'esame</dt><dd id="su-real">${nv ? `${nv} su ${plan.length}` : 'nessuna'}</dd>`}<dt>Sottoargomenti</dt><dd id="su-tops">${tops.length}${nfig ? ` (${plural(nfig, 'grafico', 'grafici')})` : ''}</dd><dt>Docente</dt><dd>${esc((STYLES[c.style] || STYLES.equilibrato)[0])}</dd><dt>AI</dt><dd>${aiReady() ? esc(aiName()) : 'non collegata'}</dd><dt>Voce</dt><dd>${S.settings.tts && (synth || voiceChain().length) ? (voiceChain().length ? esc(nowVoice()) : 'quella del browser <button class="linkbtn" type="button" data-act="voiceHelp">Metti una voce naturale</button>') : 'solo testo'}</dd><dt>Risposte</dt><dd>${SR ? 'a voce o scritte' : 'scritte (dettatura: usa Chrome)'}</dd></dl>`;
 }

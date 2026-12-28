@@ -70,7 +70,6 @@ print("== quando non dire niente")
 st = fresh(fake_github.release("9.0.1"), updates=False)
 ok(novita.news(st, "1.8.0") == {} and not G["seen"], "spento: nessuna richiesta")
 for what, rel in [("GitHub non risponde", 503), ("una pagina della rete al suo posto", "<html>Accedi alla rete</html>"), ("una risposta strana", [1, 2]),
-                  ("il file per questo computer non c'è ancora", fake_github.release("9.0.1", files=["altro.zip"])),
                   ("versione senza numero", {**fake_github.release("9.0.1"), "tag_name": "bozza"}),
                   ("file su un altro sito", json.loads(json.dumps(fake_github.release("9.0.1")).replace("https://github.com/", "https://esempio.it/")))]:
     st = fresh(rel)
@@ -94,6 +93,12 @@ for plat, mach, want in [("win32", "AMD64", "Viva.voce.Setup.exe"), ("darwin", "
     finally:
         sys.platform, platform.machine = real
     ok(got.endswith(want), f"{plat} {mach}: {want}")
+sys.platform = "win32"
+try:
+    st = fresh(fake_github.release("9.0.1", files=["altro.zip"]))
+    ok(novita.news(st, "1.8.0") == {} and len(G["seen"]) == 1, "il file per questo computer non c'è ancora: non dice niente")
+finally:
+    sys.platform, platform.machine = real
 
 print("== dal programma")
 fresh(fake_github.release("9.0.1"))
