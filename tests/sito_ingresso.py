@@ -1,6 +1,7 @@
 """La pagina di ingresso (/), quella del QR: i tre pulsanti, «Prova una domanda» senza AI e senza account, i download, la privacy e le licenze.
 Uso: python tests/sito_ingresso.py [chromium|webkit|firefox]"""
 import re
+import subprocess
 import urllib.request
 
 from sito_base import ROOT, browser, end, ok, seen, site, sys, until, watch
@@ -39,6 +40,8 @@ def files(home, out):
         ok(len(csp) == 1 and "default-src 'none'" in csp[0] and ("connect-src" in csp[0]) == (path == "app/"), f"/{path}: una sola CSP, e solo l'app parla con altri siti")
         ok(path != "" or "media-src 'self'" in csp[0], "la pagina può far sentire la voce") if not path else None
     ok(max(f.stat().st_size for f in out.rglob("*") if f.is_file()) < 25 * 1024 * 1024, "ogni file sta nei 25 MB di Cloudflare Pages")
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.modules.update(pymupdf=None, fitz=None, docx=None); sys.path[:0] = ['sito', '.']; import costruisci, servi"], cwd=ROOT, capture_output=True, text=True)
+    ok(r.returncode == 0, f"costruirlo e aprirlo non chiede librerie da installare {r.stderr[-160:]}")
 
 
 def demo(p):

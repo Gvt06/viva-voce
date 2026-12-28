@@ -9,8 +9,13 @@ import http.server
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from vv.server import _Server  # noqa: E402
+
+class Server(http.server.ThreadingHTTPServer):  # non quello di vv.server: vuole PyMuPDF, che il Python del computer può non avere
+    allow_reuse_address = sys.platform != "win32"  # su Windows due programmi si dividerebbero la porta
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # la pagina si è chiusa a metà risposta: non è un guasto
+            super().handle_error(request, client_address)
 
 
 def headers(folder: Path) -> list[tuple[str, list[tuple[str, str]]]]:
@@ -41,8 +46,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def serve(folder: Path, port: int = 0, handler=Handler) -> _Server:
-    return _Server(("127.0.0.1", port), functools.partial(handler, directory=str(folder)))
+def serve(folder: Path, port: int = 0, handler=Handler) -> Server:
+    return Server(("127.0.0.1", port), functools.partial(handler, directory=str(folder)))
 
 
 if __name__ == "__main__":

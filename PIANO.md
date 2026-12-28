@@ -41,7 +41,7 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 | T3 | Pagina di ingresso, privacy, licenze | fatta |
 | T4 | Collaudi, revisione, prova generale su GitHub | in corso |
 
-**Richieste vere alle AI usate: 4 su 10** (28 dicembre, Claude Code: analisi del PDF di prova, due battute, verbale; cartella dei dati nuova).
+**Richieste vere alle AI usate: 6 su 10** (28 dicembre. Claude Code, 4: analisi del PDF di prova, due battute, verbale, in una cartella dei dati nuova. «Prova» dal programma 1.8.0: una con OpenRouter e una con Groq, rispondono tutte e due; ChatGPT non era collegato).
 
 ## Skill e agenti usati (li ha chiesti Gaetano il 27 dicembre: solo quelli utili, nessuno da installare)
 
@@ -65,7 +65,8 @@ Lasciate fuori: skill per altri linguaggi e framework, pubblicazione, marketing,
 4. **Nome e indirizzo del sito.** Cloudflare dà gratis `nome-scelto.pages.dev`. L'indirizzo finisce nel QR e, se cambia, chi usa il sito dovrebbe spostare le materie con «Salva una copia»: conviene decidere prima il nome nuovo di «Viva voce». Account Cloudflare e QR li fai tu; i passi sono in «Come si mette online».
 5. **Il sito va provato su un iPhone vero** (qui ho solo il motore di Safari su Windows, senza microfono): un PDF grosso, la voce scaricata, lo schermo che si spegne, la dettatura e «Collega OpenRouter», da Safari e dall'icona sulla Home.
    Dal telefono non basta l'indirizzo del PC: microfono e apertura senza rete vogliono un indirizzo https. **Proposta, prima di pubblicarlo:** un indirizzo temporaneo di Cloudflare, gratis e senza account ([guida](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), letta il 28 dicembre). Si installa una volta `cloudflared` (`winget install Cloudflare.cloudflared`), si lascia aperto `python sito/servi.py` e si scrive `cloudflared tunnel --url http://127.0.0.1:8790`: dà un indirizzo a caso che funziona solo finché la finestra resta aperta. Non l'ho avviato: chi ha quell'indirizzo vede il sito, quindi decidi tu.
-6. **Idea, non fatta:** la risposta registrata e trascritta da Groq quando la dettatura tace c'è solo nel sito. Si può portare anche nel programma per PC, se ti serve.
+6. **Una copia può pesare tanto.** Con due corsi pieni di slide ho misurato 227 MB, quasi tutti grafici (PNG, circa 270 kB l'uno). Caricarla nel sito funziona e usa poca memoria, ma non passa per e-mail: servono AirDrop, un cavo o Drive. **Proposta:** salvare i grafici più leggeri (JPEG) dalla prossima versione; non l'ho fatto perché cambia anche i pacchetti `.vivavoce`, che oggi accettano solo PNG.
+7. **Idea, non fatta:** la risposta registrata e trascritta da Groq quando la dettatura tace c'è solo nel sito. Si può portare anche nel programma per PC, se ti serve.
 
 ## T1. App 1.8.0
 
@@ -172,8 +173,9 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 - **Sito in Chromium, WebKit e Firefox, PC e telefono.** I guasti chiesti e dove si provano: microfono muto (`sito_microfono.py`), audio bloccato (`sito_voce.py`, `sito_ingresso.py`), rete che cade (`sito_ai.py`, `sito_pagina.py`, `sito_voce.py`), AI piena (`sito_ai.py`), spazio finito e due schede (`sito_dati.py`, `sito_pagina.py`), copia rovinata (`sito_copia.py`, `test_copia.py`).
 - **Tutte le schermate guardate**, da telefono (chiare e scure) e da PC: corretto il timbro del voto, che era fuori centro.
 - **Prova vera con Claude Code**, 4 richieste: analisi del PDF di prova (28 s, 2 argomenti con i grafici giusti), domanda sul grafico (15 s), incalzo sul punto mancante (29 s), verbale (29 s). Nessun errore.
+- **Prova con i dati veri**, guardando solo i conteggi e con le chiamate alle AI bloccate: la 1.8.0 apre le materie senza errori e mostra tutte le schede; «Salva una copia» dal programma e «Carica una copia» nel sito danno gli stessi numeri in Chromium e WebKit, e nella copia non ci sono chiavi. Con una copia finta da 226 MB l'aiutante del sito resta a 35 MB di memoria.
 - **Trovato grazie alle ripetizioni:** in Safari, ogni tanto, un file non si leggeva e l'app dava la colpa alla memoria. Safari fa partire la pulizia degli oggetti di Python proprio mentre Python legge dal disco, e Python si ferma del tutto. Riprodotto in modo sicuro (`sito_dati.py`, parte «pulizia»), corretto in `sito/lettore.js`; in più, se il lettore cade prima di una pagina, si riprova una volta da soli.
-- **Trovato con la prova su GitHub**, che ha Mac e Linux veri: in Safari sul Mac le tendine erano alte 23 punti, poche per un dito, e ora le disegniamo noi, come la data dell'esame; con caratteri più larghi dei nostri la testata del telefono andava su tre righe e «Inizia l'interrogazione» usciva dal pulsante. Alcuni collaudi dipendevano dalla velocità del computer: ora aspettano la cosa giusta.
+- **Trovato con la prova su GitHub**, che ha Mac e Linux veri: in Safari sul Mac le tendine erano alte 23 punti, poche per un dito, e ora le disegniamo noi, come la data dell'esame; con caratteri più larghi dei nostri la testata del telefono andava su tre righe e «Inizia l'interrogazione» usciva dal pulsante. Alcuni collaudi dipendevano dalla velocità del computer: ora aspettano la cosa giusta. In più `python sito/servi.py` non partiva dove manca PyMuPDF, cioè su un Python normale: corretto, con il suo controllo.
 - **Revisione finale** di codice e sicurezza sulle ultime modifiche: niente di grave, tre ritocchi fatti (tendine nel contrasto elevato di Windows, testo d'esempio più leggibile, dettatura muta sempre provata in Chromium).
 - **Non provato qui:** un iPhone vero, un account OpenRouter o Groq vero dal sito (servono le tue chiavi, che non leggo), Cloudflare.
 
