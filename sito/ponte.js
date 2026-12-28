@@ -5,8 +5,10 @@
   let worker = null, seq = 0, first, falls = [];
   const left = new Promise(ok => { first = ok; });
   const here = location.origin + location.pathname;
-  // si torna da OpenRouter con un codice che vale una volta: esce subito dall'indirizzo
-  const back = /[?&]ritorno=([\w-]{20,60})/.exec(location.search), code = /[?&]code=([^&?#]+)/.exec(location.search);
+  /* Si torna da OpenRouter con un codice che vale una volta, ed esce subito dall'indirizzo. Il suo sito può cambiare i parametri: qui vale tutto
+     quello che somiglia a un ritorno, e a riconoscerlo pensa l'aiutante, che ricorda il tentativo. «ritorno» è lo «state» della prima versione. */
+  const q = new URLSearchParams((location.search + location.hash).replace(/[?#]/g, '&').replaceAll('+', '%2B')), sent = k => q.get(k) || '';
+  const back = ['code', 'state', 'error', 'ritorno'].some(k => q.has(k)) && {state: sent('state') || sent('ritorno'), code: sent('code'), names: [...new Set(q.keys())]};
   if (back) history.replaceState(null, '', location.pathname);
 
   const NET = /^(Type|Network|Abort|Runtime)?Error$/;  // gli errori di un file che non arriva; quelli dell'archivio hanno altri nomi
@@ -27,7 +29,7 @@
       if (NET.test(m.guasto)) fall(m); else tell(m);
     };
     worker.onerror = e => { e.preventDefault(); fall({guasto: up ? 'caduto' : 'rete', why: e.message || '?'}); };
-    worker.postMessage({op: 'avvio', back: here + '?ritorno=', env: window.VV_ENV || {}});
+    worker.postMessage({op: 'avvio', back: here, env: window.VV_ENV || {}});
   }
 
   /* Una scheda per volta: due che scrivono si cancellerebbero il lavoro. Chi arriva dopo aspetta, o prende il posto con «Usa qui». */
@@ -66,7 +68,9 @@
   }));
 
   window.VV_SITE = {
-    ritorno: back && {state: back[1], code: code ? decodeURIComponent(code[1]) : ''},
+    ritorno: back,
+    // il sito provato su un computer sta su 127.0.0.1: se OpenRouter riporta su «localhost», per il browser è un altro sito e il tentativo non c'è
+    gemello: back && location.hostname === 'localhost' && (() => location.replace(`//127.0.0.1:${location.port}${location.pathname}?${new URLSearchParams({state: back.state, code: back.code})}`)),
     take: () => take(),
     left,  // i file rimasti da leggere quando la pagina si è chiusa: [{key, path}]
     /* Mette da parte un file prima di leggerlo: se il telefono chiude la pagina, la lettura riprende. Senza spazio si legge lo stesso. */

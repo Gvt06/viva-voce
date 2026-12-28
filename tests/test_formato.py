@@ -146,11 +146,21 @@ try:
     fresh()
     orr["mode"] = "privacy"
     ev, _, _, _ = ask()
-    ok("privacy" in ev["message"], f"se vale per tutti lo dice ({ev['message']})")
+    ok("privacy" in ev["message"] and ev["offer"] == "more", f"se vale per tutti lo dice, e la pagina può proporre gli altri modelli ({ev['message']})")
     fresh()
     orr["mode"] = "pieno"
     ev, _, _, secs = ask()
     ok("sono pieni" in ev["message"] and secs < 4, f"tutti pieni: aspetta un attimo, riprova e poi lo dice ({ev['message']} {secs:.1f} s)")
+    ok(ev["offer"] == "more", "  e la pagina può proporre gli altri modelli")
+    fresh()
+    orr["mode"] = "conto"
+    ok(ask()[0]["offer"] == "", "finite le domande di oggi: altri modelli non servirebbero, e non si propongono")
+    put(groqKey="gsk_finta_groq", provider="groq")
+    fresh()
+    groq["mode"], orr["mode"] = "giorno", "pieno"
+    ev = ask()[0]
+    ok("Groq" in ev["message"] and ev["offer"] == "more", f"con un'altra AI scelta, se anche OpenRouter è pieno si può proporre ({ev['message']})")
+    put(groqKey=None, provider="openrouter")
     fresh(g31="vuota")
     ev, shown, _, _ = ask()
     ok(clean(ev, shown) and OR.last == G26, "risposta vuota: la rifà un altro modello")
@@ -177,7 +187,7 @@ try:
     ok(NEM in OR._gone and http("PUT", "/api/settings", {"openrouterMore": True})[1]["settings"]["openrouterMore"] is True, "acceso dalla pagina")
     orr["calls"].clear()
     ev, shown, _, secs = ask()
-    ok(clean(ev, shown) and OR.last == NEM and [c["provider"]["data_collection"] for c in orr["calls"]] == ["allow"] and secs < 1, f"acceso: il modello che prima era escluso risponde al primo giro ({OR.last}, {secs:.1f} s)")
+    ok(clean(ev, shown) and OR.last == NEM and [c["provider"]["data_collection"] for c in orr["calls"]] == ["allow"] and secs < 1 and "offer" not in ev, f"acceso: il modello che prima era escluso risponde al primo giro ({OR.last}, {secs:.1f} s)")
     ev, shown, _, _ = ask(tier="default")
     ok(clean(ev, shown) and OR.last == NEM and len(orr["calls"]) == 2, "anche per analisi e voto")
     fresh()
@@ -192,6 +202,7 @@ try:
     ok(card()["blocked"] is True, "l'account su OpenRouter lo vieta: la scheda lo sa subito")
     ev, _, _, _ = ask()
     ok(orr["calls"][0]["models"] == [G31, G26, DS], "e il posto nella prima richiesta torna a chi può rispondere")
+    ok(ev["offer"] == "site", "la scelta è fatta ma manca il permesso sul sito: la pagina guida quel passo")
     ok(ev["t"] == "error" and "account OpenRouter" in OR.error(404, '{"error": {"message": "No endpoints found matching your data policy (Free model training)."}}').message, "e il motivo è l'account, non la scelta nell'app")
     orr["vieta"] = None
     ok(card()["blocked"] is False, "se OpenRouter non lo dice, nessun avviso")

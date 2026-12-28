@@ -453,7 +453,7 @@ async def boot(rows, back: str, env) -> str:
     APP = server.App(ROOT, Archive(docs, settings))
     APP.back = back
     APP.router.by_name = {n: p for n, p in APP.router.by_name.items() if n in Router.ORDER}
-    APP.router.openrouter._try = APP.store.settings.get("openrouterTry")
+    APP.router.openrouter.resume(APP.store.settings.get("openrouterTry"))
     domande.fetch_google = fetch_google
     server.open_url = lambda *a, **k: False  # la pagina di OpenRouter la apre il browser
     BRIDGE = _bridge()

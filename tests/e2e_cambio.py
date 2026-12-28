@@ -237,16 +237,17 @@ try:
         req("PUT", "api/settings", {"geminiKey": None, "groqKey": None})
         mode()
         start("openrouter"); turn(1); answer(); turn(2)
-        for how in ("commenti", "sempre grezzo", "pieno"):
+        again = lambda: page.click("#ss-retry") if page.is_visible("#ss-err") else (page.click("#ss-full [data-act=fullWait]"), page.click("#ss-full [data-act=fullNow]"))  # noqa: E731
+        for how, box, words in (("commenti", "#ss-full", "non rispondono"), ("sempre grezzo", "#ss-err", "OpenRouter"), ("pieno", "#ss-full", "pieni")):
             mode(how)
-            answer() if how == "commenti" else page.click("#ss-retry")
+            answer() if how == "commenti" else again()
             if how == "commenti":
                 until(lambda: "te lo dico tra poco" in wait(), "avviso di attesa lunga")
-            secs = until(lambda: page.is_visible("#ss-err"), "errore visibile", 12)
-            ok("OpenRouter" in page.inner_text("#ss-err") and page.is_visible("#ss-retry") and silent(), f"«{how}»: {page.inner_text('#ss-err span')!r} dopo {secs:.0f} s")
+            secs = until(lambda: page.is_visible(box), "errore visibile", 12)
+            ok(words in page.inner_text(box) and page.is_visible("#ss-err") != page.is_visible("#ss-full") and silent(), f"«{how}»: {page.inner_text(box)[:90]!r} dopo {secs:.0f} s")
         page.screenshot(path=str(OUT / "ca4-errore.png"))
-        mode("ragiona"); page.click("#ss-retry"); turn(3)
-        ok(not page.is_visible("#ss-err"), "«Riprova»: arriva la domanda 3, l'errore sparisce")
+        mode("ragiona"); again(); turn(3)
+        ok(not page.is_visible("#ss-err") and not page.is_visible("#ss-full"), "«Riprova»: arriva la domanda 3, l'errore sparisce")
 
         print("== «Scegli le domande»: il raggruppamento con OpenRouter")
         titles = ["Shigella", "Salmonella", "Candida", "Aspergillosi", "Malaria", "Toxoplasma"]

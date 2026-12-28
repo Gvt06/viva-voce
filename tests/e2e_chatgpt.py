@@ -79,7 +79,7 @@ try:
         page.route("**/api/providers?refresh=1", lambda r: r.continue_() if held else held.append(r))
         page.click(card + " [data-act=freeAI]")
         page.wait_for_function("document.querySelector('#altre-ai')?.open", timeout=10000)
-        ok([c.get_attribute("data-prov") for c in page.locator("#altre-ai .prov").all()] == ["openrouter", "groq"], "«Usa un'AI gratuita» opens the free AIs: OpenRouter first, then Groq")
+        ok([c.get_attribute("data-prov") for c in page.locator("#altre-ai .prov").all()] == ["groq"] and page.locator(".prov[data-prov=openrouter] [data-act=orLogin]").is_visible(), "«Usa un'AI gratuita» shows OpenRouter; Groq is one of the others")
         page.screenshot(path=str(OUT / "c1c-ai-gratuite.png"))
         page.keyboard.press("Escape")
         page.wait_for_selector("#modal", state="hidden")

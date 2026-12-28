@@ -44,6 +44,9 @@ class AIError(Exception):
         self.account = account  # riguarda tutta la chiave, non un solo modello
         self.model = ""         # il modello che aveva cominciato a rispondere, se si sa
         self.http = 0           # il codice della risposta, se c'è stata
+        self.raw = ""           # la risposta com'era: serve a leggerne il messaggio, non si mostra e non si registra
+        self.detail = ""        # per «Dettagli tecnici»: chi ha risposto e che cosa, senza codici né chiavi
+        self.offer = ""         # che cosa può proporre la pagina: «more», gli altri modelli gratuiti di OpenRouter; «site», il permesso che manca sul suo sito; «wait», solo aspettare
 
 
 async def pause(secs: float, cancel: threading.Event | None = None) -> None:
@@ -597,7 +600,9 @@ class Router:
                     raise
                 errs[p.name] = e
         # il motivo che conta è quello dell'AI preferita; ma se a una bastava un testo più corto, quello si può rimediare
-        raise next((e for e in errs.values() if e.code == "too_large"), None) or errs.get(pref) or next(errs[n] for n in self.ORDER if n in errs)
+        why = next((e for e in errs.values() if e.code == "too_large"), None) or errs.get(pref) or next(errs[n] for n in self.ORDER if n in errs)
+        why.offer = next((e.offer for e in errs.values() if e.offer), "")
+        raise why
 
     async def check(self, name: str) -> dict:
         """Una verifica leggera (stato o elenco dei modelli), senza domande all'AI."""

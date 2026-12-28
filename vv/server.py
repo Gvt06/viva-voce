@@ -117,7 +117,7 @@ class App:
             except AIError as e:
                 if e.code != "cancelled":
                     segnala.note(f"{kind}: {e.code}")
-                job.update(status="cancelled" if e.code == "cancelled" else "error", error=e.message, code=e.code)
+                job.update(status="cancelled" if e.code == "cancelled" else "error", error=e.message, code=e.code, offer=e.offer)
             except domande.Cancelled:
                 job.update(status="cancelled", error="Annullato.", code="cancelled")
             except ValueError as e:  # errore spiegabile allo studente
@@ -264,6 +264,19 @@ class App:
                  f"Voce del docente: {voice}", "Archivio: " + ", ".join(f"{n} {len(self.store.all(c))}" for c, n in
                                                                         (("subjects", "materie"), ("materials", "file"), ("topics", "argomenti"), ("sessions", "interrogazioni")))]
         return segnala.report(VERSION, said, page, facts, [self.token, *(str(v) for k, v in st.items() if k.endswith("Key")), *self.router.chatgpt.secrets()])
+
+    async def openrouter_back(self, b: dict) -> dict:
+        """Il ritorno da OpenRouter: b ha state e code dell'indirizzo e names, i nomi di tutti i parametri; again rifà lo scambio dopo una rete caduta.
+        Per la segnalazione restano quei nomi e la risposta di OpenRouter: mai i valori."""
+        o = self.router.openrouter
+        try:
+            key = await (o.again() if b.get("again") else o.finish_login(str(b.get("state") or ""), str(b.get("code") or "")))
+        except AIError as e:
+            names = [n for n in b.get("names") or [] if isinstance(n, str) and re.fullmatch(r"[a-z_]{1,20}", n)][:8]
+            segnala.note(f"ritorno da OpenRouter: {', '.join(names) or 'senza parametri'}; {e.code}{f' ({e.detail})' if e.detail else ''}")
+            return {"ready": False, "code": e.code, "error": e.message, "detail": e.detail}
+        self.store.update_settings({"openrouterKey": key})
+        return {"ready": True}
 
     def edit_lessons(self, mid: str, op: dict) -> dict:
         """Una correzione dalla finestra «Controlla». Resta anche dopo «Rianalizza»: da qui in poi decide lo studente."""
@@ -720,9 +733,9 @@ class App:
             job["result"] = {"topics": run["new"], "figures": run["figs"], "updated": len(run["linked"])}
             job["message"] = "Analisi completata."
         except AIError as e:
-            if e.code != "offline":  # tornata la rete continua da sola
+            if e.code != "offline" and not e.offer:  # tornata la rete, o liberato un posto, continua da sola
                 self._mark(mid, queued=None)
-            job["error"], job["code"] = e.message, e.code
+            job["error"], job["code"], job["offer"] = e.message, e.code, e.offer
             job["status"] = "cancelled" if e.code == "cancelled" else "error"
         except Exception as e:  # pragma: no cover
             segnala.crash("analisi")
@@ -1283,18 +1296,12 @@ def make_handler(app: App):
                 return self._err(404, "Figura non trovata.")
             if path == "/api/ping":
                 return self._json({"app": "vivavoce", "version": VERSION})
-            m = re.match(r"^/openrouter/ritorno/([\w-]{20,60})$", path)
-            if m:  # il ritorno dalla pagina di OpenRouter: lo riconosce il codice di questo tentativo, che vale una volta
-                code = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("code", [""])[0]
-                try:
-                    app.store.update_settings({"openrouterKey": await app.router.openrouter.finish_login(m.group(1), code)})
-                    end = "/openrouter/fatto"
-                except ValueError:
-                    return self._err(404, f"Collegamento scaduto o già usato: torna a {NOME} e riprova.")
-                except AIError:
-                    end = "/openrouter/no"
+            m = re.match(r"^/openrouter/ritorno/([\w-]{0,60})$", path)
+            if m:  # il ritorno dalla pagina di OpenRouter: lo riconosce lo «state» di questo tentativo, che vale una volta
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+                r = await app.openrouter_back({"state": m.group(1) or q.get("state"), "code": q.get("code"), "names": list(q)})
                 self.send_response(303)  # il codice esce dalla barra dell'indirizzo
-                self.send_header("Location", end)
+                self.send_header("Location", "/openrouter/" + ("fatto" if r["ready"] else "no"))
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -1304,7 +1311,7 @@ def make_handler(app: App):
                 page = (f"<!DOCTYPE html><html lang='it'><meta charset='utf-8'><title>{NOME}</title><body style='font:18px system-ui;margin:3em auto;"
                         f"max-width:34em'><h1>{'Collegato' if ok else 'Non collegato'}</h1><p>"
                         + (f"Fatto: OpenRouter è collegato. Torna su {NOME}, puoi chiudere questa pagina." if ok
-                           else f"Il collegamento non è riuscito. Torna su {NOME} e riprova.") + "</p>")
+                           else f"{html.escape(app.router.openrouter.login.get('error') or 'Collegamento già usato.')} Torna su {NOME} e premi «Riprova».") + "</p>")
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
             if not self._auth():
                 return
@@ -1531,9 +1538,11 @@ def make_handler(app: App):
                 app.router.chatgpt.seen()
                 return self._json({"ok": True})
             if path == "/api/openrouter/login":  # accesso ufficiale di OpenRouter per le app: il ritorno arriva su questo server
-                url = app.router.openrouter.start_login(app.back or f"http://localhost:{app.port}/openrouter/ritorno/")
+                url = app.router.openrouter.start_login(app.back or f"http://localhost:{app.port}/openrouter/ritorno/{{}}")
                 open_url(url)
                 return self._json({"url": url})
+            if path == "/api/openrouter/back":  # nel sito il ritorno arriva alla pagina, che toglie il codice dall'indirizzo e lo manda qui
+                return self._json(await app.openrouter_back(self._jbody() or {}))
             m = re.match(r"^/api/keypage/(\w+)$", path)
             if m:  # la pagina ufficiale della chiave, in una finestra pulita: un accesso vecchio può bloccare quello nuovo
                 page = getattr(app.router.by_name.get(m.group(1)), "page", "")
@@ -1624,7 +1633,7 @@ def make_handler(app: App):
                     want_json=bool(b.get("json")), on_text=on_text, cancel=cancel, on_switch=on_switch, shape=TURN if b.get("turn") else None))
                 emit({"t": "done", "text": text, "provider": who})
             except AIError as e:
-                emit({"t": "error", "code": e.code, "message": e.message})
+                emit({"t": "error", "code": e.code, "message": e.message, "offer": e.offer})
             except Exception as e:  # pragma: no cover
                 segnala.crash("domanda all'AI")
                 emit({"t": "error", "code": "internal", "message": f"Errore inatteso: {e}"})

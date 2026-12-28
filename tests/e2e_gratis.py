@@ -90,6 +90,17 @@ try:
         page.wait_for_selector("#or-reopen", timeout=15000)
         ok("Nella pagina che si è aperta accedi" in card("openrouter"), "one click: OpenRouter's page opens and Viva voce waits")
         page.screenshot(path=str(OUT / "g1-attesa.png"))
+        orr["mode"] = "codice scaduto"
+        other = ctx.new_page()
+        other.goto(page.get_attribute("#or-reopen", "href"))
+        ok(other.url.endswith("/openrouter/no") and "scaduto" in other.inner_text("body") and "Riprova" in other.inner_text("body"), "not connected: the page says why, and what to do")
+        other.close()
+        orr["mode"] = "ok"
+        page.wait_for_selector("#m-body .errbox", timeout=15000)
+        box = page.inner_text("#m-body .errbox")
+        ok("10 minuti" in box and "Non è andata" not in box and "HTTP" not in box and "Incolla una chiave" in box, f"and Viva voce too, in plain words: {box!r}")
+        page.click("#m-body .errbox button:has-text('Riprova')")
+        page.wait_for_selector("#or-reopen", timeout=15000)
         other = ctx.new_page()
         other.goto(page.get_attribute("#or-reopen", "href"))
         ok(other.url.endswith("/openrouter/fatto") and "Fatto: OpenRouter è collegato" in other.inner_text("body"), "authorised: «torna su Viva voce»")
@@ -102,7 +113,7 @@ try:
 
         print("== OpenRouter: «Più modelli gratuiti»")
         sent = lambda: orr["calls"][-1]["provider"]["data_collection"]  # noqa: E731
-        ok(not page.is_checked("#or-more") and "alcuni fornitori possono conservare i testi o usarli per addestrare l'AI" in page.inner_text("#or-more-d"), "the switch starts off, with a clear line")
+        ok(not page.is_checked("#or-more") and "possono usare i tuoi testi per addestrarsi" in card("openrouter") and "dati di pazienti" in page.inner_text("#or-more-d"), "the switch starts off, with a clear line")
         quiet = lambda: "chiede solo fornitori che non usano i testi per addestrare l'AI" in card("openrouter")  # noqa: E731
         warn = lambda: "possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti" in card("openrouter")  # noqa: E731
         ok(quiet() and "fino a 55 giorni" in card("openrouter") and not warn() and not page.is_visible("#or-more-site"), "privacy first, and who keeps the texts for a while is named")
@@ -146,7 +157,88 @@ try:
         put("api/settings", {"openrouterKey": "sk-or-finta-1234"}); page.click("[data-act=provRefresh]")
         ok(until(lambda: page.is_visible("#or-more")) and not page.is_checked("#or-more"), "connected again: the switch is off")
 
+        print("== server gratuiti pieni: si sceglie lì, senza perdere niente")
+        MORE, WAIT = "Usa anche i modelli che possono usare i tuoi testi per addestrarsi", "Aspetta e riprova"
+        ONLY_MORE = {"deepseek/deepseek-v4:free": "privacy"}  # usa i testi: risponde solo a chi lo permette
+        full = lambda: orr.update(calls=[], per={"z-ai/glm-5.3:free": "pieno", **ONLY_MORE})  # noqa: E731
+        chosen = lambda: json.loads((TMP / "dati.json").read_text("utf-8"))["settings"].get("openrouterMore")  # noqa: E731
+        turn = lambda: until(lambda: page.inner_text("#ss-state") == "Tocca a te")  # noqa: E731
+        full()
+        page.goto(URL); page.wait_for_selector("#v-home .card"); until(lambda: page.inner_text("#ai-chip") == "AI: OpenRouter")
+        page.click("#v-home .card [data-act=quick]")
+        ok(until(lambda: page.is_visible("#ss-full")) and not page.is_visible("#ss-err"), "the interrogation: the choice is where the question should be")
+        box = page.inner_text("#ss-full")
+        ok(WAIT in box and MORE in box and "dati di pazienti" in box and "pieni" in box and not chosen(), f"two ways out, one line on patients, nothing switched on by itself: {box!r}")
+        ok("Qualcosa si è fermato" not in page.inner_text("#ss-stage") and "typing" not in page.get_attribute("#ss-line", "class"), "no alarm: it only takes a moment")
+        page.screenshot(path=str(OUT / "g3c-pieni.png"))
+        page.click(f"#ss-full button:has-text('{WAIT}')")
+        ok(until(lambda: "da solo" in page.inner_text("#ss-full")) and WAIT not in page.inner_text("#ss-full"), "«Aspetta e riprova»: it says it will try again by itself")
+        orr["per"] = dict(ONLY_MORE)
+        page.click("#ss-full [data-act=fullNow]")
+        ok(turn() and not page.is_visible("#ss-full") and orr["calls"][-1]["provider"]["data_collection"] == "deny", "«Riprova adesso»: a place is free and the question arrives, privacy untouched")
+        full(); orr["vieta"] = True
+        page.fill("#ans", "La sistole dura circa 0,3 secondi."); page.click("#send")
+        until(lambda: page.is_visible("#ss-full"))
+        page.click(f"#ss-full button:has-text('{MORE}')")
+        ok(until(lambda: "Manca un passo" in page.inner_text("#ss-full")) and chosen() is True, "«Usa anche…», but the account forbids it: the step is explained there")
+        ok(page.get_attribute("#ss-full a", "href") == "https://openrouter.ai/settings/privacy" and "free" in page.inner_text("#ss-full") and "train" in page.inner_text("#ss-full"), "with the right page and the words to look for")
+        page.screenshot(path=str(OUT / "g3d-passo-sul-sito.png"))
+        orr["vieta"] = False
+        page.evaluate("dispatchEvent(new Event('focus'))")  # si torna alla finestra del programma
+        ok(turn() and orr["calls"][-1]["provider"]["data_collection"] == "allow", "back from the site: it goes on by itself")
+        ok(page.inner_text("#ss-log").count("La sistole dura circa") == 1, "with the answer already given, once")
+        full(); orr["vieta"] = True
+        page.fill("#ans", "Poi viene la diastole."); page.click("#send")
+        until(lambda: "Manca un passo" in page.inner_text("#ss-full"))
+        page.click("#ss-full [data-act=fullLess]")
+        ok(until(lambda: MORE in page.inner_text("#ss-full")) and chosen() is False, "«Lascia stare»: privacy first again, and the choice is still there")
+        orr["vieta"] = False; orr["per"] = dict(ONLY_MORE)
+        page.click("#ss-full [data-act=fullWait]"); page.click("#ss-full [data-act=fullNow]"); turn()
+        page.evaluate("fetch('/api/current', {method: 'DELETE', headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}})")
+
+        full()
+        slow = ctx.new_page(); slow.clock.install(); slow.goto(URL); slow.wait_for_selector("#v-home .card")
+        slow.click("#v-home .card [data-act=open]"); slow.click("#sj-list .th"); slow.click("#sj-list [data-act=explain]")
+        ok(until(lambda: slow.is_visible("#alert .errbox")) and WAIT in slow.inner_text("#alert") and MORE in slow.inner_text("#alert") and "Non è andata" not in slow.inner_text("#alert"),
+           "an explanation: the same choice, in the usual window")
+        slow.click(f"#alert button:has-text('{WAIT}')")
+        n = len(orr["calls"]); slow.clock.fast_forward(20000); slow.wait_for_timeout(300)
+        waiting = len(orr["calls"]) == n and slow.is_visible("#alert .errbox")
+        slow.clock.fast_forward(40000)
+        ok(waiting and until(lambda: len(orr["calls"]) > n) and until(lambda: "ancora pieni" in slow.inner_text("#alert")), "after the pause it tries by itself; still full: it says so")
+        orr["per"] = dict(ONLY_MORE)
+        slow.click(f"#alert button:has-text('{WAIT}')"); slow.clock.fast_forward(60000)
+        ok(until(lambda: "Spiegazione pronta" in slow.inner_text("#ex-state")) and not slow.is_visible("#alert"), "a place is free: the explanation arrives by itself")
+        full()
+        slow.click("#ex-regen"); until(lambda: slow.is_visible("#alert .errbox"))
+        n = len(orr["calls"])
+        slow.click(f"#alert button:has-text('{WAIT}')"); slow.click("#alert [data-act=errClose]"); slow.clock.fast_forward(90000); slow.wait_for_timeout(300)
+        ok(len(orr["calls"]) == n and not slow.is_visible("#alert") and slow.is_enabled("#ex-regen"), "«Annulla»: it stops waiting, and the page can still be used")
+        slow.close()
+
+        up_ = urllib.request.Request(URL + "api/upload?subject=s1&name=Rene.txt", data=("§L Rene :: il glomerulo filtra; il tubulo riassorbe\n" + "Il rene filtra il sangue. " * 30).encode(), method="POST", headers={"X-VV-Token": tok})
+        mid = json.loads(urllib.request.urlopen(up_).read())["material"]["id"]
+        full()
+        page.goto(URL); page.wait_for_selector("#v-home .card"); page.click("#v-home .card [data-act=open]"); page.click(f"[data-act=analyze][data-id={mid}]")
+        ok(until(lambda: page.is_visible("#v-subject [data-full=job]")) and MORE in page.inner_text("#v-subject [data-full=job]") and not page.is_visible("#alert"), "the analysis: the choice is in the page, not an alarm")
+        page.screenshot(path=str(OUT / "g3e-analisi-pieni.png"))
+        page.click(".brand")
+        ok(until(lambda: page.is_visible("#v-home [data-full=job]")), "and on the first page too")
+        page.click(f"#v-home button:has-text('{MORE}')")
+        ok(until(lambda: "Analisi completata" in page.inner_text("#note")) and not page.is_visible("#v-home [data-full=job]") and chosen() is True, "«Usa anche…»: the analysis starts again by itself")
+        put("api/settings", {"openrouterMore": False}); full()
+        up_.full_url = URL + "api/upload?subject=s1&name=Polmone.txt"; up_.data = b"Il polmone scambia ossigeno e anidride carbonica con il sangue. " * 30
+        mid = json.loads(urllib.request.urlopen(up_).read())["material"]["id"]
+        page.goto(URL); page.wait_for_selector("#v-home .card"); page.click("#v-home .card [data-act=open]"); page.click(f"[data-act=analyze][data-id={mid}]")
+        until(lambda: page.is_visible("#v-subject [data-full=job]"))
+        orr["per"] = dict(ONLY_MORE)
+        page.goto(URL)
+        ok(until(lambda: "Analisi completata" in page.inner_text("#note")), "closed while waiting: opened again, the analysis starts by itself")
+        page.goto(URL); page.click("#ai-chip"); page.wait_for_selector("#or-more")
+
         print("== Groq: chiave dagli appunti")
+        ok(page.locator("#altre-ai").get_attribute("open") is None and "Non riesci a entrare?" in page.locator("#altre-ai").inner_html(), "Groq is optional: closed in «Altre AI»")
+        page.click("#altre-ai > summary")
         page.evaluate("navigator.clipboard.writeText('una frase qualsiasi')")
         page.click("[data-act=keySave][data-k=groq]")
         ok(until(lambda: "non è una chiave: copiala dalla pagina di Groq" in card("groq")), "something else in the clipboard: explained")

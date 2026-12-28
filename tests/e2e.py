@@ -382,8 +382,8 @@ try:
         page.click(".top nav >> text=Impostazioni")
         page.wait_for_selector(".prov")
         ok("in uso" in page.inner_text(".prov[data-prov=claude]"), "Claude Code card marked in use")
-        ok([page.locator(".prov[data-prov] >> nth=%d" % i).get_attribute("data-prov") for i in range(2)] == ["chatgpt", "claude"]
-           and not page.locator("#altre-ai").get_attribute("open") is not None, "subscriptions first (ChatGPT, Claude), the rest in «Altre AI», closed")
+        ok([page.locator(".prov[data-prov] >> nth=%d" % i).get_attribute("data-prov") for i in range(4)] == ["chatgpt", "claude", "openrouter", "groq"]
+           and page.locator("#altre-ai").get_attribute("open") is None and page.locator("#altre-ai .prov").count() == 1, "subscriptions first (ChatGPT, Claude), then the free one; Groq in «Altre AI», closed")
         ok(page.locator("#st-voice option").count() == 3, "Italian voices listed (2 + automatic)")
         ok("Quale AI hai già?" in page.inner_text("#m-body") and page.locator(".prov[data-prov]").count() == 4 and "Gemini" not in page.inner_text("#m-body"), "one screen «Quale AI hai già?» with 4 AIs: free Gemini is no longer proposed")
         ok("✓ Pronto" in page.inner_text(".prov[data-prov=claude]") and page.locator(".prov[data-prov=chatgpt] [data-act=gptLogin]").inner_text() == "Continue with ChatGPT",
@@ -393,17 +393,17 @@ try:
         ok("non usa i testi per addestrare" in free.inner_text(), "free AI: privacy line")
         with page.expect_response("**/api/keypage/groq") as r:
             free.locator("button", has_text="Prendi la chiave gratis").click()
-        ok(r.value.json() == {"private": True} and "finestra in incognito" in free.inner_text() and "Invalid session token" in free.inner_text() and "Groq non è indispensabile" in free.inner_text(),
-           "Groq: the key page opens in a private window, with a help line")
+        ok(r.value.json() == {"private": True} and "finestra in incognito" in free.inner_text() and "Invalid session token" in free.inner_text() and free.locator("button", has_text="Usa OpenRouter").is_visible(),
+           "Groq: the key page opens in a private window; «Non riesci a entrare? Usa OpenRouter»")
         page.screenshot(path=str(OUT / "09-settings.png"), full_page=True)
         pick = page.locator("#ai-pick")
         ok(pick.is_visible() and pick.locator("[aria-pressed=true]").inner_text().startswith("Automatica"), "AI choice visible, active one highlighted")
-        ok("✓ Pronto" in pick.locator("[data-k=claude]").inner_text() and "Da collegare" in pick.locator("[data-k=groq]").inner_text(),
-           "picker shows each AI's state")
-        page.click("#ai-pick [data-k=groq]"); time.sleep(0.4)
+        ok("✓ Pronto" in pick.locator("[data-k=claude]").inner_text() and "Da collegare" in pick.locator("[data-k=openrouter]").inner_text() and pick.locator("[data-k=groq]").count() == 0,
+           "picker shows each AI's state, without the optional one")
+        page.click("#ai-pick [data-k=openrouter]"); time.sleep(0.4)
         ok(page.evaluate("document.querySelector('#ai-chip').textContent") == "AI: Claude Code"
-           and page.evaluate("document.activeElement.closest('.prov')?.dataset.prov") == "groq"
-           and "Prima collega Groq" in page.inner_text("#ai-pick-msg"), "an AI to connect is not chosen: focus and message on its steps")
+           and page.evaluate("document.activeElement.closest('.prov')?.dataset.prov") == "openrouter"
+           and "Prima collega OpenRouter" in page.inner_text("#ai-pick-msg"), "an AI to connect is not chosen: focus and message on its steps")
         page.click("#ai-pick [data-k=claude]")
         page.wait_for_function("document.querySelector('#ai-pick [data-k=claude]').getAttribute('aria-pressed') === 'true'", timeout=10000)
         ok(True, "one click switches to a ready AI")

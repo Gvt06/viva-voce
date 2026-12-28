@@ -33,6 +33,11 @@ ERR = {
                             "code": "rate_limit_exceeded"}}, {}),
 }
 
+# lo scambio del codice con la chiave che non riesce (i messaggi sono quelli della guida di OpenRouter)
+NO_KEY = {"codice scaduto": (403, {"error": {"message": "Authorization code expired", "code": 403}}),
+          "guasto": (500, {"error": {"message": "Internal Server Error", "code": 500}}),
+          "senza chiave": (200, {"user_id": "u1"})}
+
 # quello che un modello scrive a volte al posto della battuta: non deve mai arrivare allo studente
 GREZZO = "RAGIONAMENTO: lo studente comincia ora. Devo salutarlo e fargli la prima domanda."
 
@@ -81,8 +86,17 @@ def make(key: str, models: list[str]):
                 code = f"codice-{len(state['logins']) + 1}"
                 state["logins"][code] = q
                 self.send_response(302)
-                back = q["callback_url"]
-                self.send_header("Location", back + "?error=access_denied" if state["mode"] == "rifiuta" else back + ("&" if "?" in back and state["mode"] != "?code" else "?") + "code=" + code)
+                back, mode = q["callback_url"], state["mode"]
+                got = {"code": code, **({"state": q["state"]} if "state" in q else {})}  # la guida: «state» torna uguale
+                if mode == "rifiuta":  # e non torna se lo studente non dà il permesso
+                    got = {"error": "access_denied"}
+                if mode in ("senza i miei", "solo codice"):  # i parametri che avevamo messo nell'indirizzo di ritorno spariscono
+                    back = back.split("?")[0]
+                if mode == "solo codice":
+                    got = {"code": code}
+                if mode == "gemello":  # per il browser 127.0.0.1 e localhost sono due siti diversi
+                    back = back.replace("//127.0.0.1", "//localhost")
+                self.send_header("Location", back + ("&" if "?" in back and mode != "?code=" else "?") + urllib.parse.urlencode(got))
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -129,6 +143,8 @@ def make(key: str, models: list[str]):
                 return self._listen(raw)
             body = json.loads(raw or b"{}")
             if self.path.endswith("/auth/keys"):
+                if state["mode"] in NO_KEY:
+                    return self._json(*NO_KEY[state["mode"]])
                 q = state["logins"].pop(body.get("code"), None)
                 want = base64.urlsafe_b64encode(hashlib.sha256(str(body.get("code_verifier")).encode()).digest()).decode().rstrip("=")
                 if not q or q["code_challenge"] != want or q["code_challenge_method"] != "S256":

@@ -1,15 +1,107 @@
-# Piano: versione 1.8.0, il sito e la pagina di ingresso
+# Piano: versione 1.8.0, tutto semplice
 
 Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
-Per riprendere: leggi la tabella, poi la sezione della prima tappa non fatta.
+Per riprendere: leggi la tabella delle tappe, poi la sezione della prima tappa non fatta.
 
-**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per questo lavoro (27 dicembre) c'è il sì per caricare **solo** `lavoro-in-corso` e farci la prova generale. **Non toccare `main`, non pubblicare, non mettere il sito online, non creare account, nessun costo.**
+**Regola di Gaetano: niente push su GitHub, nemmeno su un ramo di prova, senza un suo sì.** Il sì vale solo per quello che ha approvato. Per questo lavoro (28 dicembre) c'è il sì per la prova su GitHub del **solo** ramo `lavoro-in-corso`, dopo la suite completa. **Non toccare `main`, non pubblicare, non mettere online, non creare account, nessun costo.**
 
-Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano. Al massimo **10 richieste vere** alle AI in tutto il lavoro (contatore qui sotto). «La voce va bene: non toccarla» vale per l'app.
+Le chiavi e gli accessi dello studente (in `~/VivaVoce`: `dati.json`, `chatgpt/`) non si leggono e non si mostrano. «La voce va bene: non toccarla» vale per l'app.
 
-Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; i dettagli si decidono e si annotano qui; quello che non si può fare o chiede una sua scelta va in «Da vedere con Gaetano» e si continua con il resto. Un commit dopo ogni tappa. Tutto semplicissimo da usare. Alla fine: app e sito aperti sul PC e un messaggio breve (cosa è pronto, cosa deve provare passo passo, i problemi da vedere insieme).
+Come vuole che si lavori: da solo e nell'ordine; i dettagli si decidono e si annotano qui; quello che chiede una sua scelta va in «Da vedere con Gaetano» e si continua con il resto. Un commit per tappa. Alla fine un messaggio breve.
 
-## La richiesta (27 dicembre 2026, parole sue)
+## La richiesta (28 dicembre 2026, parole sue)
+
+Resta la versione 1.8.0, sul ramo lavoro-in-corso. Lavora da solo e nell'ordine, un commit per tappa, stato in PIANO.md. Vale per il sito e per il programma per PC.
+
+Il sito, provato come uno studente che arriva dal QR, si blocca e spaventa. Guarda schermate/4-primo-percorso.png e schermate/5-tutti-i-giorni.png: sopra le schermate vere di adesso, sotto come devono diventare. I disegni dicono quante cose si vedono e in che ordine, non i pixel: se trovi un modo ancora più semplice, usalo. Non metterli nel commit e alla fine cancellali.
+
+**TAPPA 1. L'AI si collega davvero**
+
+1. «Collega OpenRouter» nel sito, con il mio account vero: autorizzo, torno nella stessa scheda, ma l'AI non risulta collegata. Con la chiave incollata a mano funziona. I collaudi passano perché usano un OpenRouter finto. Già verificato dal browser su questo PC: /api/v1/auth/keys accetta le chiamate dalla pagina (codice finto: 400 «Invalid code»). Con ?ritorno=...&code=finto esce «Non è andata». Con ?code=...&state=... senza «ritorno» non succede niente e il codice resta nell'indirizzo. Sospetto, da confermare: OpenRouter cambia o toglie i parametri di callback_url.
+   Leggi la documentazione ufficiale di oggi (https://openrouter.ai/docs/guides/overview/auth/oauth) e rendi il ritorno robusto: valgono «ritorno», lo «state» ufficiale, o il solo «code» se in questo browser c'è un tentativo non scaduto. Controlla anche il passaggio tra localhost e 127.0.0.1. Mai silenzio: se non si collega, spiega perché in parole semplici, con «Riprova» e «Incolla una chiave». Il codice esce sempre dall'indirizzo.
+   Quando è pronto chiedimi di premere «Autorizza» una volta. Registra solo nomi dei parametri, host, stato HTTP e messaggio d'errore: mai codici, verifier o chiavi. Se non rispondo vai avanti e chiedimelo alla fine. È chiuso solo quando riesce con il mio account vero.
+2. I modelli gratuiti che non usano i dati sono spesso pieni. Quando succede, proponi nello stesso punto e senza perdere niente: «Aspetta e riprova» oppure «Usa anche i modelli che possono usare i tuoi testi per addestrarsi». Resta spenta finché non la sceglie lo studente. Una riga ricorda di non caricare dati di pazienti o personali. Se serve un passo sul sito di OpenRouter, guidalo e riprova da solo quando torna.
+3. Groq a volte non fa entrare le persone («Invalid session token», «signup_blocked»), ed è un problema del loro sito. Mettilo in «Altre AI», facoltativo, con «Non riesci a entrare? Usa OpenRouter». Chi ha già una chiave continua come prima. Tutto deve funzionare senza Groq, anche la voce: se la dettatura si blocca, sul PC Whisper nel browser, sul telefono «Riprova» o il microfono della tastiera.
+4. Con massimo 12 richieste vere, il PDF di prova e l'AI già collegata nel programma, senza leggere le chiavi, misura quante volte OpenRouter risponde con quella scelta spenta e accesa, e in quanti secondi. Dimmi quante interrogazioni al giorno regge uno studente con il solo OpenRouter gratuito e se basta per i miei compagni.
+
+**TAPPA 2. Tutto semplice. È la più importante**
+
+Regole, da scrivere anche in CLAUDE.md perché valgano sempre:
+- Una schermata, una cosa da fare. Un solo pulsante corallo: la prossima mossa. Il resto è più piccolo o dentro «Altro».
+- Le cose si chiedono quando servono, non prima.
+- «Non è andata» solo se qualcosa è andato storto davvero. Niente allarmi, contatori a zero o pulsanti spenti senza un motivo scritto.
+- Dopo ogni passo si riparte da soli dal punto giusto. Mai «vai nelle Impostazioni, poi torna e premi».
+- Parole da studente. Nomi di servizi, modelli, chiavi, limiti e megabyte solo se servono per decidere. I dettagli stanno a un tocco, e la privacy resta sempre raggiungibile e vera.
+- Libertà: ogni passo si può saltare, rimandare o annullare senza perdere niente. Nessuna funzione sparisce: si raggiunge in due tocchi al massimo. Niente tour guidati e niente finestre una dopo l'altra.
+
+Il primo percorso:
+1. Prima apertura: solo quello che si vede nel disegno. Storico, Impostazioni, importazione e segnalazioni vanno nel Menu. Via da qui le AI, i tre passi e «AI non collegata».
+2. File caricato senza AI: oggi esce «Non è andata» anche se il file è stato letto. Deve dire che è andata bene e proporre «Collega gratis», con «Altre AI» e «Più tardi». Nel programma per PC qui si sceglie tra ChatGPT, Claude e gratis.
+3. Tornato con l'AI collegata: oggi la home dice «Aggiungi materiale per iniziare» e non parte niente. Deve riconoscere il file che aspetta e preparare le domande da solo, dicendo a che punto è. Vale con ogni AI e anche se lo studente ha scelto «Più tardi».
+4. La voce da scaricare e le altre proposte: una sola per volta, dopo la prima interrogazione finita, mai in cima alla pagina. L'icona sulla Home dell'iPhone ha senso prima di caricare, perché lì i dati sono separati: una riga piccola, che si può ignorare.
+
+Le altre schermate (telefono 375×812, con 14 argomenti):
+- Prima apertura: da 241 parole e 10 cose da toccare a circa 35 parole e 3 cose, senza scorrere.
+- Materia: da 42 cose e 4 schermate a una decina, con la parte utile in una schermata. Anello, contatori, filtri, ricerca, domande d'esame e programma stanno in «Altro» o compaiono quando servono.
+- Scegli le domande: oggi 72 cose, 5 schermate, e parte da 14 domande e 42 minuti. Deve chiedere la modalità, partire da 4 domande e avere «Inizia» sempre visibile. Argomenti, singole domande, docente, ritmo e argomento a piacere mostrano la scelta attuale e si aprono con un tocco.
+- Impostazioni: da 492 parole e 4 schermate a cinque righe con lo stato. Ognuna si apre.
+- Home con più materie: in alto la prossima cosa da fare, poi le materie. Statistiche e storico un passo indietro.
+- Errori: una frase su cosa è successo, un pulsante per risolvere, dettagli tecnici chiusi.
+- Prova del microfono: con i colori scuri il riquadro vuoto è bianco e sembra un campo da riempire.
+
+Su PC stessa semplicità, usando bene la larghezza. La pagina di ingresso, «Prova una domanda» e la schermata dell'interrogazione vanno già bene: sono il modello, non complicarle.
+
+**TAPPA 3. Controlli**
+
+1. Un collaudo che conta parole, cose da toccare e altezza delle schermate principali a 375×812 e 360×640, così non ricrescono. Tabella prima e dopo in PIANO.md.
+2. Un collaudo «studente nuovo», PC e telefono: dal sito vuoto alla prima domanda senza aprire le Impostazioni, senza nessun «Non è andata», ripartendo da solo dopo il ritorno da OpenRouter. Conta i tocchi.
+3. Fai provare il percorso a un agente che non conosce il progetto e vede solo le schermate: deve dire cosa farebbe e dove si ferma. Correggi e ripeti finché arriva in fondo senza aiuto.
+4. Chi usa già l'app ritrova tutto: materie, voti, domande scelte, impostazioni. Contrasto, tasti grandi, tastiera e lettore di schermo restano a posto.
+5. Suite completa, sito nei tre browser, revisione di codice e sicurezza. Poi la prova su GitHub del solo ramo lavoro-in-corso: per questa hai il mio sì.
+
+Alla fine: app e sito aperti sul PC, una pagina con le schermate prima e dopo, e un messaggio breve con cosa è pronto, cosa devo provare passo passo e cosa decidiamo insieme. Non toccare main, non pubblicare, non mettere online, non creare account, nessun costo. Non leggere e non mostrare le mie chiavi.
+
+| Tappa | Cosa | Stato |
+|---|---|---|
+| 1 | L'AI si collega davvero | fatta (28 dicembre): riuscita con l'account vero di Gaetano |
+| 2 | Tutto semplice | da fare |
+| 3 | Controlli, revisione, prova su GitHub | da fare |
+
+**Richieste vere alle AI in questo lavoro: 12 su 12, finite.** Non farne altre.
+
+### Tappa 1, com'è andata
+
+1. **Ritorno da OpenRouter.** La documentazione di oggi prevede un parametro `state` ufficiale, separato da `callback_url`: il nostro «ritorno» stava solo dentro `callback_url` e il loro sito può toglierlo, quindi la pagina non riconosceva il ritorno e restava zitta. Adesso valgono il nostro indirizzo, lo `state` ufficiale o il solo `code` se in questo browser c'è un tentativo non scaduto (10 minuti, come il codice). Il passaggio da localhost a 127.0.0.1 è gestito. Se non riesce si legge perché, con «Riprova», «Incolla una chiave» e i dettagli chiusi; il codice esce sempre dall'indirizzo. Provato con OpenRouter vero e un codice inventato: «HTTP 400: Invalid code», spiegato. **Chiuso: il 28 dicembre alle 16:34 Gaetano ha premuto «Autorizza» con il suo account e la pagina si è collegata da sola.** Il sospetto era giusto: OpenRouter è tornato con i soli parametri `code` e `state`, il nostro «ritorno» non c'era più; il codice è uscito dall'indirizzo.
+2. **Modelli pieni.** La scelta compare dove ci si è fermati (domanda, verbale, analisi, spiegazione, domande d'esame), senza perdere niente. Se l'account la vieta, spiega il passo su OpenRouter e riparte da solo al ritorno. L'analisi rimasta a metà riparte anche riaprendo.
+3. **Groq** è in «Altre AI», chiusa e facoltativa. Nel sito, sul PC, se la dettatura manca o si blocca si propone lì la trascrizione da scaricare (Whisper), che poi scrive anche quello che si era già detto; sul telefono «Riprova» o il microfono della tastiera.
+4. **Misura vera, 28 dicembre 2026, ore 15:46-15:48**, con le richieste del programma sul PDF di prova, una alla volta (di solito il programma ne prova fino a tre):
+
+| Scelta | Hanno risposto | Secondi | Prime parole | Rifiuti |
+|---|---|---|---|---|
+| spenta | 0 su 5 | - | - | in 0,2-1,9 s: tutti i modelli pieni |
+| accesa | 4 su 6 | 2,0 · 2,5 · 3,6 · 6,0 | dopo 0,7-0,8 s | in 0,8 e 1,8 s |
+
+   Accesa, i due rifiuti erano le prime due richieste: poi la fila mette davanti chi risponde e hanno risposto tutte. Il contatore del giorno è passato da 29 a 33 con 4 risposte e 8 rifiuti: **chi trova pieno non consuma le 50 richieste**. È una misura piccola, in un pomeriggio solo: dice com'è andata oggi, non una media.
+   **Quanto regge uno studente con il solo OpenRouter gratuito:** 50 richieste al giorno. Un'interrogazione da 4 domande ne usa circa 9-13: **circa quattro al giorno**, meno l'analisi delle slide nuove. Da 10 domande (20-30 richieste): una o due. Ogni compagno ha le sue 50. **Basta per il ripasso di ogni giorno, se si accetta anche chi può usare i testi;** con la scelta spenta oggi non bastava, perché non rispondeva nessuno.
+
+## Da vedere con Gaetano
+
+1. **Gemini gratuito.** Le condizioni di Google (in vigore dal 23 marzo 2026, rilette il 27 dicembre: https://ai.google.dev/gemini-api/terms) dicono che un'app offerta in Europa può usare solo i servizi a pagamento. Nella 1.8.0 non si propone più a nessuno; chi l'ha già collegato lo tiene, per non perderlo da un giorno all'altro. **Proposta:** toglierlo del tutto nella 1.9.0, avvisando prima chi lo usa con una riga; lasciarlo solo per chi ha un progetto Google a pagamento non conviene, perché complica l'app per pochissimi. Conseguenza da sapere: senza Gemini i grafici li leggono Claude, ChatGPT e, tra le gratuite, i modelli di OpenRouter che vedono le immagini (Gemma).
+2. **Dove mandano le segnalazioni gli studenti?** Ora il testo si copia o si salva, e l'app non dice a chi mandarlo. Serve una tua scelta: una e-mail dedicata, un modulo, o le «Issues» di GitHub (pubbliche).
+3. **Privacy: chi è il responsabile e dove scrivergli.** La pagina rimanda per ora alle segnalazioni di GitHub, che sono pubbliche. Prima di mettere il sito online servono un nome (tuo, o dell'associazione) e un'e-mail dedicata: la legge europea li chiede. Non li ho messi io, perché sono dati tuoi.
+4. **Nome e indirizzo del sito.** Cloudflare dà gratis `nome-scelto.pages.dev`. L'indirizzo finisce nel QR e, se cambia, chi usa il sito dovrebbe spostare le materie con «Salva una copia»: conviene decidere prima il nome nuovo di «Viva voce». Account Cloudflare e QR li fai tu; i passi sono in «Come si mette online».
+5. **Il sito va provato su un iPhone vero** (qui ho solo il motore di Safari su Windows, senza microfono): un PDF grosso, la voce scaricata, lo schermo che si spegne, la dettatura e «Collega OpenRouter», da Safari e dall'icona sulla Home.
+   Dal telefono non basta l'indirizzo del PC: microfono e apertura senza rete vogliono un indirizzo https. **Proposta, prima di pubblicarlo:** un indirizzo temporaneo di Cloudflare, gratis e senza account ([guida](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), letta il 28 dicembre). Si installa una volta `cloudflared` (`winget install Cloudflare.cloudflared`), si lascia aperto `python sito/servi.py` e si scrive `cloudflared tunnel --url http://127.0.0.1:8790`: dà un indirizzo a caso che funziona solo finché la finestra resta aperta. Non l'ho avviato: chi ha quell'indirizzo vede il sito, quindi decidi tu.
+6. **Una copia può pesare tanto.** Con due corsi pieni di slide ho misurato 227 MB, quasi tutti grafici (PNG, circa 270 kB l'uno). Caricarla nel sito funziona e usa poca memoria, ma non passa per e-mail: servono AirDrop, un cavo o Drive. **Proposta:** salvare i grafici più leggeri (JPEG) dalla prossima versione; non l'ho fatto perché cambia anche i pacchetti `.vivavoce`, che oggi accettano solo PNG.
+7. **Idea, non fatta:** la risposta registrata e trascritta da Groq quando la dettatura tace c'è solo nel sito. Si può portare anche nel programma per PC, se ti serve.
+8. **La chiave di OpenRouter nel sito.** La loro guida sconsiglia di tenere le chiavi nell'archivio del browser. Un sito senza server non ha altro posto: per questo la pagina accetta solo codice nostro (CSP) e la chiave non esce mai da lì. **Proposta:** va bene così finché i modelli sono gratuiti; chi ha messo soldi su OpenRouter può dare alla chiave un limite di spesa dal loro sito.
+9. **Il nome della voce sulla pagina Privacy di OpenRouter** si vede solo dopo l'accesso. Il testo parla di «free» e «train»: se quando ci passi leggi parole diverse, dimmele.
+
+---
+
+# Prima parte della 1.8.0 (27-28 dicembre, fatta): app, sito, pagina di ingresso
+
+### La richiesta (27 dicembre 2026, parole sue)
 
 **Tappa 1, versione 1.8.0 dell'app**
 1. Nome: «Viva voce» cambierà. Il nome mostrato in un punto solo, ma per ora non si rinomina niente. Quando cambierà, chi ha già l'app deve ritrovare materie e progressi.
@@ -43,7 +135,7 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 
 **Richieste vere alle AI usate: 6 su 10** (28 dicembre. Claude Code, 4: analisi del PDF di prova, due battute, verbale, in una cartella dei dati nuova. «Prova» dal programma 1.8.0: una con OpenRouter e una con Groq, rispondono tutte e due; ChatGPT non era collegato).
 
-## Skill e agenti usati (li ha chiesti Gaetano il 27 dicembre: solo quelli utili, nessuno da installare)
+### Skill e agenti usati (li ha chiesti Gaetano il 27 dicembre: solo quelli utili, nessuno da installare)
 
 | Quale | In quale tappa | Perché |
 |---|---|---|
@@ -56,17 +148,6 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 Installarne una nuova si può senza chiederlo (regole di Gaetano), ma solo se è necessaria a una tappa e quelle presenti non bastano: solo dal marketplace di Anthropic o da ECC (se viene da altri: niente, e va in «Da vedere con Gaetano»); prima si legge tutto, programmi compresi, e se chiede chiavi, accessi, permessi in più, hook o manda dati fuori non si installa; solo in questo progetto, mai per tutto il computer, e fuori dal commit; niente a pagamento; qui si scrive quale, da dove, perché e come toglierla. **Installate finora: nessuna.**
 
 Lasciate fuori: skill per altri linguaggi e framework, pubblicazione, marketing, orchestrazione di più agenti: qui non servono. I collaudi restano quelli del progetto (`tests/run_all.py`).
-
-## Da vedere con Gaetano
-
-1. **Gemini gratuito.** Le condizioni di Google (in vigore dal 23 marzo 2026, rilette il 27 dicembre: https://ai.google.dev/gemini-api/terms) dicono che un'app offerta in Europa può usare solo i servizi a pagamento. Nella 1.8.0 non si propone più a nessuno; chi l'ha già collegato lo tiene, per non perderlo da un giorno all'altro. **Proposta:** toglierlo del tutto nella 1.9.0, avvisando prima chi lo usa con una riga; lasciarlo solo per chi ha un progetto Google a pagamento non conviene, perché complica l'app per pochissimi. Conseguenza da sapere: senza Gemini i grafici li leggono Claude, ChatGPT e, tra le gratuite, i modelli di OpenRouter che vedono le immagini (Gemma).
-2. **Dove mandano le segnalazioni gli studenti?** Ora il testo si copia o si salva, e l'app non dice a chi mandarlo. Serve una tua scelta: una e-mail dedicata, un modulo, o le «Issues» di GitHub (pubbliche).
-3. **Privacy: chi è il responsabile e dove scrivergli.** La pagina rimanda per ora alle segnalazioni di GitHub, che sono pubbliche. Prima di mettere il sito online servono un nome (tuo, o dell'associazione) e un'e-mail dedicata: la legge europea li chiede. Non li ho messi io, perché sono dati tuoi.
-4. **Nome e indirizzo del sito.** Cloudflare dà gratis `nome-scelto.pages.dev`. L'indirizzo finisce nel QR e, se cambia, chi usa il sito dovrebbe spostare le materie con «Salva una copia»: conviene decidere prima il nome nuovo di «Viva voce». Account Cloudflare e QR li fai tu; i passi sono in «Come si mette online».
-5. **Il sito va provato su un iPhone vero** (qui ho solo il motore di Safari su Windows, senza microfono): un PDF grosso, la voce scaricata, lo schermo che si spegne, la dettatura e «Collega OpenRouter», da Safari e dall'icona sulla Home.
-   Dal telefono non basta l'indirizzo del PC: microfono e apertura senza rete vogliono un indirizzo https. **Proposta, prima di pubblicarlo:** un indirizzo temporaneo di Cloudflare, gratis e senza account ([guida](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), letta il 28 dicembre). Si installa una volta `cloudflared` (`winget install Cloudflare.cloudflared`), si lascia aperto `python sito/servi.py` e si scrive `cloudflared tunnel --url http://127.0.0.1:8790`: dà un indirizzo a caso che funziona solo finché la finestra resta aperta. Non l'ho avviato: chi ha quell'indirizzo vede il sito, quindi decidi tu.
-6. **Una copia può pesare tanto.** Con due corsi pieni di slide ho misurato 227 MB, quasi tutti grafici (PNG, circa 270 kB l'uno). Caricarla nel sito funziona e usa poca memoria, ma non passa per e-mail: servono AirDrop, un cavo o Drive. **Proposta:** salvare i grafici più leggeri (JPEG) dalla prossima versione; non l'ho fatto perché cambia anche i pacchetti `.vivavoce`, che oggi accettano solo PNG.
-7. **Idea, non fatta:** la risposta registrata e trascritta da Groq quando la dettatura tace c'è solo nel sito. Si può portare anche nel programma per PC, se ti serve.
 
 ## T1. App 1.8.0
 

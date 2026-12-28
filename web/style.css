@@ -402,7 +402,7 @@ th{font-size:14px;color:var(--mute)}
 .stage[data-s=turn] .orb{--c:var(--violet)}
 .stage[data-s=turn] .orb span{animation:respiro 2.4s ease-in-out infinite}
 .stage[data-s=prep] .orb::after,.stage[data-s=eval] .orb::after,.stage[data-s=report] .orb::after{opacity:1;animation:gira 3s linear infinite}
-.stage[data-s=err] .orb{--c:var(--mid)}
+.stage[data-s=err] .orb,.stage[data-s=full] .orb{--c:var(--mid)}
 .stage[data-s=prof]:not(.kv) .orb span{animation:parla .5s ease-in-out infinite alternate}  /* voce del browser: nessun volume da leggere */
 @keyframes respiro{50%{transform:scale(.62)}}
 @keyframes gira{to{transform:rotate(1turn)}}
@@ -436,6 +436,7 @@ th{font-size:14px;color:var(--mute)}
 @keyframes luce{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){.orb span{transform:scale(.6)!important}.sk::after{display:none}}
 .vctl{display:inline-flex;gap:8px;flex-wrap:wrap}.vctl[hidden]{display:none}
+.full{display:grid;gap:12px;justify-items:start;color:var(--ink);font-weight:500}.full .row{margin:0}.full .btn{white-space:normal;text-align:left}.resume .full{display:grid;justify-content:start}
 .bill{border:2px solid var(--hot);border-radius:12px;padding:10px 12px;margin:8px 0}.bill .row{margin-top:8px}
 #or-more-d{margin:-10px 0 0 30px}
 .pts .src{display:block;font-size:13px;color:var(--mute);margin-top:2px}.pts .src.nf{color:var(--hot-t);font-weight:700}
@@ -486,7 +487,7 @@ th{font-size:14px;color:var(--mute)}
 .partial{min-height:0}
 /* un aiuto o un errore sta dove si guarda: sopra il microfono, o al suo posto se intanto non serve */
 #ss-me:not(.typing) #mic-help{position:fixed;inset:auto max(5vw,16px) 112px;z-index:16;border:2px solid var(--edge);box-shadow:var(--sh)}
-#ss-err{position:fixed;inset:auto 0 0;z-index:17;padding:16px max(5vw,16px) 18px;border-top:2px solid var(--edge);border-radius:20px 20px 0 0}
+#ss-err,#ss-full{position:fixed;inset:auto 0 0;z-index:17;padding:16px max(5vw,16px) 18px;border-top:2px solid var(--edge);border-radius:20px 20px 0 0}
 body:has(#v-session:not([hidden])) .note,body:has(#v-setup:not([hidden])) .note{bottom:116px}
 body:has(#ss-me:not(.typing) #mic-help:not([hidden])) .note{bottom:auto;top:66px}
 #m-body>.row.end:last-child{position:sticky;bottom:calc(-1*clamp(18px,3vw,30px));margin:0 -4px;padding:10px 4px;background:var(--bg)}

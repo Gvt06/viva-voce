@@ -142,7 +142,7 @@ async function ai({system, messages, tier = 'default', json = false, turn = fals
     if (e?.name === 'AbortError') throw {code: 'cancelled', message: 'Annullato.'};
     throw {code: 'upstream', message: 'Risposta interrotta: riprova.'};
   }
-  if (err) throw {code: err.code, message: err.message};
+  if (err) throw {code: err.code, message: err.message, offer: err.offer};
   if (!done) throw {code: 'upstream', message: 'Risposta interrotta: riprova.'};
   if (turn && S.prov && done.provider !== S.prov.active) { S.prov.active = done.provider; updChip(); }  // chi interroga davvero
   onText?.(done.text);
@@ -170,6 +170,59 @@ function aiFail(e) {
   if (e?.code === 'claude_billing') modalBilling();
   return e?.message || 'Errore temporaneo: riprova.';
 }
+
+/* ================================================================ i modelli gratuiti sono pieni */
+/* Quelli che non usano i testi sono spesso pieni (offer, da vv/gratuite.py). Lo studente sceglie nello stesso punto e non perde niente: aspettare,
+   oppure far rispondere anche chi può usare i testi per addestrarsi. FULL: dove → {k: 'more', 'site' (manca il permesso sul sito di OpenRouter) o 'wait',
+   why: sono pieni o non rispondono, at: quando si riprova da soli, again: rifà la stessa cosa} */
+const FULL = new Map(), TRIED = {}, FULL_MS = 45000;
+const MORE = 'Usa anche i modelli che possono usare i tuoi testi per addestrarsi', CARE = 'Non caricare dati di pazienti o personali.';
+function fullHTML(where) {
+  const f = FULL.get(where); if (!f) return '';
+  const btn = (act, label, pri) => `<button class="btn${pri ? ' pri' : ''}" type="button" data-act="${act}" data-k="${where}">${label}</button>`;
+  if (f.k === 'site') return `<p><b>Manca un passo su OpenRouter.</b> Il tuo account non permette ancora questi modelli. Nella pagina che si apre accendi la voce che parla di «free» e «train», poi torna qui: riparto da solo.</p>
+    <div class="row"><a class="btn pri" href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener">Apri OpenRouter</a>${btn('fullNow', 'Ho fatto')}${btn('fullLess', 'Lascia stare')}</div>`;
+  return `<p>${f.at ? '<b>Aspetto un momento e riprovo da solo.</b> Non perdi niente.' : `<b>I modelli gratuiti ${f.why}.</b> Succede spesso e di solito dura poco.`}</p>
+    <div class="row">${f.at ? btn('fullNow', 'Riprova adesso') : btn('fullWait', 'Aspetta e riprova', true)}</div>
+    ${f.k === 'more' ? `<div class="row">${btn('fullMore', MORE)}</div><p class="small">Rispondono più spesso. ${CARE} Puoi cambiare idea nelle Impostazioni.</p>` : ''}`;
+}
+function fullDraw() {
+  for (const el of $$('[data-full]')) { const h = fullHTML(el.dataset.full); el.hidden = !h; if (el.drawn !== h) el.innerHTML = el.drawn = h; }
+}
+async function saveMore(on) {  // riguarda la privacy: si mostra la scelta salvata, non il clic
+  try { await api('PUT', '/api/settings', {openrouterMore: on}); const or = orCard(); if (or) or.more = on; return true; }
+  catch (e) { note('Scelta non salvata: ' + e.message, true); return false; }
+}
+function fullStop(where) { clearTimeout(FULL.get(where)?.t); FULL.delete(where); }
+function fullAsk(where, e, again) {  // true: la scelta è sulla pagina, l'errore non serve più
+  if (!e?.offer) return false;
+  fullStop(where);
+  const still = Date.now() - (TRIED[where] || 0) < 180000 ? 'ancora ' : '';
+  FULL.set(where, {k: e.offer, again, why: e.code === 'timeout' ? still + 'non rispondono' : `sono ${still}pieni`});
+  if (where === 'box') fail({title: 'Ci vuole un momento', html: '<div class="full" data-full="box"></div>', stay: 'Annulla'});  // dove non c'è un posto suo
+  fullDraw(); schedule();
+  return true;
+}
+function fullGo(where) {
+  const f = FULL.get(where); if (!f) return;
+  fullStop(where); TRIED[where] = Date.now();
+  if (where === 'box') closeErr();
+  fullDraw(); schedule(); f.again();
+}
+/* Dopo «Usa anche…», e quando si torna qui dal sito di OpenRouter: riparte tutto quello che aspettava, oppure si spiega il passo che manca. */
+async function fullNext() {
+  await refreshProviders(true);
+  const shut = orCard()?.blocked;
+  for (const [where, f] of [...FULL]) if (shut) { clearTimeout(f.t); Object.assign(f, {k: 'site', at: 0}); } else fullGo(where);
+  fullDraw(); schedule();
+}
+const fullBack = () => {
+  if (document.hidden) return;
+  for (const [where, f] of [...FULL]) if (f.at && Date.now() >= f.at) fullGo(where);  // un telefono ferma l'attesa mentre la pagina è nascosta
+  if ([...FULL.values()].some(f => f.k === 'site')) fullNext();
+};
+addEventListener('focus', fullBack); document.addEventListener('visibilitychange', fullBack);
+const fullBand = () => FULL.has('job') ? `<section class="band resume"><div class="wrap full" data-full="job">${fullHTML('job')}</div></section>` : '';
 
 /* ================================================================ segnala un problema */
 /* Gli errori visti dalla pagina: solo il tipo e il punto, mai il messaggio, che può contenere testi dello studente (vv/segnala.py). */
@@ -223,12 +276,12 @@ function toast(msg, isErr, go) {
   if (msg) noteT = setTimeout(() => { n.hidden = true; }, go && !isErr ? 15000 : Math.min(15000, 4000 + msg.length * 60));
 }
 let errBack = null;  // dove era il cursore prima dell'errore
-function fail({title = 'Non è andata', text = '', html = '', actions = [], stay = 'Chiudi'}) {
+function fail({title = 'Non è andata', text = '', html = '', detail = '', actions = [], stay = 'Chiudi'}) {
   if (S.view === 'session' && S.sess) { toast(text, true, {label: 'Segnala', act: 'tell'}); return; }
   toast('');
   const inModal = !$('#modal').hidden;
   if (!errBack || !document.querySelector('.errbox')) errBack = document.activeElement;
-  const body = `<h2 class="err-h" id="a-title">${esc(title)}</h2>${text ? `<p id="a-text">${esc(text)}</p>` : ''}${html}
+  const body = `<h2 class="err-h" id="a-title">${esc(title)}</h2>${text ? `<p id="a-text">${esc(text)}</p>` : ''}${html}${detail ? `<details class="small"><summary>Dettagli tecnici</summary><p>${esc(detail)}</p></details>` : ''}
     <div class="row end">${actions.map(a => `<button class="btn${a.pri ? ' pri' : ''}" type="button" data-act="errGo" data-then="${a.act}">${esc(a.label)}</button>`).join('')}<button class="btn${actions.length ? '' : ' pri'}" type="button" data-act="errClose">${actions.length ? stay : 'Ho capito'}</button></div>
     ${stay === 'Chiudi' && !html ? '<button class="linkb" type="button" data-act="tell">Segnala un problema</button>' : ''}`;  // non dove si sceglie se perdere un lavoro, né dove i passi sono già scritti
   if (inModal) {
@@ -241,6 +294,7 @@ function fail({title = 'Non è andata', text = '', html = '', actions = [], stay
   document.querySelector('.errbox [data-act]')?.focus();
 }
 function closeErr() {
+  fullStop('box');
   $('#m-body .errbox')?.remove();
   $('#alert').hidden = true; $('#a-body').innerHTML = '';
   const back = errBack; errBack = null;
@@ -671,10 +725,10 @@ const OS_DICTATION = PHONE
 let dictT = 0, gotText = false, silenceHint = false;
 
 /* Nel sito, dove il browser non sa dettare o la dettatura si blocca, registro la risposta e la trascrivo: con Groq, se lo studente l'ha collegato,
-   o con Whisper nel suo computer (sito/voce.js). Sul PC la registrazione va di pari passo con la dettatura: se lei tace, non si perde niente.
-   Sul telefono il microfono serve uno solo per volta: o la dettatura, o la registrazione. */
+   o con Whisper nel suo computer (sito/voce.js), che si propone lì quando serve (trHere). Sul PC la registrazione va di pari passo con la dettatura:
+   se lei tace, non si perde niente. Sul telefono il microfono serve uno solo per volta: o la dettatura, o la registrazione. */
 const ANDROID = /Android/.test(navigator.userAgent), STOP_MS = 1600, DEAF_MS = 7000, SILENT_MS = 12000, TALK_MS = 5 * 60000;
-const tr = {supported: false, ready: false, job: null, pct: 0, mb: 0, err: ''};  // Whisper nel computer
+const tr = {supported: false, ready: false, job: null, pct: 0, mb: 0, err: '', here: false};  // Whisper nel computer; here: chiesto durante l'interrogazione
 let micN = 0, dictBad = false, soundAt = 0, taker = null, lost = null, writing = false;  // lost: una registrazione non ancora trascritta
 const recWays = () => !SITE || !window.MediaRecorder || !navigator.mediaDevices ? [] : [readyAIs().some(p => p.name === 'groq') && 'groq', tr.ready && 'qui'].filter(Boolean);
 const dictOn = () => !!SR && !dictBad;
@@ -700,17 +754,24 @@ async function trFollow() {
     const st = await api('GET', '/api/jobs/scritto').catch(() => ({}));
     tr.pct = st.n ? Math.min(99, Math.floor(st.i * 100 / st.n)) : 0;
     if (st.status !== 'running') { await trLoad(); S.rerenderSettings?.(); } else if ($('#tr-line')) $('#tr-line').textContent = trLine();
+    helpDraw();
   }
   tr.following = false;
+  if (!tr.here || !tr.ready) return;
+  tr.here = false; dictBad = true;  // d'ora in poi si registra: la dettatura di questo browser non va
+  const blob = lost; micHelp();
+  if (blob) { write(blob); return; }
+  if (!$('#ans').value.trim()) setTyping(false);
+  updSession(); note('Fatto: adesso puoi rispondere a voce.');
 }
 const trLine = () => tr.job ? `Scarico: ${tr.pct}%. Intanto puoi usare ${NAME} come sempre.` : tr.err ? tr.err : tr.ready ? 'È nel tuo computer e funziona anche senza rete.'
-  : `Si scarica una volta sola: ${tr.mb} MB. Gratis, senza account, anche senza rete. È meno precisa di Groq: rileggi prima di inviare.`;
+  : `Si scarica una volta sola: ${tr.mb} MB. Gratis, senza account, anche senza rete. A volte sbaglia una parola: rileggi prima di inviare.`;
 function micSection(st) {
   if (!SITE) return `<p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : `Questo browser non ha la dettatura: apri ${NAME} con Chrome o Edge.`}</p>`;
   const groq = recWays()[0] === 'groq', on = dictOn(), start = on ? 'Se si blocca, registro' : 'Registro';
   return `<p class="small">${on ? 'Parli e il testo compare da solo: ci pensa la dettatura del browser.' : SR ? 'La dettatura di questo browser si è bloccata.' : 'Questo browser non sa dettare.'}
     ${groq ? `${start} la risposta e la trascrive Groq, con la tua chiave. La registrazione non si conserva.` : tr.ready ? `${start} la risposta e la trascrivo nel tuo computer.`
-      : PHONE ? 'Di riserva puoi collegare Groq, qui sopra, oppure usare il microfono della tastiera.' : 'Di riserva puoi collegare Groq, qui sopra, oppure scaricare la trascrizione.'}</p>
+      : PHONE ? 'Se si blocca usa il microfono della tastiera.' : tr.supported ? `${on ? 'Se si blocca' : 'Per rispondere a voce'} scarica la trascrizione, qui sotto.` : 'Se si blocca, scrivi la risposta.'}</p>
   ${dictBad ? '<div class="row"><button class="btn sm" type="button" data-act="dictAgain">Riprova la dettatura del browser</button></div>' : ''}
   ${tr.supported && !PHONE && (tr.ready || tr.job || !groq) ? `<div class="prov"><div class="prov-h"><b>Trascrizione nel computer</b>${tr.ready ? '<span class="pill ok">✓ Scaricata</span>' : '<span class="tag free">gratis</span>'}</div>
     <p class="small ${tr.err ? 'err-t' : 'mute'}" id="tr-line">${esc(trLine())}</p>
@@ -727,7 +788,7 @@ async function pcm(blob) {  // come la vuole Whisper: un canale, 16.000 campioni
 }
 const kindOf = blob => /mp4/.test(blob.type) ? 'mp4' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
 async function wordsOf(blob) {  // le parole di una registrazione, con il primo modo che risponde
-  let err = {message: "collega Groq nelle Impostazioni."};
+  let err = {message: 'prova di nuovo a voce, oppure scrivi.'};
   for (const way of recWays()) {
     try {
       const j = way === 'groq' ? await api('POST', `/api/trascrivi?tipo=${kindOf(blob)}&tema=${encodeURIComponent((S.sess?.line || '').slice(0, 400))}`, new Uint8Array(await blob.arrayBuffer()), true)
@@ -744,13 +805,17 @@ async function write(blob) {
   writing = false; updMic();
   if (S.sess !== s) return;
   if (text) appendAnswer(text);
-  else if (err) { lost = blob; sendAfterStop = false; micHelp(`Non riesco a trascrivere la risposta: ${err.message}`, 'micRewrite'); }
+  else if (err) { lost = blob; sendAfterStop = false; micHelp(`Non riesco a trascrivere la risposta: ${err.message}`, 'micRewrite', true); }
   else micHelp('Non ho riconosciuto parole. Prova ad avvicinarti al microfono.', 'micAgain');
   updSession();
 }
-function micHelp(text, again) {  // senza testo si chiude
-  const el = $('#mic-help'); el.hidden = !text;
-  el.innerHTML = text ? `<span>${esc(text)}</span><button class="btn sm" type="button" data-act="${again}">Riprova</button><button class="btn sm" type="button" data-act="micType">Scrivi</button>` : '';
+let help = null;  // l'aiuto sotto la risposta: {text, again: che cosa fa «Riprova», get: si può anche scaricare la trascrizione}
+function micHelp(text, again, get) { help = text ? {text, again, get} : null; helpDraw(); }  // senza testo si chiude
+function helpDraw() {
+  const el = $('#mic-help'), btn = (act, label, pri) => `<button class="btn sm${pri ? ' pri' : ''}" type="button" data-act="${act}">${label}</button>`;
+  const get = help?.get && tr.supported && !PHONE && !tr.ready;
+  const h = help ? `<span>${esc(get && tr.job ? `Scarico la trascrizione: ${tr.pct}%. Intanto puoi scrivere.` : (get && tr.err) || help.text)}</span>${get && !tr.job ? btn('trHere', `Scarica la trascrizione (${tr.mb} MB)`) : ''}${help.again ? btn(help.again, 'Riprova') : ''}${$('#ss-me').classList.contains('typing') ? '' : btn('micType', 'Scrivi')}` : '';
+  el.hidden = !h; if (el.drawn !== h) el.innerHTML = el.drawn = h;
 }
 function micDenied(code) {
   if (S.sess) setTyping(true);
@@ -761,12 +826,12 @@ function micDenied(code) {
 }
 /* La dettatura del browser si è bloccata: si passa alla registrazione, o si chiede allo studente. */
 function dictSwap() {
-  dictBad = true; clearInterval(dictT);
+  clearInterval(dictT); dictBad = !!taker || recWays().length > 0;  // se non c'è altro resta «Riprova»
   if (taker) { try { rec?.abort(); } catch {} note('La dettatura del browser non scrive. Continua pure a parlare: registro la risposta e la trascrivo quando finisci.'); return; }
   micCut();
-  if (recWays().length) { micStart(); note('La dettatura si è bloccata. Ricomincia a parlare: adesso registro la risposta e la trascrivo quando finisci.'); return; }
-  dictBad = false;  // non c'è altro: resta «Riprova»
-  micHelp(PHONE ? 'La dettatura si è bloccata: a volte succede dopo che ha parlato il docente. Riprova, o scrivi con il microfono della tastiera.' : `La dettatura di questo browser non scrive. Riprova, scrivi, ${OS_DICTATION}`, 'micAgain');
+  if (dictBad) { micStart(); note('La dettatura si è bloccata. Ricomincia a parlare: adesso registro la risposta e la trascrivo quando finisci.'); return; }
+  micHelp(PHONE ? 'La dettatura si è bloccata: a volte succede dopo che ha parlato il docente. Riprova, o scrivi con il microfono della tastiera.'
+    : tr.supported ? 'La dettatura di questo browser non scrive. Posso trascrivere nel tuo computer: si scarica una volta sola, gratis.' : `La dettatura di questo browser non scrive. Riprova, scrivi, ${OS_DICTATION}`, 'micAgain', true);
 }
 function micCut() {  // ferma tutto e non trascrive
   micN++; wantListen = listening = sendAfterStop = false; clearInterval(dictT);
@@ -806,7 +871,7 @@ function dictWatch() {
     if (!listening) { clearInterval(dictT); return; }
     const now = performance.now(), heardAt = blind ? soundAt : meter.firstVoiceAt;
     if (!gotText && heardAt && now - heardAt > DEAF_MS) { seen('dettatura', 'muta'); dictFail(''); }
-    else if (blind) { if (!gotText && now - t0 > SILENT_MS && !silenceHint) { silenceHint = true; micHelp('Ti ascolto, ma non mi arrivano parole. Se stai già parlando, la dettatura si è bloccata.', 'micAgain'); } }
+    else if (blind) { if (!gotText && now - t0 > SILENT_MS && !silenceHint) { silenceHint = true; micHelp('Ti ascolto, ma non mi arrivano parole. Se stai già parlando, la dettatura si è bloccata: riprova, o scrivi con il microfono della tastiera.', 'micAgain'); } }
     else if (!gotText && meter.stream && !meter.firstVoiceAt && now - t0 > 20000 && !silenceHint) {
       silenceHint = true;
       note(IS_MAC ? 'Non sento la tua voce: controlla il microfono in Impostazioni di Sistema > Suono > Ingresso, e in Privacy e sicurezza > Microfono.'
@@ -882,10 +947,10 @@ function micClick() {
 }
 function updMic() { const m = $('#mic'); m.setAttribute('aria-pressed', String(listening)); m.setAttribute('aria-label', listening ? 'Ferma il microfono' : 'Rispondi a voce'); document.body.classList.toggle('listening', listening); stageUpd(); }
 /* Palcoscenico dell'interrogazione: chi parla, a chi tocca, cosa succede. Il cerchio segue il volume vero (--lv). */
-const STAGE = {prof: 'Parla il docente', me: 'Ti ascolto', write: 'Scrivo la tua risposta', turn: 'Tocca a te', prep: 'Il docente si prepara', eval: 'Sto valutando la risposta', report: 'Preparo il verbale', err: 'Qualcosa si è fermato', idle: ''};
+const STAGE = {prof: 'Parla il docente', me: 'Ti ascolto', write: 'Scrivo la tua risposta', turn: 'Tocca a te', prep: 'Il docente si prepara', eval: 'Sto valutando la risposta', report: 'Preparo il verbale', full: 'Ci vuole un momento', err: 'Qualcosa si è fermato', idle: ''};
 function stageUpd() {
   const s = S.sess, el = $('#ss-stage'); if (!s || !el) return;
-  const st = s.status, k = st === 'error' || st === 'repfail' ? 'err' : st === 'report' ? 'report' : document.body.classList.contains('speaking') ? 'prof'
+  const st = s.status, k = FULL.has('session') ? 'full' : st === 'error' || st === 'repfail' ? 'err' : st === 'report' ? 'report' : document.body.classList.contains('speaking') ? 'prof'
     : listening ? 'me' : writing ? 'write' : st === 'answer' ? 'turn' : st === 'thinking' ? (s.turns.length > 1 ? 'eval' : 'prep') : 'idle';
   if (el.dataset.s === k) return;
   el.dataset.s = k; el.style.setProperty('--lv', '0'); $('#ss-say').textContent = STAGE[k];
@@ -1578,7 +1643,7 @@ async function profTurn() {
     if (canMic() && !$('#ss-me').classList.contains('typing')) $('#mic').focus({preventScroll: narrow()}); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
-    s.status = 'error'; s.off = e?.code === 'offline'; s.err = aiFail(e); updSession();
+    s.status = 'error'; s.off = e?.code === 'offline'; s.err = aiFail(e); setLine('', false); fullAsk('session', e, askAgain); updSession();
   } finally { clearTimeout(slow); }
 }
 /* L'AI è cambiata a metà interrogazione: se la domanda (o il verbale) non è ancora arrivata la chiedo a quella nuova, dallo stesso punto. */
@@ -1652,7 +1717,7 @@ async function finish() {
     S.sess = null; S.rep = doc; S.repFresh = doc.id; go('report');
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
-    s.status = 'repfail'; s.off = e?.code === 'offline'; s.err = aiFail(e); updSession();
+    s.status = 'repfail'; s.off = e?.code === 'offline'; s.err = aiFail(e); fullAsk('session', e, askAgain); updSession();
   } finally { clearTimeout(slow); }
 }
 function quitSession() { const s = S.sess; if (!s) return; try { s.ctl?.abort(); s.rctl?.abort(); } catch {} stopVoice(); S.sess = null; clearCurrent(); go('home'); }
@@ -1740,6 +1805,7 @@ async function runQueue() {
 async function analyze(mid, resume) {
   if (!aiReady()) { note("Per ricavare gli argomenti serve un'AI collegata.", true); modalSettings(); return false; }
   if (S.job) { await enqueue(mid); return false; }
+  fullStop('job');
   S.job = {id: null, materialId: mid, status: 'running', message: 'Preparo il materiale…', i: 0, n: 0, topics: 0}; schedule();  // subito: niente doppi clic
   let j;
   try { j = await api('POST', `/api/materials/${encodeURIComponent(mid)}/analyze${resume ? '?resume=1' : ''}`); }
@@ -1788,6 +1854,7 @@ async function follow(job, mid) {
     if (!S.offTold) note(`${st.error} L'analisi riprende da sola appena torna la rete.`, true);
     S.offTold = true; return false;
   }
+  if (fullAsk('job', st, runQueue)) return false;
   note((st.error || 'Analisi non riuscita.') + kept, true);
   if (NEEDS_SETUP.includes(st.code)) { refreshProviders(true); }
   if (st.code === 'claude_billing') modalBilling();
@@ -1846,7 +1913,8 @@ function micCheck(then) {
   modalEnd = stop;
   const done = () => { saveSettings({micChecked: true}, true); closeModal(); then(); };
   $('#mc-skip').onclick = done; $('#mc-go').onclick = done;
-  const dictHelp = IS_EDGE ? `Apri ${NAME} con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`;
+  const spare = SITE && !PHONE && tr.supported && 'Durante l\'interrogazione puoi scaricare la trascrizione, oppure scrivere.';
+  const dictHelp = spare || (IS_EDGE ? `Apri ${NAME} con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`);
   tryB.onclick = async () => {
     stop(); stopVoice(); const my = gen; tryB.disabled = true;
     heard = said = false; out.textContent = 'Ti ascolto…'; out.className = 'mc-out';
@@ -1878,7 +1946,7 @@ function micCheck(then) {
       }, 5000);
       return;
     }
-    if (!SR) { release(); bad(`Il microfono funziona, ma questo browser non sa dettare. ${OS_DICTATION[0].toUpperCase() + OS_DICTATION.slice(1)}`); return; }
+    if (!SR) { release(); bad(`Il microfono funziona, ma questo browser non sa dettare. ${spare || 'Apri il sito con Chrome, ' + OS_DICTATION}`); return; }
     const rr = r = new SR(); rr.lang = 'it-IT'; rr.interimResults = true; rr.continuous = false;
     if (alone) rr.onsoundstart = rr.onspeechstart = () => { heard = true; };
     rr.onresult = e => { if (my !== gen) return; said = true; out.textContent = [...e.results].map(x => x[0].transcript).join(' '); out.className = 'mc-out ok'; };
@@ -2057,7 +2125,7 @@ function startList() {
       if (!s) { s = {id: rid('subj'), name: name.slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()}; await put('subjects', s); }
       const n = await genTopics(s, lines, (b, t) => msg(`Preparo le schede (${b} di ${t})… può volerci circa un minuto.`));
       closeModal(); go('subject', s.id); note(`${plural(n, 'argomento pronto', 'argomenti pronti')}: premi «Interrogami».`);
-    } catch (e) { msg(aiFail(e)); $('#f-gen').disabled = false; }
+    } catch (e) { msg(fullAsk('box', e, () => $('#f-gen')?.click()) ? '' : aiFail(e)); $('#f-gen').disabled = false; }
   };
 }
 function modalTopics(sid, lines0 = []) {
@@ -2074,7 +2142,7 @@ function modalTopics(sid, lines0 = []) {
     if (!aiReady()) { msg("Serve un'AI collegata: apri Impostazioni."); return; }
     $('#f-gen').disabled = true;
     try { const n = await genTopics(subj, lines, (b, t) => msg(`Preparo le schede (${b} di ${t})… può volerci circa un minuto.`)); closeModal(); note(`${plural(n, 'argomento aggiunto', 'argomenti aggiunti')} a «${subj.name}».`); }
-    catch (e) { msg(aiFail(e)); $('#f-gen').disabled = false; }
+    catch (e) { msg(fullAsk('box', e, () => $('#f-gen')?.click()) ? '' : aiFail(e)); $('#f-gen').disabled = false; }
   };
 }
 function modalGroup(title, cur, ts, pick) {
@@ -2239,7 +2307,8 @@ const CLI = {
   claude: {title: 'Claude', plan: 'Serve un piano Claude Pro o superiore: usi il tuo, senza costi in più.', login: 'Accedi al tuo account Claude',
     cmd: ['irm https://claude.ai/install.ps1 | iex', 'curl -fsSL https://claude.ai/install.sh | bash'], bin: 'claude'},
 };
-const SUBS = ['chatgpt', 'claude'];  // con il proprio abbonamento: in vista; le altre in «Altre AI»
+const SUBS = ['chatgpt', 'claude'];  // con il proprio abbonamento
+const EXTRA = ['groq', 'gemini'];  // «Altre AI»: facoltative, si vedono in giro solo se sono collegate
 /* ChatGPT con «Sign in with ChatGPT» (guida ufficiale di OpenAI, PIANO.md 1.5.0): l'accesso si fa nelle pagine di OpenAI,
    i token restano sul computer. Il pulsante ha il testo richiesto dalla guida, «Continue with ChatGPT». */
 const GPT_BTN = 'Continue with ChatGPT';
@@ -2265,15 +2334,14 @@ function modalGptFirst() {
     <div class="row end"><a class="btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Gestisci l'uso</a><button class="btn pri" type="button" data-act="gptSeen">Ho capito</button></div>`);
 }
 const FREE = {
-  openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. A volte i suoi server gratuiti sono pieni: tieni pronta anche un'altra AI.", privacy: `${NAME} chiede solo fornitori che non usano i testi per addestrare l'AI. Google, per i modelli Gemma, può conservarli fino a 55 giorni.`, privacyMore: "«Più modelli gratuiti» è acceso, quindi alcuni fornitori possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti."},
-  groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande. Legge solo il testo: per i grafici tieni collegata anche OpenRouter.', clean: true, help: 'Se Groq scrive «Invalid session token» il problema è del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter: Groq non è indispensabile.', privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
+  openrouter: {title: 'OpenRouter', tag: 'un clic', limits: "Niente chiavi da copiare. 50 richieste gratis al giorno: circa quattro interrogazioni da 4 domande, oppure una o due da 10.", privacy: `${NAME} chiede solo fornitori che non usano i testi per addestrare l'AI. Google, per i modelli Gemma, può conservarli fino a 55 giorni.`, privacyMore: "hai scelto anche i modelli che possono conservare i testi o usarli per addestrare l'AI: non incollare dati di pazienti."},
+  groq: {title: 'Groq', tag: 'facoltativa', limits: 'La più veloce, senza carta di credito. 100 richieste gratis al giorno per ogni modello: di solito tre o quattro interrogazioni di 10 domande. Legge solo il testo: per i grafici tieni collegata anche OpenRouter.', clean: true, privacy: 'Groq non usa i testi per addestrare e di norma non li conserva.'},
   gemini: {title: 'Gemini', old: true, limits: "Non la consigliamo più: dal 23 marzo 2026 Google chiede alle app offerte in Europa di usare solo i suoi servizi a pagamento. Se l'hai già collegata per ora funziona ancora, ma tieni pronta anche un'altra AI.", privacy: 'Google conserva i testi per un periodo limitato, per controllare gli abusi. In Europa dice di non usarli per migliorare i suoi prodotti.'},
 };
-const FREE_ORDER = Object.keys(FREE);
-/* OpenRouter, «Più modelli gratuiti»: si parte dalla privacy, la cambia solo lo studente. Se il suo account li vieta, l'ultimo passo è sul sito. */
+/* I modelli che si addestrano sui testi: si parte dalla privacy, la cambia solo lo studente. Se il suo account li vieta, l'ultimo passo è sul sito. */
 function moreModels(st) {
-  return `<label class="check"><input type="checkbox" id="or-more" aria-describedby="or-more-d"${st.more ? ' checked' : ''}> Più modelli gratuiti</label>
-    <p class="small" id="or-more-d">Aiuta quando i server sono pieni, ma alcuni fornitori possono conservare i testi o usarli per addestrare l'AI.</p>
+  return `<label class="check"><input type="checkbox" id="or-more" aria-describedby="or-more-d"${st.more ? ' checked' : ''}> ${MORE}</label>
+    <p class="small" id="or-more-d">Aiuta quando gli altri sono pieni, ma alcuni possono anche conservarli. ${CARE}</p>
     ${st.blocked ? `<div class="bill" id="or-more-site" role="status"><p class="small"><b>Manca un passo sul sito di OpenRouter.</b> Apri la <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener">pagina Privacy del tuo account</a>, accendi la voce sui modelli gratuiti che possono addestrarsi sui testi (in inglese: «free» e «train»), poi torna qui.</p><div class="row"><button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div></div>` : ''}`;
 }
 const state = st => st.ready ? '✓ Pronto' : st.installed === false ? 'Da installare' : 'Da collegare';
@@ -2289,6 +2357,16 @@ function modalBilling() {
   if ($('#modal').hidden) { openModal(`<div data-bill="modal"><h2 id="m-title">Piano o chiave?</h2><p>${BILL_Q}</p>${billBtns()}</div>`); return; }
   // un'altra finestra è aperta (un modulo già compilato, le Impostazioni): la domanda entra lì, senza chiuderla
   if (!$('#m-body [data-bill]')) $('#m-body').insertAdjacentHTML('afterbegin', `<div class="bill" data-bill="inline" role="group" aria-label="Come paghi Claude"><p class="small">${BILL_Q}</p>${billBtns()}</div>`);
+}
+const keyField = (k, saved, pri) => `<div class="row"><label class="sr" for="key-${k}">Chiave di ${esc(AI_NAMES[k])}</label><input type="password" id="key-${k}" autocomplete="off" spellcheck="false" placeholder="${esc(saved || 'La chiave copiata va qui')}" style="flex:1 1 200px">
+      <button class="btn sm${pri ? ' pri' : ''}" type="button" data-act="keySave" data-k="${k}">${saved ? 'Sostituisci' : 'Incolla e prova'}</button></div>`;
+/* La chiave a mano: la strada di riserva quando il collegamento con un clic non riesce. */
+function modalKey(k) {
+  openModal(`<h2 id="m-title">Incolla una chiave di ${AI_NAMES[k]}</h2>
+    <ol class="keysteps"><li><a class="btn sm" href="${esc(S.prov?.keyPages?.[k] || '')}" target="_blank" rel="noopener">Apri la pagina delle chiavi</a> <span class="small mute">Accedi, crea una chiave e copiala.</span></li><li>${keyField(k, '', true)}</li></ol>
+    <p class="fmsg" id="f-msg" role="status"></p>
+    <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button></div>`);
+  $(`#key-${k}`).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ACT.keySave({dataset: {k}}); } };
 }
 function provCard(p, active) {
   if (p?.name === 'chatgpt') return gptCard(p, active);
@@ -2323,14 +2401,13 @@ function provCard(p, active) {
     </div>`;
   }
   const f = FREE[st.name] || {title: st.label}, set = st.keySet ?? S.settings[st.name + 'KeySet'], page = S.prov?.keyPages?.[st.name], one = st.name === 'openrouter';
-  const field = `<div class="row"><label class="sr" for="key-${st.name}">Chiave di ${esc(f.title)}</label><input type="password" id="key-${st.name}" autocomplete="off" spellcheck="false" placeholder="${set ? 'Chiave salvata ' + esc(st.keyHint || S.settings[st.name + 'KeyHint'] || '') : 'La chiave copiata va qui'}" style="flex:1 1 200px">
-      <button class="btn sm${set || one ? '' : ' pri'}" type="button" data-act="keySave" data-k="${st.name}">${set ? 'Sostituisci' : 'Incolla e prova'}</button></div>`;
+  const field = keyField(st.name, set ? 'Chiave salvata ' + (st.keyHint || S.settings[st.name + 'KeyHint'] || '') : '', !set && !one);
   const body = set ? `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova</button><button class="btn sm" type="button" data-act="keyDel" data-k="${st.name}">Scollega</button></div>${testLine || (!st.ready && st.detail ? `<p class="small err-t">${esc(st.detail)}</p>` : '')}
       <details class="small"><summary>Cambia chiave</summary>${field}</details>`
     : one ? (st.login === 'waiting'
       ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza ${NAME}.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
       : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="orLogin">Collega OpenRouter</button></div><details class="small"><summary>Ho già una chiave</summary>${field}</details>`)
-    : `<ol class="keysteps"><li>${f.clean && !SITE ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean && !SITE ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${f.help ? `<p class="small">${esc(f.help)}</p>` : ''}`;
+    : `<ol class="keysteps"><li>${f.clean && !SITE ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean && !SITE ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${st.name === 'groq' ? `<p class="small"><b>Non riesci a entrare?</b> ${orCard()?.ready ? "Lascia stare: hai già OpenRouter." : '<button class="linkbtn" type="button" data-act="connectOr">Usa OpenRouter</button>'} «Invalid session token» e «signup_blocked» sono problemi del sito di Groq, non tuoi.</p>` : ''}`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b>${f.old ? '' : '<span class="tag free">gratis</span>'}${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
     <p class="small">${esc(f.limits || '')}</p>
     ${body}${one && set ? moreModels(st) : ''}
@@ -2341,18 +2418,18 @@ function provCard(p, active) {
 function aiPicker(cur) {
   const opt = (k, v, sub) => `<button type="button" class="ai-opt" data-act="prov" data-k="${k}" aria-pressed="${cur === k}"><b>${v}</b><span class="small${sub.startsWith('✓') ? ' ok-t' : ''}">${sub}</span></button>`;
   return `<p class="lbl" id="ai-pick-l">AI in uso</p><div class="ai-pick" id="ai-pick" role="group" aria-labelledby="ai-pick-l">
-    ${opt('auto', 'Automatica', 'la prima pronta')}${provs().map(p => opt(p.name, AI_NAMES[p.name], state(p))).join('')}</div>
+    ${opt('auto', 'Automatica', 'la prima pronta')}${provs().filter(p => !EXTRA.includes(p.name) || p.keySet).map(p => opt(p.name, AI_NAMES[p.name], state(p))).join('')}</div>
   <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? (readyAIs().some(p => p.name !== cur) ? `Interroga ${esc(AI_NAMES[cur])}. Se non risponde, ${NAME} continua con un'altra AI pronta e te lo dice.` : `Interroga ${esc(AI_NAMES[cur])}. Collegane un'altra di riserva: se questa non risponde, si continua con quella.`)
     : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
 }
-async function modalSettings(refresh, free = false) {  // free: con le AI gratuite già aperte
+async function modalSettings(refresh, free = false) {  // free: con «Altre AI» già aperta
   const st = S.settings; S.aiMsg = ''; S.altreOpen = free;
+  const cards = ok => provs().filter(p => ok(p.name)).map(p => provCard(p, S.prov.active)).join('');
   const body = () => `<h2 id="m-title">Impostazioni</h2>
   <h3>${SITE ? 'Con quale AI ti fai interrogare?' : 'Quale AI hai già?'}</h3>
   <p class="small mute">Ne basta una, ma con due non resti mai fermo: se una è piena o non risponde, ${NAME} continua con l'altra e te lo dice.</p>
-  ${S.prov && SITE ? aiPicker(st.provider || 'auto') + provs().map(p => provCard(p, S.prov.active)).join('') + ONLY_PC
-    : S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => S.prov.providers.find(p => p.name === k)).filter(Boolean).map(p => provCard(p, S.prov.active)).join('')}
-  <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>AI gratuite, senza abbonamento</summary>${provs().filter(p => !SUBS.includes(p.name)).sort((x, y) => FREE_ORDER.indexOf(x.name) - FREE_ORDER.indexOf(y.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
+  ${S.prov ? `${aiPicker(st.provider || 'auto')}${SITE ? '' : `<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => cards(n => n === k)).join('')}<p class="lbl" id="free-ai">Gratis, senza abbonamento</p>`}${cards(n => n === 'openrouter')}${SITE ? ONLY_PC : ''}
+  <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => EXTRA.includes(p.name) && (p.keySet || p.name === st.provider)) ? ' open' : ''}><summary>Altre AI</summary>${EXTRA.map(k => cards(n => n === k)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
   <div class="row">${(S.prov?.providers || []).filter(p => p.ready).length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
@@ -2386,13 +2463,11 @@ async function modalSettings(refresh, free = false) {  // free: con le AI gratui
     $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
     $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
     $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
-    $('#or-more') && ($('#or-more').onchange = async e => {  // riguarda la privacy: la scheda mostra la scelta salvata nel programma, non il clic
-      const more = e.target.checked, or = S.prov?.providers.find(p => p.name === 'openrouter'); let bad = '';
-      try { await api('PUT', '/api/settings', {openrouterMore: more}); if (or) or.more = more; } catch (x) { bad = 'Scelta non salvata: ' + x.message; }
+    $('#or-more') && ($('#or-more').onchange = async e => {
+      await saveMore(e.target.checked);
       if (S.provTest) S.provTest.openrouter = null;
       rerender();  // subito: ricontrollare le AI può richiedere secondi
       await refreshProviders(); rerender();
-      if (bad) note(bad, true);
     });
     $$('[id^=key-]').forEach(i => { i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ACT.keySave({dataset: {k: i.id.slice(4)}}); } }; });
   };
@@ -2484,11 +2559,10 @@ const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}
 function setupAIBand() {
   if (!S.prov || aiReady()) return '';
   if (SITE) return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>La più semplice: OpenRouter</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Torni qui da solo, già collegato.</li></ol><p class="small mute">Gratis: basta per una o due interrogazioni al giorno.</p><button class="btn pri" type="button" data-act="connectOr">Collega OpenRouter</button></div>
-    <div class="card"><h3>La più veloce: Groq</h3><ol><li>Crea una chiave gratuita sul sito di Groq e copiala.</li><li>Torna qui e incollala.</li></ol><p class="small mute">Gratis: di solito tre o quattro interrogazioni al giorno. Con tutte e due non resti fermo: se una è piena, continua l'altra.</p><button class="btn" type="button" data-act="freeAI">Usa Groq</button></div>
+    <div class="card"><h3>Gratis, con OpenRouter</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Torni qui da solo, già collegato.</li></ol><p class="small mute">Basta per circa quattro interrogazioni brevi al giorno.</p><div class="row"><button class="btn pri" type="button" data-act="connectOr">Collega OpenRouter</button><button class="linkbtn" type="button" data-act="freeAI">Altre AI</button></div></div>
   </div>${ONLY_PC}</div></section>`;
   return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Gratis: basta per una o due interrogazioni al giorno. Per farne di più collega anche Groq: se una è piena, continua l'altra.</p><div class="row"><button class="btn" type="button" data-act="connectOr">Collega OpenRouter</button><button class="btn" type="button" data-act="freeAI">Usa Groq</button></div></div>
+    <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Gratis: basta per circa quattro interrogazioni brevi al giorno.</p><button class="btn" type="button" data-act="connectOr">Collega OpenRouter</button></div>
     <div class="card"><h3>Hai ChatGPT Plus o Pro?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più. ${GPT_NEED}: con l'account gratuito OpenAI non lo permette.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
     <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: ${NAME} lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
   </div></div></section>`;
@@ -2501,7 +2575,7 @@ function renderHome() {
   const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
     : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(answersOf(S.current), 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
   if (!subs.length) {
-    el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
+    el.innerHTML = `${resumeBand}${readBand()}${fullBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
       <h1>Fatti interrogare sulle tue lezioni</h1>
       <p class="lead">Dai a ${NAME} le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
       <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}">${PHONE ? '<b>Scegli slide e sbobine</b><span>PDF, Word, immagini o testo</span>' : '<b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span>'}</label>
@@ -2526,7 +2600,7 @@ function renderHome() {
   const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
   const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
   const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
-  el.innerHTML = `${resumeBand}${readBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero again"><div>
+  el.innerHTML = `${resumeBand}${readBand()}${fullBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero again"><div>
     <h1>${esc(title)}</h1>
     <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
     <div class="quick">
@@ -2607,14 +2681,14 @@ async function realJob(path, body, raw, set) {
       try { st = await api('GET', `/api/jobs/${job}`); fails = 0; } catch (e) { if (++fails < 10) continue; throw e; }
       set(st.message, st.pct ?? null);
       if (st.status === 'done') return st.result;
-      if (st.status !== 'running') throw Object.assign(new Error(st.error || 'Lettura non riuscita.'), {code: st.code});
+      if (st.status !== 'running') throw Object.assign(new Error(st.error || 'Lettura non riuscita.'), {code: st.code, offer: st.offer});
     }
   } finally { S.realJobs.delete(job); }
 }
 async function realRead(jobs, slot) {
   if (S.realBusy) { note('Sto ancora leggendo le domande: aspetta un momento.'); return; }
   const sid = S.subj, items = [], errs = [], warn = [], seen = new Set(), gone = [];
-  let read = 0, stopped = false, priv = false;
+  let read = 0, stopped = false, priv = false, full = null;
   S.realBusy = true; S.realStop = false;
   modalEnd = () => { if (S.realBusy) realCancel(); };  // chiudere la finestra ferma la lettura: niente AI consumata per niente
   const btns = $$('#m-body .rq-modes button'), back = document.activeElement;
@@ -2633,7 +2707,7 @@ async function realRead(jobs, slot) {
         seen.add(realKey(q)); items.push({q, check: r.via === 'immagine', marks: r.marks?.[q] || []});
       }
     } catch (e) {
-      if (e.code === 'cancelled') stopped = true; else { errs.push(e.message); priv ||= e.code === 'private'; }
+      if (e.code === 'cancelled') stopped = true; else { errs.push(e.message); priv ||= e.code === 'private'; if (e.offer) full = e; }
     } finally { set.done(); }
   }
   S.realBusy = false;
@@ -2644,7 +2718,7 @@ async function realRead(jobs, slot) {
     if (items.length) note('Domande lette, ma nel frattempo hai chiuso la finestra: riprova da «Domande d\'esame».'); return;
   }
   if (stopped && !items.length) { note('Lettura annullata.'); return; }
-  if (!items.length && !gone.length) { realFail(errs.join(' ') || 'Non ho trovato domande.', priv); return; }
+  if (!items.length && !gone.length) { if (!fullAsk('box', full, () => realRead(jobs, slot))) realFail(errs.join(' ') || 'Non ho trovato domande.', priv); return; }
   realPreview(items, {gone, read, errs: [...errs, ...warn, stopped ? 'Lettura annullata: ti mostro solo i file già letti.' : ''].filter(Boolean)});
 }
 function realCancel() {
@@ -2750,12 +2824,12 @@ function renderSubject() {
   if (!s) { el.dataset.sid = ''; el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
   if (el.dataset.sid !== s.id) {
     el.dataset.sid = s.id;
-    el.innerHTML = `<section class="band wine" id="sj-top"></section><section class="band"><div class="wrap" id="sj-mats"></div></section>
+    el.innerHTML = `<section class="band wine" id="sj-top"></section><div id="sj-full"></div><section class="band"><div class="wrap" id="sj-mats"></div></section>
     <section class="band" style="padding-top:0"><div class="wrap"><div id="sj-real"></div><div id="sj-bar"></div><div id="sj-tf"></div><div id="sj-list"></div>
     <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p></div></section>`;
   }
   const all = topicsOf(s.id);
-  steady(el, () => { fill($('#sj-top'), topHTML(s, all)); fill($('#sj-mats'), matsHTML(s, all)); fill($('#sj-real'), realBox(s)); fill($('#sj-bar'), barsHTML(s, all)); fill($('#sj-tf'), tfHTML(all)); fill($('#sj-list'), listHTML(s, all)); });
+  steady(el, () => { fill($('#sj-top'), topHTML(s, all)); fill($('#sj-full'), fullBand()); fill($('#sj-mats'), matsHTML(s, all)); fill($('#sj-real'), realBox(s)); fill($('#sj-bar'), barsHTML(s, all)); fill($('#sj-tf'), tfHTML(all)); fill($('#sj-list'), listHTML(s, all)); });
 }
 function topHTML(s, all) {
   const st = subjStats(s.id), ng = grouped(all).length;
@@ -2794,7 +2868,7 @@ function matRow(m, all) {
       <div class="row">${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button></div></li>`;
   const ready = job ? S.job.topics || 0 : 0, mine = all.filter(t => t.materialId === m.id).length, wait = !job && m.queued;  // contati adesso: eliminandone uno il numero resta giusto
   const stat = job ? esc(S.job.message || 'Analisi in corso…') + (ready ? ` · ${plural(ready, 'argomento pronto', 'argomenti pronti')}` : '')
-    : wait ? (S.job ? "in coda: parte da sola quando finisce l'analisi in corso" : "in attesa: premi «Ricava argomenti e grafici»")
+    : wait ? (S.job ? "in coda: parte da sola quando finisce l'analisi in corso" : FULL.has('job') ? 'aspetta che si liberi un posto' : "in attesa: premi «Ricava argomenti e grafici»")
     : m.partial ? `analisi interrotta · ${plural(mine, 'argomento pronto', 'argomenti pronti')}`
     : m.analyzedAt ? `${plural(mine, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati';
   const again = m.partial
@@ -3001,10 +3075,13 @@ function updSession() {
   if (!voice && !$('#ss-me').classList.contains('typing')) setTyping(true);  // senza dettatura si scrive: niente microfono grande
   $('#ss-type').hidden = !voice;
   if (!can) micHelp();
+  else if (SITE && !PHONE && !voice && tr.supported && !help) micHelp('Questo browser non sa dettare. Per rispondere a voce scarica la trascrizione: una volta sola, gratis.', '', true);
   $('#mic-l').textContent = !voice ? '' : writing ? 'Scrivo la tua risposta…' : can ? (listening ? 'Ti ascolto. Tocca per finire' : 'Tocca per rispondere') : st === 'thinking' ? 'Ascolta il docente' : '';
   $('#ss-state').textContent = st === 'thinking' ? (s.streaming ? 'Il docente sta parlando…' : 'Il docente sta pensando…') : st === 'answer' ? (listening ? 'Ti ascolto…' : 'Tocca a te') : st === 'report' ? 'Verbale in preparazione…' : '';
   $('#ss-wait').textContent = s.slow && !s.streaming && (st === 'thinking' || st === 'report') ? `Ci mette più del solito. Se non risponde, ${readyAIs().length > 1 ? "passo da solo a un'altra AI" : 'te lo dico tra poco'}.` : '';
-  $('#ss-err').hidden = !(st === 'error' || st === 'repfail');
+  if (st !== 'error' && st !== 'repfail') fullStop('session');
+  fullDraw();
+  $('#ss-err').hidden = !(st === 'error' || st === 'repfail') || FULL.has('session');
   $('#ss-err span').textContent = s.err || '';
   $('#ss-retry').textContent = st === 'repfail' ? 'Riprova la valutazione' : 'Riprova';
   $('#ss-quit').hidden = st !== 'repfail';
@@ -3015,7 +3092,7 @@ function updSession() {
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
   $('#ss-hint').textContent = PHONE ? (voice ? (S.settings.autoSend ? 'Quando spegni il microfono la risposta parte da sola.' : '') : 'Per dettare tocca la casella e usa il microfono della tastiera.')
     : voice ? 'Spazio accende e spegne il microfono' + (S.settings.autoSend ? ': quando lo spegni, la risposta parte da sola' : '') + '. Ctrl+Invio invia.'
-    : SITE ? 'Questo browser non sa dettare. Per rispondere a voce usa Chrome, oppure guarda «Microfono» nelle Impostazioni.' : 'La dettatura funziona in Chrome. Ctrl+Invio invia.';
+    : SITE && tr.supported ? 'Ctrl+Invio invia.' : SITE ? 'Questo browser non sa dettare: per rispondere a voce usa Chrome. Ctrl+Invio invia.' : 'La dettatura funziona in Chrome. Ctrl+Invio invia.';
   $('.prof').classList.toggle('busy', st === 'thinking' || st === 'report');
   stageUpd();
 }
@@ -3138,7 +3215,7 @@ async function openExplain(tid, regenerate) {
     $('#ex-state').textContent = 'Spiegazione pronta: resta salvata per la prossima volta.';
     await patch('topics', tid, {explain: {text, at: Date.now(), figCodes}});
   } catch (e) {
-    if ($('#ex-state')) $('#ex-state').textContent = aiFail(e);
+    if (S.explain?.tid === tid && S.view === 'explain') $('#ex-state').textContent = fullAsk('box', e, () => openExplain(tid, true)) ? 'La spiegazione non è ancora pronta.' : aiFail(e);
   } finally { if ($('#ex-regen')) $('#ex-regen').disabled = false; }
 }
 async function copyReport(d) {
@@ -3175,12 +3252,16 @@ const ACT = {
     try { await navigator.clipboard.writeText(t); $('#tl-msg').textContent = 'Copiato: ora incollalo in un messaggio.'; }
     catch { getSelection().selectAllChildren($('#tl-out')); $('#tl-msg').textContent = 'Il testo è selezionato: copialo a mano, poi incollalo in un messaggio.'; }
   },
+  fullWait: b => { const f = FULL.get(b.dataset.k); if (!f) return; f.at = Date.now() + FULL_MS; f.t = setTimeout(fullGo, FULL_MS, b.dataset.k); fullDraw(); },
+  fullNow: b => fullGo(b.dataset.k),
+  fullMore: async () => { if (await saveMore(true)) fullNext(); },
+  fullLess: async () => { if (!await saveMore(false)) return; for (const f of FULL.values()) Object.assign(f, {k: 'more', at: 0}); fullDraw(); },
   newsLater: async () => { S.news = null; schedule(); try { await api('POST', '/api/novita', {}); } catch {} },
   newsGet: () => { S.newsGot = true; schedule(); },
   // abbonamenti: un clic installa il programma ufficiale e apre l'accesso nel terminale dell'utente
   connectClaude: () => ACT.connectCli({dataset: {k: 'claude'}}),
   connectGpt: async () => { await modalSettings(true); $('.prov[data-prov=chatgpt]')?.scrollIntoView({block: 'nearest'}); if (!S.prov?.providers?.find(p => p.name === 'chatgpt')?.ready) ACT.gptLogin(); },
-  freeAI: async () => { await modalSettings(true, true); $('#altre-ai')?.scrollIntoView({block: 'start'}); },
+  freeAI: async () => { await modalSettings(true, true); $(SITE ? '[data-prov=openrouter]' : '#free-ai')?.scrollIntoView({block: 'start'}); },
   gptLogin: async () => {
     try { await api('POST', '/api/chatgpt/login'); } catch (e) { note(e.message, true); return; }
     ACT.gptWatch();
@@ -3249,14 +3330,18 @@ const ACT = {
     } catch (e) { note(e.message, true); }
   },
   keySave: async b => {  // la chiave scritta nella casella, oppure quella appena copiata
-    const k = b.dataset.k, inp = $(`#key-${k}`); let v = inp?.value.trim();
+    const k = b.dataset.k, inp = $(`#key-${k}`), alone = !!inp && $('#m-title')?.textContent !== 'Impostazioni'; let v = inp?.value.trim();
+    const told = (ready, detail) => { S.provTest = {...S.provTest, [k]: {ready, detail}}; S.rerenderSettings?.(); if (alone) msg(detail); };
     if (!v) {
       try { v = (await navigator.clipboard.readText()).trim(); } catch { inp?.focus(); note('Incolla la chiave nella casella (Ctrl+V) e premi di nuovo.'); return; }
-      if (!/^[\x21-\x7e]{16,300}$/.test(v)) { S.provTest = {...S.provTest, [k]: {ready: false, detail: `Quello che hai copiato non è una chiave: copiala dalla pagina di ${FREE[k]?.title || 'questa AI'} e riprova.`}}; S.rerenderSettings?.(); $(`#key-${k}`)?.focus(); return; }
+      if (!/^[\x21-\x7e]{16,300}$/.test(v)) { told(false, `Quello che hai copiato non è una chiave: copiala dalla pagina di ${AI_NAMES[k]} e riprova.`); $(`#key-${k}`)?.focus(); return; }
     }
     try { await api('PUT', '/api/settings', {[k + 'Key']: v}); S.settings[k + 'KeySet'] = true; S.settings[k + 'KeyHint'] = '…' + v.slice(-4); }
-    catch (e) { S.provTest = {...S.provTest, [k]: {ready: false, detail: e.message}}; S.rerenderSettings?.(); return; }
+    catch (e) { told(false, e.message); return; }
+    if (alone) msg('La provo con una domanda piccola…');
     await ACT.provTest(b);
+    if (!alone || !inp.isConnected) return;
+    if (S.provTest[k].ready) { closeModal(true); note(`${AI_NAMES[k]} collegato: puoi farti interrogare.`); } else msg(S.provTest[k].detail);
   },
   keyDel: async b => {
     const k = b.dataset.k;
@@ -3283,14 +3368,18 @@ const ACT = {
   orLogin: async () => {
     let url; try { ({url} = await api('POST', '/api/openrouter/login')); } catch (e) { note(e.message, true); return; }
     if (SITE) { location.assign(url); return; }  // si torna in questa pagina, con SITE.ritorno
-    const card = () => S.prov?.providers?.find(p => p.name === 'openrouter'), until = Date.now() + 10 * 60000;
+    const card = orCard, until = Date.now() + 11 * 60000;  // il server smette di aspettare dopo 10 minuti
     await refreshProviders(); S.rerenderSettings?.();
     if (S.orWait) return;  // già in attesa: è solo un nuovo tentativo
     S.orWait = true;
     while (Date.now() < until && card()?.login === 'waiting') { await sleep(2000); await refreshProviders(); if (card()?.login !== 'waiting') break; }
     S.orWait = false; S.rerenderSettings?.(); schedule();
-    if (card()?.ready) { S.settings.openrouterKeySet = true; note('OpenRouter collegato: puoi farti interrogare.'); }
+    const c = card(); if (!c || c.loginCode === 'late' && $('#modal').hidden) return;  // pagina mai più aperta: resta scritto nella scheda, senza un avviso dal nulla
+    orDone({ready: c.keySet, code: c.loginCode, error: c.loginError, detail: c.loginDetail});
   },
+  orAgain: () => orBack({again: true}),
+  orCheck: async () => { await refreshProviders(true); S.rerenderSettings?.(); orDone({ready: true}); },
+  orKey: () => modalKey('openrouter'),
   connectOr: async () => { if (SITE) { ACT.orLogin(); return; } await modalSettings(false, true); $('[data-prov=openrouter]')?.scrollIntoView({block: 'center'}); ACT.orLogin(); },
   /* Una materia pronta o una copia di tutto: il file si riconosce da solo, da qualunque pulsante si arrivi. */
   importPack: () => {
@@ -3526,7 +3615,8 @@ const ACT = {
   micAgain: () => { if (dictOn() && recWays().length) dictBad = true; if (listening) micCut(); micStart(); },
   micType: () => { micCut(); micHelp(); setTyping(true); },
   dictAgain: () => { dictBad = false; S.rerenderSettings?.(); },
-  trGet: async () => { tr.err = ''; await api('POST', '/api/scritto/install').catch(() => {}); await trLoad(); S.rerenderSettings?.(); },
+  trGet: async () => { tr.err = ''; await api('POST', '/api/scritto/install').catch(() => {}); await trLoad(); S.rerenderSettings?.(); helpDraw(); },
+  trHere: () => { tr.here = true; ACT.trGet(); },
   trCancel: () => { api('POST', '/api/jobs/scritto/cancel').catch(() => {}); },
   trDrop: async () => { await api('POST', '/api/scritto/togli').catch(() => {}); await trLoad(); S.rerenderSettings?.(); },
   micRewrite: () => { const b = lost; micHelp(); if (b) write(b); },
@@ -3597,7 +3687,7 @@ const ACT = {
   // prima volta, senza sapere del ricorso né del primo voto, e senza le valutazioni parziali date durante l'interrogazione.
   repAppeal: async b => {
     const d = S.rep; if (!d || d.report2 || !appealable(d) || S.appealing) return;
-    if (!await ask("Il verbale viene corretto di nuovo, da capo: chi corregge non sa che non sei d'accordo e non vede il primo voto. Si può fare una volta sola per interrogazione.", 'Correggi di nuovo')) return;
+    if (!b?.sure && !await ask("Il verbale viene corretto di nuovo, da capo: chi corregge non sa che non sei d'accordo e non vede il primo voto. Si può fare una volta sola per interrogazione.", 'Correggi di nuovo')) return;
     S.appealing = d.id; renderReport();
     const subj = S.subjects.get(d.subjectId) || {name: d.subjectName, notes: ''};
     try {
@@ -3608,7 +3698,7 @@ const ACT = {
       await put('sessions', doc);
       if (S.rep?.id === d.id) { S.rep = doc; renderReport(); $('#v-report .appeal')?.focus?.(); }
     } catch (e) {
-      note(e?.code ? aiFail(e) : e.message, true);
+      if (!fullAsk('box', e, () => ACT.repAppeal({sure: true}))) note(e?.code ? aiFail(e) : e.message, true);
     } finally { S.appealing = false; if (S.view === 'report' && S.rep?.id === d.id && !S.rep.report2) renderReport(); }
   },
   delRep: async () => { const d = S.rep; if (d && await ask('Eliminare questo verbale dallo storico? La padronanza degli argomenti non cambia.', 'Elimina')) { await del('sessions', d.id); S.rep = null; go('history'); } },
@@ -3718,12 +3808,22 @@ addEventListener('pagehide', () => { stopVoice(); flushSettings(); });  // chi e
 if (!SITE) addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)); } catch {} });
 
 /* ================================================================ avvio */
-/* Nel sito si torna da OpenRouter nella stessa scheda: il codice, già tolto dall'indirizzo, si scambia con la chiave. */
-async function orBack({state, code}) {
-  await net(`/openrouter/ritorno/${state}?code=${encodeURIComponent(code)}`).catch(() => {});
-  await loadState(); await refreshProviders();
-  const c = S.prov?.providers.find(p => p.name === 'openrouter');
-  if (c?.ready) note('OpenRouter collegato: puoi farti interrogare.'); else note(c?.loginError || c?.detail || 'Collegamento scaduto: premi di nuovo «Collega OpenRouter».', true);
+const orCard = () => S.prov?.providers.find(p => p.name === 'openrouter');
+/* Nel sito si torna da OpenRouter nella stessa scheda: il codice, già tolto dall'indirizzo, si scambia con la chiave.
+   back: {state, code, names}, oppure {again: true} se durante lo scambio era caduta la rete. */
+async function orBack(back) {
+  const r = await api('POST', '/api/openrouter/back', back).catch(e => ({code: e.code, error: e.message}));
+  if (r.code === 'no_try' && SITE?.gemello) { SITE.gemello(); return; }
+  if (r.ready) S.settings.openrouterKeySet = true;
+  await refreshProviders(); S.rerenderSettings?.(); schedule();
+  orDone(r);
+}
+/* Com'è finito il collegamento. Se non è riuscito si dice sempre perché, con due modi per rimediare: mai silenzio. */
+function orDone(r) {
+  if (!r.ready) fail({title: 'OpenRouter non è collegato', text: r.error, detail: r.detail,
+    actions: [{label: 'Riprova', act: r.code === 'offline' ? 'orAgain' : 'orLogin', pri: true}, {label: 'Incolla una chiave', act: 'orKey'}]});
+  else if (orCard()?.ready) note('OpenRouter collegato: puoi farti interrogare.');
+  else fail({title: 'OpenRouter non risponde ancora', text: orCard()?.detail || 'La chiave è salvata, ma non riesco a provarla.', actions: [{label: 'Riprova', act: 'orCheck', pri: true}]});
 }
 if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS};  // per gli avvisi di sito/pagina.js
 (async () => {
@@ -3737,6 +3837,7 @@ if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS};  // per gli 
   kvLoad();
   if (SITE) trLoad();
   if (SITE?.ritorno) await orBack(SITE.ritorno); else await refreshProviders(false);
+  if (SITE && orCard()?.loginCode === 'half') note(orCard().loginError, false, {label: 'Riprova', act: 'orLogin'});
   schedule();
   followRunning();
   if (SITE) readLeft();

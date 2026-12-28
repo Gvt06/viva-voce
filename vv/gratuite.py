@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import attesa
+from . import attesa, segnala
 from .ai import AIError, Shape, _test_base, log_fail, pause, shaped
 from .nome import NOME
 
@@ -67,6 +67,17 @@ def no_think(text: str) -> str:
     return ("".join(out) + ("" if inside else text[last:])).lstrip()
 
 
+def _said(raw: str, *codes: str) -> str:
+    """Il messaggio d'errore di un servizio, senza i codici mandati e senza niente che somigli a una chiave."""
+    try:
+        msg = " ".join(str(json.loads(raw)["error"]["message"]).split())
+    except (ValueError, KeyError, TypeError):
+        return ""
+    for c in codes:
+        msg = msg.replace(c, "…")
+    return segnala.LONG.sub("…", segnala.KEYS.sub("…", msg))[:120]
+
+
 class FreeAI:
     """Una AI gratuita con la sua chiave. Le sottoclassi dicono in che ordine provare i modelli (rank) e come chiedere (ask)."""
     name = label = key_setting = page = ""
@@ -101,7 +112,7 @@ class FreeAI:
             except OSError:
                 raw = ""
             err = self.error(e.code, raw, e.headers)
-            err.http = e.code
+            err.http, err.raw = e.code, raw
             raise err from None
         except TimeoutError:
             raise AIError("timeout", f"{self.label} non risponde in tempo.") from None
@@ -487,7 +498,7 @@ class Groq(Compat):
         if kind not in self.SOUNDS or not sound:
             raise ValueError("Registrazione non valida.")
         if not self.key():
-            raise AIError("not_configured", "Collega Groq nelle Impostazioni.")
+            raise AIError("not_configured", "Groq non è collegato.")
         for model in self.EARS:
             try:
                 return await self._listen(model, sound, kind, about)
@@ -526,14 +537,23 @@ class OpenRouter(Compat):
     BAD = re.compile(Compat.BAD.pattern[:-1] + r"|^~|(?<![\d.a-z])\d(?:\.\d+)?b\b)", re.I)
     TRIES = 3
     LOGIN_S = 600
+    # perché il collegamento non è riuscito, in parole semplici. Il nome (loginCode) dice alla pagina come si rimedia
+    WHY = {"denied": "Su OpenRouter non hai dato il permesso, quindi non si è collegato niente.",
+           "late": "Sono passati più di 10 minuti e il permesso è scaduto.",
+           "no_try": "Questo browser non ha un collegamento in corso. Succede se hai cominciato in un'altra finestra o in un altro browser.",
+           "offline": "La connessione è caduta proprio adesso. Il permesso vale ancora: controlla la rete e riprova.",
+           "refused": "OpenRouter non ha accettato il permesso. Succede se è già stato usato.",
+           "upstream": "OpenRouter ha avuto un problema e non ha dato la chiave.",
+           "half": "Il collegamento con OpenRouter non è finito."}
 
     def __init__(self, settings: dict):
         super().__init__(settings)
         self.base = _test_base("VIVAVOCE_OPENROUTER_BASE", "https://openrouter.ai/api/v1")
         self.site = _test_base("VIVAVOCE_OPENROUTER_SITE", "https://openrouter.ai")
-        self.login = {"status": "", "error": "", "url": ""}
+        self.login: dict = {}  # status «waiting» con url, oppure code, error e detail
         self._try: dict | None = None
-        self.blocked = False  # «Più modelli gratuiti» è acceso, ma l'account su OpenRouter non lo permette
+        self._code = ""  # quello dell'ultimo ritorno, finché può servire: se è caduta la rete si riprova con lo stesso
+        self.blocked = False  # lo studente ha scelto anche i modelli che si addestrano (_more), ma il suo account su OpenRouter li vieta
 
     @property
     def vision(self) -> bool:
@@ -541,7 +561,7 @@ class OpenRouter(Compat):
         return self._models is None or any(map(self.sees, self._models))
 
     def _more(self) -> bool:
-        """«Più modelli gratuiti», spento finché non lo accende lo studente: vanno bene anche i fornitori che possono usare i testi per addestrare l'AI."""
+        """«Usa anche i modelli che possono usare i tuoi testi per addestrarsi»: spento finché non lo sceglie lo studente."""
         return self.settings.get("openrouterMore") is True
 
     async def _fetch_models(self) -> list:
@@ -572,7 +592,7 @@ class OpenRouter(Compat):
 
     def group(self, names: list[str], tier: str) -> list[str]:
         """Tre modelli per richiesta: dall'uno all'altro passa OpenRouter. Nelle battute chi può non ragionare sta con chi può non ragionare.
-        Con «Più modelli gratuiti» il terzo è un Nemotron di Nvidia: se gli altri sono pieni risponde lui, senza un secondo giro."""
+        Se vanno bene anche quelli che si addestrano, il terzo è un Nemotron di Nvidia: se gli altri sono pieni risponde lui, senza un secondo giro."""
         same = [n for n in names if tier != "quick" or self._must(n) == self._must(names[0])]
         ready = self._more() and not self.blocked
         nvidia = [n for n in same[2:] if ready and "nemotron" in n and self._rest.get(n, 0) <= time.time()]
@@ -589,8 +609,10 @@ class OpenRouter(Compat):
     def error(self, code: int, raw: str, headers=None) -> AIError:
         low = raw.lower()
         if code == 404 and "data policy" in low:
-            return AIError("bad_model", "Il tuo account OpenRouter non permette questi modelli gratuiti: guarda in Impostazioni, alla voce OpenRouter." if self._more()
-                           else "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
+            e = AIError("bad_model", "Il tuo account OpenRouter non permette questi modelli gratuiti: guarda in Impostazioni, alla voce OpenRouter." if self._more()
+                        else "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
+            e.offer = "site" if self._more() else "more"
+            return e
         if code == 404 and "image input" in low:
             return AIError("upstream", "OpenRouter ora non ha chi legge le immagini.", wait=3)
         if code == 429 and "upstream" in low:  # non è il limite dello studente: sono pieni i server del modello
@@ -600,47 +622,81 @@ class OpenRouter(Compat):
     def day_left(self) -> float:
         return -time.time() % 86400 + 60
 
+    def _tired(self, errs: dict) -> AIError:
+        """Se chi non usa i testi è pieno, altri modelli gratuiti risponderebbero: lo propone la pagina, lo decide lo studente."""
+        e = super()._tired(errs)
+        if not e.day and e.code != "invalid_json" and not any(x.account for x in errs.values()):
+            e.offer = "more" if not self._more() else "site" if self.blocked or any(x.offer == "site" for x in errs.values()) else "wait"
+        return e
+
     async def status(self, refresh: bool = False) -> dict:
-        if self._try and time.time() - self._try["at"] > self.LOGIN_S:
-            self._try, self.login = None, {"status": "", "error": "Tempo scaduto: premi di nuovo «Collega OpenRouter».", "url": ""}
+        if self.login.get("status") and time.time() - self._try["at"] > self.LOGIN_S:
+            self._failed("late")
         st = await super().status(refresh)
         if not self.key():
             st["detail"] = "Non collegato."
-        return {**st, "login": self.login["status"], "loginError": self.login["error"], "loginUrl": self.login["url"], "more": self._more(), "blocked": self._more() and self.blocked}
+        return {**st, **{k: self.login.get(v, "") for k, v in {"login": "status", "loginUrl": "url", "loginCode": "code", "loginError": "error", "loginDetail": "detail"}.items()},
+                "more": self._more(), "blocked": self._more() and self.blocked}
 
     # ---------------------------------------------------------------- collegamento con un clic
     def start_login(self, back: str) -> str:
-        """Indirizzo della pagina di OpenRouter in cui lo studente accede e autorizza. Il ritorno, a back, porta un codice che vale una volta."""
-        verifier = secrets.token_urlsafe(48)
-        self._try = {"state": secrets.token_urlsafe(24), "verifier": verifier, "at": time.time()}
+        """Indirizzo della pagina di OpenRouter in cui lo studente accede e autorizza. Il ritorno, a back ({} diventa lo «state»), porta un codice che
+        vale una volta. Il suo sito può togliere i parametri che mettiamo in back: lo «state» ufficiale invece torna uguale."""
+        verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
+        self._try, self._code = {"state": state, "verifier": verifier, "at": time.time()}, ""
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         url = f"{self.site}/auth?" + urllib.parse.urlencode({
-            "callback_url": back + self._try["state"], "code_challenge": challenge,
+            "callback_url": back.format(state), "state": state, "code_challenge": challenge,
             "code_challenge_method": "S256", "key_label": NOME})
-        self.login = {"status": "waiting", "error": "", "url": url}
+        self.login = {"status": "waiting", "url": url}
         return url
 
+    def resume(self, t: dict | None) -> None:
+        """Nel sito la pagina se ne va e poi si riapre: il tentativo t era in archivio. Se quello che arriva non è il ritorno, è rimasto a metà."""
+        self._try = t
+        if t and time.time() - t["at"] <= self.LOGIN_S:
+            self._failed("half")
+
+    def _failed(self, why: str, detail: str = "") -> AIError:
+        self.login = {"code": why, "error": self.WHY[why], "detail": detail}
+        e = AIError(why, self.WHY[why])
+        e.detail = detail
+        return e
+
     async def finish_login(self, state: str, code: str) -> str:
-        """Scambia il codice con una chiave; la restituisce. ValueError se non è il ritorno di questo tentativo."""
+        """Scambia il codice con una chiave; la restituisce. Se manca lo «state» (OpenRouter non lo riporta a chi nega il permesso) basta che ci sia un
+        tentativo in corso: il codice di un altro non passa lo stesso, perché la prova (il verifier) ce l'ha solo chi lo ha chiesto."""
         t = self._try
-        if not t or not hmac.compare_digest(state.encode(), t["state"].encode()) or time.time() - t["at"] > self.LOGIN_S:
-            raise ValueError("Collegamento scaduto o già usato.")
-        self._try = None
+        if not t:
+            raise self._failed("no_try")
+        if time.time() - t["at"] > self.LOGIN_S:
+            self._try = None
+            raise self._failed("late")
+        if state and not hmac.compare_digest(state.encode(), t["state"].encode()):
+            raise AIError("no_try", self.WHY["no_try"])  # è di un altro tentativo: quello in corso resta com'è
+        self._try, self._code = None, code
+        if not code:
+            raise self._failed("denied")
+        host = urllib.parse.urlparse(self.base).hostname
         try:
-            if not code:
-                raise AIError("auth_denied", "Collegamento annullato.")
             body = json.dumps({"code": code, "code_verifier": t["verifier"], "code_challenge_method": "S256"}).encode()
             res = await self._open(urllib.request.Request(f"{self.base}/auth/keys", data=body, method="POST",
                                                           headers={"Content-Type": "application/json", "User-Agent": "VivaVoce"}), 30)
             key = str(json.loads(await attesa.read(res)).get("key") or "")
-            if not re.fullmatch(r"[\x21-\x7e]{10,300}", key):
-                raise AIError("upstream", "OpenRouter non ha dato la chiave.")
-        except AIError as e:
-            msg = e.message if e.code == "auth_denied" else "Il collegamento con OpenRouter non è riuscito: riprova."
-            self.login = {"status": "", "error": msg, "url": ""}
-            raise AIError(e.code, msg) from None
-        except (OSError, http.client.HTTPException, ValueError, AttributeError):
-            self.login = {"status": "", "error": "OpenRouter ha dato una risposta non valida: riprova.", "url": ""}
-            raise AIError("upstream", self.login["error"]) from None
-        self.login = {"status": "", "error": "", "url": ""}
+        except (OSError, http.client.HTTPException, AIError) as e:
+            if not getattr(e, "http", 0):  # il codice non è arrivato, o non si sa: si riprova con lo stesso
+                self._try = t
+                raise self._failed("offline", f"{host}: nessuna risposta") from None
+            said = _said(e.raw, code, t["verifier"])
+            why = "upstream" if e.http == 429 or e.http >= 500 else "late" if "expired" in said.lower() else "refused"
+            raise self._failed(why, f"{host}, HTTP {e.http}: {said}".rstrip(": ")) from None
+        except (ValueError, AttributeError):
+            key = ""
+        if not re.fullmatch(r"[\x21-\x7e]{10,300}", key):
+            raise self._failed("upstream", f"{host}: risposta senza chiave")
+        self.login, self._code = {}, ""
         return key
+
+    async def again(self) -> str:
+        """La rete era caduta durante lo scambio: il permesso vale ancora, si riprova con lo stesso codice."""
+        return await self.finish_login("", self._code)

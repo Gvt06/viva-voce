@@ -59,8 +59,8 @@ Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo 
 
 Ne basta una, ma conviene averne due: se una è piena o non risponde, Viva voce continua da sola con l'altra, dallo stesso punto dell'interrogazione, e te lo dice in una riga.
 
-- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: un'interrogazione di 10 domande ne usa da 20 a 30, quindi una o due al giorno. I suoi modelli gratuiti sono spesso pieni. Se ti succede, apri le Impostazioni di Viva voce e nella scheda OpenRouter accendi «Più modelli gratuiti»: all'inizio è spento, perché alcuni fornitori possono conservare i testi o usarli per addestrare l'AI.
-- **Groq** (facoltativa): in Impostazioni premi «Prendi la chiave gratis», crea la chiave sul sito di Groq e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà.
+- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: circa quattro interrogazioni da 4 domande, oppure una o due da 10. I suoi modelli gratuiti sono spesso pieni. Se succede Viva voce te lo dice lì, senza perdere niente, e scegli tu: aspettare, oppure usare anche i modelli che possono conservare i tuoi testi e usarli per addestrarsi. Questa seconda strada è spenta finché non la scegli, e si cambia idea dalle Impostazioni.
+- **Groq** (facoltativa, sotto «Altre AI»): in Impostazioni premi «Prendi la chiave gratis», crea la chiave sul sito di Groq e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà. Il suo sito a volte non fa entrare: se succede usa OpenRouter, Viva voce funziona tutta anche senza Groq.
 
 I limiti di OpenRouter e Groq sono quelli pubblicati sui loro siti, controllati il 25 dicembre 2026: possono cambiare.
 
@@ -127,7 +127,7 @@ I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un bac
 
 ## Cosa esce dal computer
 
-- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. In ogni caso non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Più modelli gratuiti», alcuni fornitori possono anche usarli per addestrare l'AI.
+- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande e le tue risposte. Ognuna li tratta secondo le sue condizioni. In ogni caso non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni fornitori possono conservarli e usarli per addestrare l'AI.
 - **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
 - **Il testo che il docente legge ad alta voce**: a Microsoft con le voci naturali (Edge o Azure); con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
 - **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
@@ -152,7 +152,8 @@ Quando esce una versione nuova, nella pagina delle materie compare una riga con 
   - Mac: premi due volte il tasto fn.
 - **Compare «Viva voce non risponde».** Il programma si è chiuso: riaprilo dalla sua icona.
 - **Un'AI gratuita è piena, o le richieste di oggi sono finite.** Collegane un'altra: Viva voce passa da sola a quella libera, anche se ne avevi scelta una a mano.
-- **Groq scrive «Invalid session token».** È un problema del suo sito: prova ad accedere con Google, oppure riprova più tardi. Intanto usa OpenRouter.
+- **Groq scrive «Invalid session token» o «signup_blocked».** È un problema del suo sito, non tuo. Groq è facoltativa: usa OpenRouter.
+- **OpenRouter non si collega.** Viva voce ti dice perché. Premi «Riprova», oppure «Incolla una chiave»: la crei sul sito di OpenRouter e la copi.
 - **Il docente non si sente.** Nel mixer del volume di Windows controlla che Microsoft Edge non sia silenziato, poi nelle Impostazioni scegli di nuovo la voce.
 - **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.
 
