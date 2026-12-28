@@ -99,12 +99,15 @@ def tabs(ctx, page, url, out):
 
 
 def notices(ctx, page, url, out):
+    page.add_init_script("addEventListener('vv', e => { if (e.detail.method === 'PUT') window.SALVATO = true; })")
     page.goto(url)
     home(page)
+    until(lambda: page.evaluate("window.SALVATO"), "il primo salvataggio, che la pagina fa da sola: dopo, toglierebbe l'avviso di prova")
     page.evaluate("dispatchEvent(new CustomEvent('vv', {detail: {risposta: 507, method: 'PUT'}}))")
     ok("spazio" in band(page).lower() and "Salva una copia" in band(page), f"spazio finito: un avviso che resta, con «Salva una copia» ({band(page)[:60]!r}…)")
     page.evaluate("dispatchEvent(new CustomEvent('vv', {detail: {risposta: 200, method: 'GET'}}))")
-    ok("spazio" in band(page).lower(), "leggere non basta a toglierlo")
+    page.evaluate("dispatchEvent(new CustomEvent('vv', {detail: {risposta: 200, method: 'POST'}}))")
+    ok("spazio" in band(page).lower(), "leggere non basta a toglierlo, e neanche una domanda all'AI")
     page.evaluate("dispatchEvent(new CustomEvent('vv', {detail: {risposta: 200, method: 'PUT'}}))")
     ok(not band(page), "appena si riesce a salvare sparisce")
     man = json.loads((out / "app" / "app.webmanifest").read_text("utf-8"))

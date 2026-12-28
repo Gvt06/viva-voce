@@ -72,7 +72,7 @@
     async function bring(j) {
       const SW = navigator.serviceWorker;
       for (let k = 0; SW && !SW.controller && !j.stop && k < 40; k++) await sleep(500);  // alla prima visita arriva dopo qualche secondo
-      if (!SW?.controller) throw new Error('Qui non si può tenere: apri il sito in una finestra normale, non in incognito.');
+      if (!SW?.controller) throw new Error('Il sito non è ancora pronto: ricarica la pagina e riprova. Se sei in incognito, apri una finestra normale.');
       navigator.storage?.persist?.().catch(() => {});
       const have = new Set(await kept()), todo = parts.filter(p => !have.has(p)), {quota = Infinity, usage = 0} = await navigator.storage?.estimate?.() || {};
       if (quota - usage < todo.length * P.part * 1.1) throw new Error(`Non c'è abbastanza spazio: servono circa ${round(todo.length * P.part * 1.1)} MB liberi.`);

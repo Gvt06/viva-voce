@@ -71,7 +71,8 @@
     if (m.guasto) broken(m);
     if (m.pronto) { is.lento = false; clearTimeout(slow); stay(); }
     if (m.pagina) reading = Date.now();
-    if (m.risposta && m.method !== 'GET') is.pieno = m.risposta === 507 || (is.pieno && m.risposta >= 400);
+    if (m.risposta === 507) is.pieno = true;
+    else if (m.risposta < 400 && /PUT|DELETE/.test(m.method)) is.pieno = false;  // solo un salvataggio riuscito: una domanda all'AI non salva niente
     draw();
   });
   const slow = setTimeout(() => { is.lento = true; draw(); }, 2500);
