@@ -364,9 +364,15 @@ try:
         ok(page.locator("#v-subject .topics > li").count() >= 1 and page.is_enabled("#v-subject .sh [data-act=quick]"), "topics listed and «Interrogami» on before the end")
         ok("Primi argomenti pronti" in page.inner_text("#note"), f"note: {page.inner_text('#note')[:80]}")
         page.screenshot(path=str(OUT / "09c-analysing.png"), full_page=True)
+        page.evaluate("""() => { window.SEEN = []; new MutationObserver(() => { const b = document.querySelector('#v-subject .mat [data-act=analyzeResume]');
+          if (b) SEEN.push(b.closest('.mat').querySelector('.small').textContent); }).observe(document.querySelector('#v-subject'), {childList: true, subtree: true}); }""")
+        page.route("**/api/state", lambda r: (time.sleep(0.4), r.continue_()))  # i dati arrivano con calma: si vede che cosa mostra intanto
         page.click("#v-subject .mat [data-act=cancelJob]")
         page.wait_for_selector("#v-subject .mat [data-act=analyzeResume]", timeout=30000)
-        ok("analisi interrotta" in page.inner_text("#v-subject .mat") and page.locator("#v-subject .topics > li").count() >= 1, "stopped: topics kept, «Riprendi l'analisi» shown")
+        page.unroute("**/api/state")
+        page.wait_for_timeout(600)
+        seen = page.evaluate("SEEN")
+        ok(seen and all("analisi interrotta" in t for t in seen) and page.locator("#v-subject .topics > li").count() >= 1, f"stopped: topics kept, «Riprendi l'analisi» never next to a wrong line {sorted(set(seen))}")
         Path(HOME, "delay.txt").write_text("0")
         page.click("#v-subject .mat [data-act=analyzeResume]")
         page.wait_for_function("/argomenti ricavat/.test(document.querySelector('#v-subject .mat').textContent) && !document.querySelector('.busybar')", timeout=60000)

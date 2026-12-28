@@ -1769,11 +1769,11 @@ async function follow(job, mid) {
       part = st.i;
       if (st.topics && !told && st.n > 1) { told = true; note(`Primi argomenti pronti: puoi già farti interrogare mentre continuo con il resto (parte ${st.i + 1} di ${st.n}).`); }
     }
-    schedule();
     if (st.status !== 'running') break;
+    schedule();
   }
-  S.job = null;
   try { await loadState(); } catch {}
+  S.job = null;  // dopo i dati nuovi: con quelli di prima il file sembrerebbe ancora in coda
   schedule();
   if (!queueOf().length) realSyncAll();  // con altre lezioni in coda si aspetta l'ultima: una chiamata sola all'AI
   if (st.status === 'done') {

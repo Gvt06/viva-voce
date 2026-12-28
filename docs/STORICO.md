@@ -19,7 +19,7 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - Solo nel sito: voce naturale da scaricare, risposta registrata e trascritta quando la dettatura tace, ripresa di letture e analisi, una scheda per volta, apertura senza rete.
 - Pagina di ingresso per il QR (`sito/ingresso/`): «Prova una domanda» senza account e senza AI, download dell'ultima versione, confronto con Astra AI con fonti e date, privacy e licenze. Passi per metterla online in `PIANO.md`, T3.
 - Nel programma: se una richiesta viene rifiutata, quello che resta del file inviato si legge e si butta. Prima poteva sporcare la richiesta dopo, o far perdere il messaggio «File troppo grande».
-- Un'analisi interrotta dalla rete riprende da sola anche sul PC.
+- Un'analisi interrotta dalla rete riprende da sola anche sul PC. Quando un'analisi finisce o si ferma, accanto al file non compare più per un attimo la frase sbagliata.
 - Verbale: nel timbro la fascia di voto era fuori centro (dalla 1.5.0), perché prendeva i margini delle fasce colorate della pagina.
 - In app e sito: tendine e data dell'esame disegnate da noi (Safari sul Mac ignora altezza e margini), collegamenti nel viola dell'app, testo d'esempio più leggibile.
 - Accessibilità, in app e sito: titolo della pagina durante l'interrogazione, nomi dei pulsanti uguali a quello che c'è scritto, verde più scuro. Controllato con axe su tutte le schermate, chiare e scure.
