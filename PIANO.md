@@ -39,7 +39,7 @@ Come vuole che si lavori: da solo e nell'ordine, senza fermarsi a fare domande; 
 | T1 | App 1.8.0: nome in un punto solo, «Segnala un problema», avviso di versione nuova, Gemini fuori dalle consigliate | fatta (commit ca0823d) |
 | T2 | Sito: prototipo e scelta, poi tutte le funzioni | fatta |
 | T3 | Pagina di ingresso, privacy, licenze | fatta |
-| T4 | Collaudi, revisione, prova generale su GitHub | in corso |
+| T4 | Collaudi, revisione, prova generale su GitHub | fatta (28 dicembre) |
 
 **Richieste vere alle AI usate: 6 su 10** (28 dicembre. Claude Code, 4: analisi del PDF di prova, due battute, verbale, in una cartella dei dati nuova. «Prova» dal programma 1.8.0: una con OpenRouter e una con Groq, rispondono tutte e due; ChatGPT non era collegato).
 
@@ -140,7 +140,7 @@ Revisione del codice e della sicurezza sulle modifiche della tappa: niente di cr
 
 ## T3. La pagina di ingresso
 
-`sito/ingresso/`: ingresso (`/`), privacy, licenze, pagina non trovata. Il sito vero sta sotto `/app/`. Collaudo: `tests/sito_ingresso.py`, 45 controlli in ogni browser.
+`sito/ingresso/`: ingresso (`/`), privacy, licenze, pagina non trovata. Il sito vero sta sotto `/app/`. Collaudo: `tests/sito_ingresso.py`, 46 controlli in ogni browser.
 
 ### Scelte fatte senza chiedere
 
@@ -169,7 +169,8 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 
 ## T4. Collaudi finali
 
-- **Suite completa sul PC:** 38 collaudi su 38.
+- **Suite completa sul PC:** 38 collaudi su 38; sito 27 su 27 (nove collaudi in tre browser).
+- **Prova generale su GitHub**, solo ramo `lavoro-in-corso`, costruzione 52245848467 sul commit d277689: tutto verde. App su Windows, Mac e Linux; sito in Chromium, WebKit (su un Mac vero) e Firefox; `Viva voce Setup.exe` installato, avviato e disinstallato; app per Mac (Apple Silicon) avviata e `.dmg` costruito. Quella per Mac Intel si costruisce solo quando si pubblica. Niente pubblicato, `main` non toccato.
 - **Sito in Chromium, WebKit e Firefox, PC e telefono.** I guasti chiesti e dove si provano: microfono muto (`sito_microfono.py`), audio bloccato (`sito_voce.py`, `sito_ingresso.py`), rete che cade (`sito_ai.py`, `sito_pagina.py`, `sito_voce.py`), AI piena (`sito_ai.py`), spazio finito e due schede (`sito_dati.py`, `sito_pagina.py`), copia rovinata (`sito_copia.py`, `test_copia.py`).
 - **Tutte le schermate guardate**, da telefono (chiare e scure) e da PC: corretto il timbro del voto, che era fuori centro.
 - **Prova vera con Claude Code**, 4 richieste: analisi del PDF di prova (28 s, 2 argomenti con i grafici giusti), domanda sul grafico (15 s), incalzo sul punto mancante (29 s), verbale (29 s). Nessun errore.
@@ -179,8 +180,9 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 - **Trovato con il computer sotto sforzo.** Scegliendo a mano un'AI mentre una domanda di prima era ancora in viaggio, quella domanda, scadendo, rimetteva l'AI scelta in fondo alla fila: rispondeva un'altra. Ora la scelta vale (`_woken` in `vv/ai.py`). Alla prima visita del sito, se un solo file arrivava a metà, grafici e uso senza rete restavano senza il loro aiutante fino alla visita dopo, e «Scarica» la voce diceva «sei in incognito». Ora la pagina riprova da sola, e chi scarica la voce aspetta l'aiutante (`keep` in `sito/pagina.js`, `bring` in `sito/voce.js`). L'avviso «Lo spazio di questo browser è finito» spariva alla prima domanda all'AI, anche se non si era salvato niente: ora lo toglie solo un salvataggio riuscito.
 - **Trovato provando lo spazio finito davvero** (il limite vero del browser, non un errore finto): il sito restava appeso senza dire niente e, ricaricato, non si apriva più, quindi non si poteva nemmeno salvare una copia. In Chrome quell'errore è di un tipo nuovo che Python non riconosce. Ora tutti gli errori del browser arrivano a Python nella forma giusta (`perPython` in `sito/db.js`), il sito si apre anche se non può scrivere, e si può eliminare una materia per fare spazio (`sito_dati.py`, parte «pieno»).
 - **Prima apertura con la rete che va e viene:** bastava perdere uno dei primi file e il sito si fermava; se la rete mancava del tutto dava la colpa alla memoria del telefono. Ora riprova da solo tre volte, poi dice di controllare la connessione (`sito/ponte.js`; `sito_pagina.py`, parti «rete» e «muta»).
+- **Schermo spento:** browser sospeso davvero per 40 secondi a metà lettura di un PDF di 260 pagine e a metà analisi, nei tre browser: riprende da dove era e finisce, senza argomenti doppi.
 - **Safari sul Mac si è chiuso da solo una volta** durante il collaudo della voce, nella prima prova. Rifatto venti volte di fila sullo stesso tipo di Mac, più tre prove intere: mai più. Se ricapita, la prova su GitHub ora scrive in che punto.
-- **Revisione finale** di codice e sicurezza sulle ultime modifiche: niente di grave, tre ritocchi fatti (tendine nel contrasto elevato di Windows, testo d'esempio più leggibile, dettatura muta sempre provata in Chromium).
+- **Revisione finale** di codice e sicurezza sulle ultime modifiche: niente di grave, tre ritocchi fatti (tendine nel contrasto elevato di Windows, testo d'esempio più leggibile, dettatura muta sempre provata in Chromium). Sulle correzioni di avvio e spazio finito: approvate. Resta un limite accettato: in un browser molto vecchio, con due schede aperte e lo spazio già finito, vale quello che scrive l'ultima.
 - **Non provato qui:** un iPhone vero, un account OpenRouter o Groq vero dal sito (servono le tue chiavi, che non leggo), Cloudflare.
 
 # Versione 1.7.0 (pubblicata il 25 dicembre): gli argomenti divisi per lezione
