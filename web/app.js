@@ -2345,14 +2345,14 @@ function aiPicker(cur) {
   <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? (readyAIs().some(p => p.name !== cur) ? `Interroga ${esc(AI_NAMES[cur])}. Se non risponde, ${NAME} continua con un'altra AI pronta e te lo dice.` : `Interroga ${esc(AI_NAMES[cur])}. Collegane un'altra di riserva: se questa non risponde, si continua con quella.`)
     : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
 }
-async function modalSettings(refresh) {
-  const st = S.settings; S.aiMsg = ''; S.altreOpen = false;
+async function modalSettings(refresh, free = false) {  // free: con le AI gratuite già aperte
+  const st = S.settings; S.aiMsg = ''; S.altreOpen = free;
   const body = () => `<h2 id="m-title">Impostazioni</h2>
   <h3>${SITE ? 'Con quale AI ti fai interrogare?' : 'Quale AI hai già?'}</h3>
   <p class="small mute">Ne basta una, ma con due non resti mai fermo: se una è piena o non risponde, ${NAME} continua con l'altra e te lo dice.</p>
   ${S.prov && SITE ? aiPicker(st.provider || 'auto') + provs().map(p => provCard(p, S.prov.active)).join('') + ONLY_PC
     : S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => S.prov.providers.find(p => p.name === k)).filter(Boolean).map(p => provCard(p, S.prov.active)).join('')}
-  <details class="altre" id="altre-ai"${S.showFree || S.altreOpen || provs().some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>AI gratuite, senza abbonamento</summary>${provs().filter(p => !SUBS.includes(p.name)).sort((x, y) => FREE_ORDER.indexOf(x.name) - FREE_ORDER.indexOf(y.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
+  <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => !SUBS.includes(p.name) && (p.ready || p.name === st.provider)) ? ' open' : ''}><summary>AI gratuite, senza abbonamento</summary>${provs().filter(p => !SUBS.includes(p.name)).sort((x, y) => FREE_ORDER.indexOf(x.name) - FREE_ORDER.indexOf(y.name)).map(p => provCard(p, S.prov.active)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
   <div class="row">${(S.prov?.providers || []).filter(p => p.ready).length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
   <h3>Voce del docente</h3>
@@ -2405,7 +2405,7 @@ async function modalSettings(refresh) {
     const fsel = !$('#m-body').contains(a) ? '' : a.id ? '#' + CSS.escape(a.id)
       : a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k ? `[data-k="${a.dataset.k}"]` : ''}` : '';
     const err = $('#m-body .errbox');  // un errore resta finché non lo chiude lo studente
-    S.altreOpen = !!$('#altre-ai')?.open; $('#m-body').innerHTML = body(); if (err) { err.removeAttribute('role'); $('#m-body').prepend(err); } wire(); voiceUI();  // già letto ad alta voce una volta
+    S.altreOpen = $('#altre-ai')?.open ?? S.altreOpen; $('#m-body').innerHTML = body(); if (err) { err.removeAttribute('role'); $('#m-body').prepend(err); } wire(); voiceUI();  // già letto ad alta voce una volta
     $$('#m-body details').forEach((d, i) => { if (open[i]) d.open = true; });
     if (typing) { const i = $('#' + typing.id); if (i) i.value = typing.v; }
     if (fsel) $('#m-body').querySelector(fsel)?.focus({preventScroll: true});
@@ -3180,7 +3180,7 @@ const ACT = {
   // abbonamenti: un clic installa il programma ufficiale e apre l'accesso nel terminale dell'utente
   connectClaude: () => ACT.connectCli({dataset: {k: 'claude'}}),
   connectGpt: async () => { await modalSettings(true); $('.prov[data-prov=chatgpt]')?.scrollIntoView({block: 'nearest'}); if (!S.prov?.providers?.find(p => p.name === 'chatgpt')?.ready) ACT.gptLogin(); },
-  freeAI: async () => { S.showFree = true; await modalSettings(true); S.showFree = false; $('#altre-ai')?.scrollIntoView({block: 'start'}); },
+  freeAI: async () => { await modalSettings(true, true); $('#altre-ai')?.scrollIntoView({block: 'start'}); },
   gptLogin: async () => {
     try { await api('POST', '/api/chatgpt/login'); } catch (e) { note(e.message, true); return; }
     ACT.gptWatch();
@@ -3291,7 +3291,7 @@ const ACT = {
     S.orWait = false; S.rerenderSettings?.(); schedule();
     if (card()?.ready) { S.settings.openrouterKeySet = true; note('OpenRouter collegato: puoi farti interrogare.'); }
   },
-  connectOr: async () => { if (SITE) { ACT.orLogin(); return; } S.showFree = true; await modalSettings(); S.showFree = false; $('[data-prov=openrouter]')?.scrollIntoView({block: 'center'}); ACT.orLogin(); },
+  connectOr: async () => { if (SITE) { ACT.orLogin(); return; } await modalSettings(false, true); $('[data-prov=openrouter]')?.scrollIntoView({block: 'center'}); ACT.orLogin(); },
   /* Una materia pronta o una copia di tutto: il file si riconosce da solo, da qualunque pulsante si arrivi. */
   importPack: () => {
     const inp = document.createElement('input');

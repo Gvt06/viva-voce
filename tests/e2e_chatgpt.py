@@ -75,6 +75,8 @@ try:
         ok("ChatGPT non ha autorizzato l'uso del tuo piano" in txt and "Serve ChatGPT Plus o Pro" in txt and page.locator("#ai-chip").inner_text() == "AI non collegata",
            "refused: clear message, «Usa un'AI gratuita», not connected")
         page.screenshot(path=str(OUT / "c1b-account-gratuito.png"))
+        held = []  # la risposta sulle AI resta in viaggio: intanto lo studente chiude e preme altro
+        page.route("**/api/providers?refresh=1", lambda r: r.continue_() if held else held.append(r))
         page.click(card + " [data-act=freeAI]")
         page.wait_for_function("document.querySelector('#altre-ai')?.open", timeout=10000)
         ok([c.get_attribute("data-prov") for c in page.locator("#altre-ai .prov").all()] == ["openrouter", "groq"], "«Usa un'AI gratuita» opens the free AIs: OpenRouter first, then Groq")
@@ -87,7 +89,9 @@ try:
         page.click(".setupai [data-act=connectGpt]")
         page.wait_for_selector(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')", timeout=15000)
         ok("Accedi nella pagina di OpenAI" in page.inner_text(".prov[data-prov=chatgpt]"), "waiting: says where to sign in")
-        ok(page.locator("#altre-ai").get_attribute("open") is None, "the other AIs are in «Altre AI», closed")
+        ok(page.locator("#altre-ai").get_attribute("open") is None and len(held) == 1, "the other AIs are in «Altre AI», closed")
+        held[0].continue_()
+        page.unroute("**/api/providers?refresh=1")
         url = page.locator(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')").get_attribute("href")
         ok(url.startswith(BASE + "/api/accounts/authorize?") and "client_id=oaiapp_" in url and "agent_name_hint" not in url,
            "the page is OpenAI's sign-in, with the client kept from the refused attempt")
