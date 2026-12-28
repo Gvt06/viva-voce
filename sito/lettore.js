@@ -1,5 +1,8 @@
 'use strict';
 /* L'aiutante che legge un file dello studente (PyMuPDF, python-docx) e poi si spegne. */
+// Niente pulizia degli oggetti di Python: Safari la fa partire anche mentre Python legge dal disco, e Python si ferma del tutto.
+// Qui non serve: questo aiutante vive il tempo di un file
+self.FinalizationRegistry = class { register() {} unregister() {} };
 importScripts('db.js', 'py/pyodide.js');
 delete WebAssembly.Suspending;  // vedi nucleo.js
 const WHEELS = [];  // le riempie costruisci.py

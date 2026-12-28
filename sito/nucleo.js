@@ -12,7 +12,7 @@ let line = Promise.resolve();
 const stuck = new Set();  // file che hanno chiuso la pagina tre volte nello stesso punto
 const leggi = (key, job) => line = line.catch(() => {}).then(async () => {
   if (stuck.delete(key)) throw new Error('bloccato');
-  for (let page = -1; ;) {
+  for (let page = -2; ;) {  // se cade prima ancora di una pagina si riprova una volta: può essere un caso
     const r = await helper({file: files.get(key), key, job, mine});
     if (r.out) return r.out;
     if (r.net) throw new DOMException(r.why, 'NetworkError');

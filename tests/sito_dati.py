@@ -1,6 +1,6 @@
 """I dati nel sito: restano anche se la pagina si chiude di colpo; i file letti nel browser danno le stesse cose del programma per computer;
 una lettura interrotta riprende; con lo spazio finito non si perde e non si rovina niente; due schede non si pestano i piedi.
-Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio|fermo]"""
+Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio|fermo|pulizia]"""
 from sito_base import ROOT, big_pdf, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
 import hashlib
 import json
@@ -182,6 +182,22 @@ def broken(page):
     ok(said == "errore: riavvio" and "C'era già" in names, f"Python si ferma: lo si sa subito, poi riparte con tutti i dati ({said!r}, {names})")
 
 
+def cleaning():
+    """Safari può buttare gli oggetti di Python dimenticati proprio mentre un file si legge dal disco: il lettore non deve fermarsi."""
+    import docx
+    mess = """for (let n = 0; n < 30; n++) { for (let i = 0; i < 400; i++) py.runPython('lambda: [0] * 50'); py.runPython("open('/in/file', 'rb').read()"); }\n    """
+    hard = {"lettore.js": lambda t: t.replace("KEEP = 24", "KEEP = 0").replace("postMessage({acceso: true});", mess + "postMessage({acceso: true});")}
+    with site(swap=hard) as (url, out), browser(WHICH) as ctx:
+        assert "lambda: [0]" in (out / "app" / "lettore.js").read_text("utf-8")
+        page = data_page(ctx, url)
+        call(page, "PUT", "/api/doc/subjects/s1", BASE)
+        d = docx.Document()
+        d.add_paragraph("Il cuore è una pompa. " * 40)
+        d.save(out / "app" / "appunti.docx")
+        st, got = upload(page, url + "appunti.docx", "appunti.docx", "/api/upload?subject=s1&name=appunti.docx")
+        ok(st == 200, f"la pulizia della memoria a metà lettura non ferma niente ({st} {got.get('error', '')})")
+
+
 def two_tabs(ctx, page, url):
     """Dove il browser non sa tenere una scheda per volta (senza Web Locks: con, vedi sito_pagina.py)."""
     page.add_init_script("delete Navigator.prototype.locks")
@@ -217,4 +233,6 @@ with site() as (url, out), browser(WHICH) as ctx:
         full(page, url, out / "app")
         two_tabs(ctx, page, url)
     ok(not bad, f"nessun errore nella pagina {bad[:3]}")
+if not PARTS or "pulizia" in PARTS:
+    cleaning()
 end()

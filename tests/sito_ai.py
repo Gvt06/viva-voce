@@ -25,7 +25,7 @@ KEYS_IN = """async () => {  // dove può essere finita una chiave, oltre all'arc
 
 
 def ready(page):
-    page.wait_for_selector("#v-home .band.wine")
+    page.wait_for_selector("#v-home .band.wine", timeout=60000)  # la prima volta Python si prepara: su un computer carico ci mette
     until(lambda: page.evaluate("!document.querySelector('#ai-chip').hidden"), "le AI sono controllate")
 
 
