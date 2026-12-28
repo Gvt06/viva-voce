@@ -117,6 +117,9 @@ jobs:
         run: uv run --with playwright==1.63.0 playwright install --with-deps ${{ matrix.browser }}
       - name: Collaudi del sito (AI finte, nessun costo)
         run: uv run tests/run_all.py --sito ${{ matrix.browser }}
+      - name: Solo per ora, venti volte la voce in Safari (il 28 dicembre la pagina è caduta una volta)
+        if: matrix.browser == 'webkit'
+        run: for i in $(seq 20); do echo "giro $i"; uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/sito_voce.py webkit scarico || exit 1; done
       - if: failure()
         shell: bash
         run: mkdir -p fermo && cp "$(python3 -c 'import tempfile; print(tempfile.gettempdir())')"/vv-fermo-*.png fermo/ || true

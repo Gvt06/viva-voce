@@ -173,6 +173,8 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 - **Tutte le schermate guardate**, da telefono (chiare e scure) e da PC: corretto il timbro del voto, che era fuori centro.
 - **Prova vera con Claude Code**, 4 richieste: analisi del PDF di prova (28 s, 2 argomenti con i grafici giusti), domanda sul grafico (15 s), incalzo sul punto mancante (29 s), verbale (29 s). Nessun errore.
 - **Trovato grazie alle ripetizioni:** in Safari, ogni tanto, un file non si leggeva e l'app dava la colpa alla memoria. Safari fa partire la pulizia degli oggetti di Python proprio mentre Python legge dal disco, e Python si ferma del tutto. Riprodotto in modo sicuro (`sito_dati.py`, parte «pulizia»), corretto in `sito/lettore.js`; in più, se il lettore cade prima di una pagina, si riprova una volta da soli.
+- **Trovato con la prova su GitHub**, che ha Mac e Linux veri: in Safari sul Mac le tendine erano alte 23 punti, poche per un dito, e ora le disegniamo noi, come la data dell'esame; con caratteri più larghi dei nostri la testata del telefono andava su tre righe e «Inizia l'interrogazione» usciva dal pulsante. Alcuni collaudi dipendevano dalla velocità del computer: ora aspettano la cosa giusta.
+- **Revisione finale** di codice e sicurezza sulle ultime modifiche: niente di grave, tre ritocchi fatti (tendine nel contrasto elevato di Windows, testo d'esempio più leggibile, dettatura muta sempre provata in Chromium).
 - **Non provato qui:** un iPhone vero, un account OpenRouter o Groq vero dal sito (servono le tue chiavi, che non leggo), Cloudflare.
 
 # Versione 1.7.0 (pubblicata il 25 dicembre): gli argomenti divisi per lezione

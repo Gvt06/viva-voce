@@ -108,6 +108,7 @@ Versione pubblicata: **1.7.0**. Pronta sul ramo `lavoro-in-corso`, da provare: 1
 - Domande vere: il PDF vero dell'appello (75 voci); elenchi veri in Word, Excel e foto; link Google veri, condivisi e privati, anche lenti, con «Annulla»; collegamento agli argomenti con un'analisi vera e con Gemini.
 - Analisi vera di slide: quante fonti l'AI azzecca, anche con Gemini.
 - 1.8.0: «Segnala un problema» con un errore vero; l'avviso di versione nuova con una Release vera (si vede solo dopo la 1.8.0).
+- Sito: un iPhone vero (PDF grosso, voce scaricata, schermo spento, dettatura, «Collega OpenRouter» da Safari e dalla Home), account veri di OpenRouter e Groq, una copia dal programma al sito e ritorno.
 - Lezioni: PDF veri di un corso (sbobine in un file solo, un file per lezione): quante lezioni trova e se le schede finiscono in quella giusta.
 
 **Come si lavora**

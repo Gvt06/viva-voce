@@ -118,7 +118,7 @@ def computer() -> None:
         page.click("#mic")
         until(lambda: page.inner_text("#ss-state") == "Tocca a te", "il microfono si spegne")
         ok(not groq["heard"], "se la dettatura del browser va, a Groq non arriva niente")
-        if page.evaluate(CLOCK):
+        if NAME == "chromium" or page.evaluate(CLOCK):  # Chromium il suono lo misura sempre: lì non si salta
             page.fill("#ans", "")
             page.evaluate("MODO = 'muta'")
             page.click("#mic")

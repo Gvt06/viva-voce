@@ -8,6 +8,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI Variable Tex
 h1,h2,h3,h4,.brand,.stats b,.stamp,.voto{font-family:Bricolage,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
 h1,h2,h3,h4{margin:0;line-height:1.08;font-weight:800;letter-spacing:-.01em}
 p,ul,ol,dl,dd,fieldset{margin:0;padding:0}
+a{color:var(--violet)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 input,progress{accent-color:var(--violet)}
@@ -35,8 +36,9 @@ input[type=text],input[type=password],input[type=url],input[type=number],input[t
 /* tendine e date le disegniamo noi: quelle di Safari ignorano altezza e margini */
 select,input[type=date]{-webkit-appearance:none;appearance:none}::-webkit-date-and-time-value{text-align:start}
 select{padding-right:34px;background:conic-gradient(from -45deg at 50% 100%,currentColor 90deg,#0000 0) right 14px center/10px 5px no-repeat,var(--card)}
+@media(forced-colors:active){select{-webkit-appearance:auto;appearance:auto}}
 textarea{resize:vertical;line-height:1.5}
-::placeholder{color:var(--mute);opacity:.85}
+::placeholder{color:var(--mute);opacity:1}
 code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-size:14px}
 .code{display:block;padding:10px 12px;border-radius:10px;background:var(--pink);overflow-x:auto;white-space:pre}
 
