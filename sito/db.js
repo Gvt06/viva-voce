@@ -1,11 +1,5 @@
 'use strict';
 /* L'archivio del browser (IndexedDB). dati: un documento o un testo per chiave; figure: i grafici; arrivi: file non ancora letti; meta: chi ha la penna. */
-/* Quello che Python può chiedere al browser. Python riconosce un errore solo se ha «stack», e certi non ce l'hanno (in Chrome quello dello spazio finito,
-   in Safari quello della rete che manca): aspetterebbe la risposta per sempre. */
-const perPython = calls => Object.fromEntries(Object.entries(calls).map(([name, fn]) => {
-  const real = e => { throw 'stack' in Object(e) ? e : Object.assign(new Error(String(e?.message || e)), {name: e?.name || 'Error'}); };
-  return [name, (...args) => { let out; try { out = fn(...args); } catch (e) { real(e); } return out instanceof Promise ? out.catch(real) : out; }];
-}));
 const DB = (() => {
   let base = null;
   const open = () => base ??= new Promise((ok, no) => {
@@ -54,3 +48,10 @@ const DB = (() => {
     })
   };
 })();
+
+/* Quello che Python può chiedere al browser. Python riconosce un errore solo se ha «stack», e certi non ce l'hanno (in Chrome quello dello spazio finito,
+   in Safari quello della rete che manca): aspetterebbe la risposta per sempre. */
+const perPython = calls => Object.fromEntries(Object.entries(calls).map(([name, fn]) => {
+  const real = e => { throw 'stack' in Object(e) ? e : Object.assign(new Error(String(e?.message || e)), {name: e?.name || 'Error'}); };
+  return [name, (...args) => { let out; try { out = fn(...args); } catch (e) { real(e); } return out instanceof Promise ? out.catch(real) : out; }];
+}));
