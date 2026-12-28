@@ -586,7 +586,7 @@ class Router:
                 if (e.day or e.code in TIRED) and self._woken.get(p.name, 0) <= t0:  # una domanda partita prima della scelta non la annulla
                     self._down[p.name] = time.time() + (min(e.wait or 3600, 3600) if e.day else TIRED[e.code])
         if not errs:
-            raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")
+            raise AIError("not_configured", "Manca l'AI che fa le domande.")
         soon = min(((e.wait, n) for n, e in errs.items() if n in self.FREE and n != pref and not e.day and 0 < e.wait <= self.by_name[n].PATIENCE[tier]), default=None)
         if soon and time.time() - t0 < self.SPEND[tier] and not any(e.code == "too_large" for e in errs.values()):  # nessuna risponde: aspetto quella che si libera prima
             p = self.by_name[soon[1]]

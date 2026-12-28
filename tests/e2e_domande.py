@@ -18,6 +18,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-domande-"))
@@ -83,7 +85,7 @@ def ok(c, m):
 
 
 def open_q(page):
-    page.click("#rq-head")
+    page.click("#v-subject .real [data-act=realOpen]")
     page.wait_for_selector("#m-body .rq-modes")
 
 
@@ -106,7 +108,7 @@ try:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(URL)
-        page.click("#v-home .card [data-act=open]")
+        page.click("#v-home .item[data-act=open]"); ui.pane(page, "real")
         open_q(page)
 
         print("== più file insieme")
@@ -155,7 +157,7 @@ try:
         print("== limite di 200")
         put_subject(tok, [f"Domanda salvata numero {k}?" for k in range(199)])
         page.reload()
-        page.click("#v-home .card [data-act=open]")
+        page.click("#v-home .item[data-act=open]"); ui.pane(page, "real")
         open_q(page)
         page.set_input_files("#rq-files", [{"name": "elenco.txt", "mimeType": "text/plain", "buffer": LIST}])
         page.wait_for_selector("#rp-add", timeout=30000)
@@ -247,14 +249,14 @@ try:
                                          data=json.dumps({"id": f"t{k}", "subjectId": "subj-e", "title": f"Argomento {k}", "points": ["Punto"]}).encode())
             urllib.request.urlopen(req).read()
         page.set_viewport_size({"width": 1280, "height": 720})
-        page.goto(URL)
-        page.click("#v-home .card [data-act=open]")
-        page.wait_for_selector("#rq-head")
-        # tutte nello stesso istante: la pagina può ridisegnarsi proprio ora (argomenti raggruppati dall'AI)
-        box, sec, tops = page.evaluate("['#rq-head', '#v-subject .real', '#v-subject .topics'].map(q => document.querySelector(q)?.getBoundingClientRect().toJSON())")
-        ok(box and box["height"] and box["bottom"] <= 720, f"«Domande d'esame» visible without scrolling ({box})")
-        ok(sec and tops and sec["height"] and tops["height"] and sec["bottom"] <= tops["y"], f"the questions section is above the topics ({sec}, {tops})")
+        page.goto(URL); ui.home(page)
+        page.click("#v-home .item[data-act=open]")
+        page.wait_for_selector("#sj-list .sec")
+        page.click("#sj-foot .more > summary")
+        box = page.locator("#sj-foot .more [data-k=real]").bounding_box()
+        ok(page.inner_text("#sj-foot .more [data-k=real]") == "Domande d'esame (199)" and box["y"] >= 0, f"with sixty topics too: «Altro», and there they are with their number ({box})")
         page.screenshot(path=str(OUT / "q5-materia-60-argomenti.png"))
+        page.keyboard.press("Escape")
         page.click("#v-subject [data-act=addMat] >> nth=0")
         ok("Le domande degli esami passati vanno in" in page.inner_text("#m-body"), "material window says where exam questions go")
         page.click("#m-body .linkbtn[data-act=realOpen]")

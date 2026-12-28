@@ -16,6 +16,7 @@ import wave
 from pathlib import Path
 
 import fake_openai
+import ui
 from sito_base import PATHS, attempt, browser, call, end, helped, ok, seen, site, until, watch
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
@@ -83,13 +84,13 @@ def exam(ctx, url, senza=False, keys=True, tts=False, check=False):
     call(page, "DELETE", "/api/current")
     call(page, "PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Fisiologia"})
     call(page, "PUT", "/api/doc/topics/t1", {"id": "t1", "subjectId": "s1", "title": "Ciclo cardiaco", "points": ["sistole", "diastole"], "questions": ["Mi parli del ciclo cardiaco."]})
-    call(page, "PUT", "/api/settings", {"openrouterKey": OR, "groqKey": GROQ if keys else None, "provider": "openrouter", "tts": tts, "micChecked": True, "onboarded": True, "voiceTold": True, "homeTold": True, "autoSend": False})
+    call(page, "PUT", "/api/settings", {"openrouterKey": OR, "groqKey": GROQ if keys else None, "provider": "openrouter", "tts": tts, "micChecked": True, "onboarded": True, "voiceTold": True, "autoSend": False})
     if check:
         call(page, "PUT", "/api/settings", {"micChecked": False})
     page.goto(url)
-    until(lambda: "OpenRouter" in page.inner_text("#ai-chip"), "un'AI è pronta")
-    page.wait_for_selector("#v-home .card [data-act=open]")
-    page.click("#v-home .card [data-act=open]")
+    ui.chip(page, "OpenRouter", 60000)
+    ui.home(page)
+    page.click("#v-home .item[data-act=open]")
     page.click("#v-subject .th")
     page.click("#v-subject .tb [data-act=one]")
     if check:
@@ -187,8 +188,8 @@ def spare() -> None:
         page.click("#mic-help [data-act=trHere]")
         until(lambda: page.is_visible("#mic") and page.is_hidden("#mic-help"), "scaricata: il microfono compare da solo")
         ok(answer(page) == "Intanto scrivo" and "voce" in page.inner_text("#note"), f"quello che si scriveva resta, e lo dice ({page.inner_text('#note')!r})")
-        page.click("#ai-chip")
-        ok("Groq" not in page.inner_text("#m-body").split("Microfono")[1], "neanche le Impostazioni del microfono mandano da Groq")
+        ui.settings(page, "mic")
+        ok("Groq" not in page.inner_text("#m-body"), "neanche le Impostazioni del microfono mandano da Groq")
         page.click("[data-act=trDrop]")
         until(lambda: page.query_selector("[data-act=trGet]"), "si può togliere")
         page.click("[data-act=trGet]")

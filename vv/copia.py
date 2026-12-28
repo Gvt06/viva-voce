@@ -34,7 +34,7 @@ NUM = (int, float)
 MARK = {"who": str, "text": str, "score": NUM, "ok": [str], "miss": [str], "wrong": [str], "model": str, "secs": NUM}
 REPORT = {"voto": NUM, "giudizio": str, "forza": [str], "ripasso": [str], "espo": [str], "domande": [str], "args": [{"title": str, "score": NUM, "comment": str, "gaps": [str]}]}
 TYPES = {  # quello che la pagina si aspetta (vedi _fits): un campo di un'altra forma si scarta, così una copia strana non la blocca
-    "subjects": {"name": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": list, "realLinks": dict, "realSeen": dict, "groups": dict},
+    "subjects": {"name": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": list, "realLinks": dict, "realSeen": dict, "groups": dict, "todo": [str]},
     "materials": {"subjectId": str, "name": str, "kind": str, "digest": str, "chars": NUM, "pages": NUM, "figures": NUM, "at": NUM, "analyzedAt": NUM,
                   "topicCount": NUM, "warnings": list, "lessons": {"list": [{"k": str, "name": str, "page": NUM, "at": NUM}]}, "segStarts": list, "seenTopics": list, "linkedTopics": list},
     "topics": {"subjectId": str, "materialId": str, "title": str, "summary": str, "src": str, "mastery": NUM, "attempts": NUM, "last": NUM, "lastAt": NUM, "due": str,

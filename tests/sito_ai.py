@@ -7,9 +7,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from sito_base import attempt, browser, call, end, ok, servi, site, sys, until, watch
+from sito_base import attempt, browser, call, end, loaded, ok, servi, site, sys, until, watch
 
 import fake_openai
+import ui
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PARTS = [a for a in sys.argv[1:] if a in ("chiavi", "ritorno", "motivi", "ripiego", "pieni", "rete")]
@@ -28,8 +29,11 @@ KEYS_IN = """async () => {  // dove può essere finita una chiave, oltre all'arc
 
 
 def ready(page):
-    page.wait_for_selector("#v-home .band.wine", timeout=60000)  # la prima volta Python si prepara: su un computer carico ci mette
-    until(lambda: page.evaluate("!document.querySelector('#ai-chip').hidden"), "le AI sono controllate")
+    loaded(page)
+    until(lambda: page.evaluate("!!VV_SITE.app.S.prov"), "le AI sono controllate")
+
+
+used = lambda page: page.text_content("#ai-chip") if page.get_attribute("#ai-chip", "hidden") is None else ""  # l'AI in uso, scritta nel Menu: niente se non ce n'è
 
 
 def topics(page, n=3):
@@ -44,10 +48,11 @@ went = lambda: sum(p.startswith("/auth?") for p in orr["paths"])  # quante volte
 
 
 def link(page):
-    """«Collega OpenRouter»: si va sul suo sito nella stessa scheda e si torna."""
+    """«Cominciamo», senza AI: «Collega gratis», si va sul sito di OpenRouter nella stessa scheda e si torna."""
     n = went()
     page.evaluate("window.prima = 1")
-    page.click("#v-home [data-act=connectOr]")
+    page.click("#v-home [data-act=first]")
+    page.click("#modal [data-act=connectOr]")
     until(lambda: went() > n, "si va sul sito di OpenRouter")
     until(lambda: page.evaluate("document.readyState === 'complete' && !window.prima && !location.search"), "si torna all'app, con l'indirizzo pulito")
     ready(page)
@@ -57,17 +62,26 @@ def keys(page, url, bad):
     page.goto(url)
     ready(page)
     home = page.inner_text("#v-home")
-    ok("Collega OpenRouter" in home and "Groq" not in home and page.query_selector("#v-home [data-act=connectClaude], #v-home [data-act=connectGpt]") is None, "senza AI la pagina propone OpenRouter: non Groq, e non gli accessi a Claude e ChatGPT")
-    ok("programma per computer" in home, "e dice in una frase che Claude e ChatGPT in abbonamento si usano nel programma")
+    ok("Su cosa la interrogo?" in home and not any(w in home for w in ("AI", "OpenRouter", "Groq", "ChatGPT", "Claude")), f"la prima schermata non parla di AI: si comincia dalle slide ({home[:90]!r})")
+    topics(page)
+    page.reload(); ready(page)
+    page.click("#v-home [data-act=first]")
+    need = page.inner_text("#modal")
+    ok("Manca un passo" in need and "Collega gratis" in need and "Altre AI" in need and "Più tardi" in need and "Groq" not in need and page.query_selector("#modal [data-act=connectClaude], #modal [data-act=connectGpt]") is None,
+       f"l'AI si chiede quando serve: gratis, con «Altre AI» e «Più tardi»; non Groq, e non gli accessi a Claude e ChatGPT ({need!r})")
+    page.keyboard.press("Escape")
 
     link(page)
-    until(lambda: "OpenRouter" in page.inner_text("#ai-chip"), "OpenRouter collegato")
+    on(page, "OpenRouter collegato")
     ok(page.url == url, f"collegato con un clic, e l'indirizzo è pulito: {page.url}")
+    until(lambda: page.is_visible("#modal #r-go"), "si riparte")
+    ok("Collegata. Cominciamo?" in page.inner_text("#modal"), "e si riparte da quello che si voleva fare, senza cercarlo")
     page.go_back(); page.goto(url); ready(page)
-    ok("OpenRouter" in page.inner_text("#ai-chip"), "tornando indietro e riaprendo resta collegato")
+    ok("OpenRouter" in used(page), "tornando indietro e riaprendo resta collegato")
 
-    page.click(".top [data-act=settings]")
+    ui.settings(page, "ai")
     page.wait_for_selector("#key-groq", state="attached")
+    ok("programma per computer" in page.inner_text("#m-body"), "le Impostazioni dicono in una frase che Claude e ChatGPT in abbonamento si usano nel programma")
     ok(page.get_attribute("#altre-ai", "open") is None and page.query_selector("#altre-ai [data-prov=groq]") and not page.query_selector("#altre-ai [data-prov=openrouter]"), "Groq sta in «Altre AI», chiusa")
     ok(page.query_selector("#ai-pick [data-k=groq]") is None, "e chi non la usa non la vede tra le AI da scegliere")
     page.evaluate("document.querySelectorAll('#m-body details').forEach(d => { d.open = true; })")
@@ -113,7 +127,7 @@ def leads(page) -> str:
 
 
 def on(page, what):
-    until(lambda: "OpenRouter" in page.inner_text("#ai-chip"), what)
+    until(lambda: "OpenRouter" in used(page), what)
 
 
 def off(page):
@@ -121,7 +135,9 @@ def off(page):
     orr["mode"] = "ok"
     call(page, "PUT", "/api/settings", {"openrouterKey": None})
     page.evaluate("VV_SITE.app.ACT.provRefresh()")
-    until(lambda: page.is_visible("#v-home [data-act=connectOr]"), "si può ricollegare")
+    until(lambda: not used(page), "di nuovo senza AI")
+    page.keyboard.press("Escape")  # «Collegata. Cominciamo?»
+    until(lambda: page.is_visible("#v-home [data-act=first]") and page.is_hidden("#modal"), "si può ricollegare")
 
 
 def why(page, url, *words, details=""):
@@ -138,6 +154,8 @@ def back(page, url, bad):
     """Il ritorno da OpenRouter, qualunque cosa il suo sito faccia all'indirizzo: il codice non ci resta mai."""
     page.goto(url)
     ready(page)
+    topics(page)
+    page.reload(); ready(page)
     for mode, what in (("senza i miei", "toglie i nostri parametri: restano codice e «state»"), ("solo codice", "riporta solo il codice"),
                        ("?code=", "aggiunge il codice con un secondo «?»"), ("gemello", "riporta su localhost")):
         orr["mode"] = mode
@@ -154,7 +172,7 @@ def back(page, url, bad):
     page.goto(url + "?code=inventato&state=" + "a" * 32)
     ready(page)
     why(page, url, "browser")
-    ok("AI non collegata" in page.inner_text("#ai-chip"), "uno «state» di altri non collega niente")
+    ok(not used(page), "uno «state» di altri non collega niente")
     page.goto(good)
     on(page, "il ritorno giusto")
     ok(page.url == url, "e non rovina il tentativo vero, che poi si collega")
@@ -174,10 +192,12 @@ def reasons(page, url, bad):
     """Un collegamento che non riesce: mai silenzio, si legge perché e si rimedia da lì."""
     page.goto(url)
     ready(page)
+    topics(page)
+    page.reload(); ready(page)
     for mode, words, details in (("rifiuta", "permesso", ""), ("guasto", "problema", "HTTP 500"), ("senza chiave", "chiave", ""), ("codice scaduto", "10 minuti", "Authorization code expired")):
         orr["mode"] = mode
         link(page)
-        ok("AI non collegata" in page.inner_text("#ai-chip"), f"{mode}: resta scollegata")
+        ok(not used(page), f"{mode}: resta scollegata")
         why(page, url, words, details=details)
         if mode != "codice scaduto":
             page.keyboard.press("Escape")
@@ -206,7 +226,7 @@ def reasons(page, url, bad):
     page.fill("#key-openrouter", OR_KEY)
     page.click("#modal [data-act=keySave]")
     on(page, "con la chiave incollata")
-    ok(page.is_hidden("#modal"), "«Incolla una chiave» porta alla casella giusta, e si collega")
+    ok(until(lambda: page.is_hidden("#modal"), "la finestra si chiude"), "«Incolla una chiave» porta alla casella giusta, e si collega")
 
     said = call(page, "POST", "/api/segnala", {"text": "", "view": "home", "browser": "x", "errors": []})[1]["text"]
     ok("code, state" in said and "HTTP 403" in said and "Authorization code expired" in said, "nella segnalazione ci sono i nomi dei parametri, lo stato e il messaggio")
@@ -216,7 +236,7 @@ def reasons(page, url, bad):
 
 
 def exam(page):
-    page.click("#v-home .card [data-act=quick]")
+    page.click("#v-home [data-act=quick]")
 
 
 def said(page, n, who=""):
@@ -235,7 +255,7 @@ def both(page, url):
     call(page, "DELETE", "/api/current")  # l'interrogazione lasciata a metà dalla prova di prima
     call(page, "PUT", "/api/settings", {"groqKey": GROQ_KEY, "openrouterKey": OR_KEY, "tts": False, "micChecked": True, "onboarded": True})
     page.goto(url)
-    until(lambda: "AI:" in page.inner_text("#ai-chip"), "un'AI è pronta")
+    until(lambda: "AI:" in used(page), "un'AI è pronta")
     for s in (groq, orr):
         s.update(mode="ok", per={}, calls=[])
 
@@ -253,7 +273,7 @@ def fallback(page, url, bad):
     until(lambda: page.is_visible("#ss-err"), "tutte piene: lo dice", 40)
     ok("Riprova" in page.inner_text("#ss-err") and "La mia seconda risposta." in page.inner_text("#ss-log"), f"tutte piene: lo dice, e la risposta resta ({page.inner_text('#ss-err span')!r})")
     page.reload(); ready(page)
-    ok("interrotta" in page.inner_text("#v-home"), "chiusa e riaperta la pagina, l'interrogazione è ancora lì")
+    ok("Riprendiamo da dove eravamo?" in page.inner_text("#v-home"), "chiusa e riaperta la pagina, l'interrogazione è ancora lì")
     orr["mode"] = groq["mode"] = "ok"
     page.click("[data-act=resume]")
     said(page, 3, "dopo la ripresa")
@@ -299,7 +319,7 @@ def crowded(page, url, bad):
     page.click("#ss-full button:has-text('Aspetta e riprova')")
     ok("da solo" in box(), "«Aspetta e riprova»: lo dice")
     page.reload(); ready(page)
-    ok("interrotta" in page.inner_text("#v-home"), "chiusa la pagina mentre aspetta, l'interrogazione è ancora lì")
+    ok("Riprendiamo da dove eravamo?" in page.inner_text("#v-home"), "chiusa la pagina mentre aspetta, l'interrogazione è ancora lì")
     orr["per"] = dict(trains)
     page.click("[data-act=resume]")
     said(page, 2, "dopo la ripresa")

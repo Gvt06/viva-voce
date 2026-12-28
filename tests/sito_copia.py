@@ -1,7 +1,7 @@
 """Il giro completo di una copia: dal programma sul computer al sito e ritorno, con tutto uguale e mai una chiave. E che cosa succede se il file è
 rovinato o se lo spazio finisce a metà.
 Uso: python tests/sito_copia.py [chromium|webkit|firefox] [giro|guasti]"""
-from sito_base import browser, call, end, ok, site, until, watch  # per primo: importa isola
+from sito_base import browser, call, end, loaded, ok, site, until, watch  # per primo: importa isola
 import json
 import os
 import sys
@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import fake_openai
+import ui
 from copia_finta import DAY, KEYS, T0, app, dump, fill, load, same, save
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
@@ -28,16 +29,16 @@ def many(a, n, size):
     return a
 
 
-def choose(page, f, where="#v-home [data-act=importPack]"):
+def choose(page, f):  # Menu, «Carica una materia o una copia»
     with page.expect_file_chooser() as fc:
-        page.click(where)
+        ui.menu(page, "importPack")
     fc.value.set_files(str(f))
 
 
 def start(ctx, url):
     page = ctx.new_page()
     page.goto(url)
-    page.wait_for_selector("#v-home .band.wine")
+    loaded(page)
     return page
 
 
@@ -54,7 +55,7 @@ def trip(ctx, url, out):
     t = time.time()
     page.click("[data-act=copyGo]")
     until(lambda: "Anatomia" in page.inner_text("#v-home"), "le materie arrivano", 40)
-    ok("Fisiologia" in page.inner_text("#v-home") and "Interrogazione interrotta" in page.inner_text("#v-home"), f"le materie arrivano, con l'interrogazione a metà ({f.stat().st_size / 1e6:.0f} MB in {time.time() - t:.1f} s)")
+    ok("Fisiologia" in page.inner_text("#v-home") and "Riprendiamo da dove eravamo?" in page.inner_text("#v-home"), f"le materie arrivano, con l'interrogazione a metà ({f.stat().st_size / 1e6:.0f} MB in {time.time() - t:.1f} s)")
     page.reload()
     until(lambda: "Anatomia" in page.inner_text("#v-home"), "restano")
     call(page, "PUT", "/api/settings", {"openrouterKey": KEY})
@@ -62,8 +63,7 @@ def trip(ctx, url, out):
     call(page, "PUT", "/api/doc/topics/t2", t2)
     page.reload()
     until(lambda: "Anatomia" in page.inner_text("#v-home"), "restano")
-    page.click(".top [data-act=settings]")
-    page.wait_for_selector("#m-body [data-act=copySave]")
+    ui.settings(page, "dati")
     with page.expect_download() as d:
         page.click("#m-body [data-act=copySave]")
     back = TMP / "dal-sito.vivavoce"
@@ -100,7 +100,7 @@ def faults(ctx, url, out):
     until(lambda: "rovinata" in page.inner_text("#note") + page.inner_text("#alert"), "una copia rovinata lo dice")
     ok(not state(page)["subjects"] and page.is_hidden("#modal"), "una copia rovinata lo dice e non cambia niente")
     page.reload()
-    page.wait_for_selector("#v-home .band.wine")
+    loaded(page)
     good = TMP / "buona.vivavoce"
     good.write_bytes(data)
     call(page, "PUT", "/api/doc/subjects/mia", {"id": "mia", "name": "Mia", "notes": "", "style": "equilibrato", "at": 1})

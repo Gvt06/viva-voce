@@ -16,6 +16,8 @@ from pathlib import Path
 import pymupdf
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-lezioni-"))
@@ -111,6 +113,9 @@ SCROLL = "document.documentElement.scrollWidth <= window.innerWidth + 1"
 try:
     req("PUT", "api/settings", {"micChecked": True, "tts": False, "onboarded": True})
     materia("f", "Fisiologia")
+    req("PUT", "api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "vecchia", "subjectName": "Istologia", "mode": "esame", "report": {"voto": 27}})  # non è la prima volta: la materia mostra i suoi argomenti
+    req("PUT", "api/doc/topics/f0", {"id": "f0", "subjectId": "f", "materialId": None, "materials": [], "src": "programma", "title": "Storia della fisiologia", "summary": "", "points": ["Galeno"],
+                                     "questions": [], "links": [], "figures": [], "mastery": 0, "attempts": 0, "gaps": [], "hist": [], "interval": 0, "at": 1})
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
@@ -120,23 +125,22 @@ try:
         shot = lambda name, **k: page.screenshot(path=str(OUT / f"lz-{name}.png"), **k)
         y = lambda sel: page.evaluate("s => document.querySelector(s).getBoundingClientRect().top", sel)
 
-        def apri(sid):
+        def apri(sid, pagina=""):  # pagina: files, real o find, da «Altro»
             page.goto(URL)
-            page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)
-            page.click(f"#v-home .card [data-act=open][data-id={sid}]")
-            page.wait_for_selector("#sj-top h1")
-
-        def carica(*files):
-            page.click("#sj-mats [data-act=addMat] >> nth=0")
-            page.set_input_files("#f-files", list(files))
-            page.click("#f-add")
-            page.wait_for_selector("#modal", state="hidden", timeout=60000)
+            ui.chip(page, "AI:", 30000)
+            page.click(f"#v-home .item[data-act=open][data-id={sid}]")
+            page.wait_for_selector("#v-subject h1")
+            if pagina:
+                ui.pane(page, pagina)
 
         print("== un PDF da 600 pagine")
         apri("f")
         DELAY.write_text("ferma la parte 2 di", "utf-8")  # prima si guarda con calma la pagina con una lezione sola
-        carica(salva("Sbobine complete.pdf", grosso()))
-        page.wait_for_selector("#note:has-text('Ho trovato 25 lezioni')", timeout=10000)
+        page.click("#sj-foot [data-act=addMat]")
+        page.set_input_files("#f-files", salva("Sbobine complete.pdf", grosso()))  # scelto il file si comincia subito
+        page.wait_for_selector("#sj-line [data-step=read]", timeout=10000)
+        ok("Leggo" in page.inner_text("#sj-line") or "leggendo" in page.inner_text("#sj-line"), f"the page says it is reading, and can still be used: {page.inner_text('#sj-line')[:120]!r}")
+        page.wait_for_selector("#note:has-text('Ho trovato 25 lezioni')", timeout=60000)
         ok(page.is_visible("#note [data-act=lessonsNew]") and not page.is_visible("#modal") and not page.is_visible("#alert"), f"one line, nothing blocked: {page.inner_text('#note')!r}")
         shot("01-trovate")
         page.click("#note [data-act=lessonsNew]")
@@ -144,6 +148,9 @@ try:
         ok(rows.count() == 25 and page.input_value("#ls-body input >> nth=7") == "Lezione 8: Il ciclo cardiaco" and "pagine 169-192" in rows.nth(7).inner_text(), f"«Controlla» lists them with their pages ({rows.count()}, {rows.nth(7).inner_text()!r})")
         shot("02-controlla")
         page.click("#modal [data-act=close]")
+        req("DELETE", "api/doc/topics/f0")
+        until(lambda: len(schede("f")) == 8, "la prima lezione", 30)
+        apri("f", "find")
         page.wait_for_selector("#v-subject .sec", timeout=30000)
 
         print("== mentre l'analisi continua il punto non si perde")
@@ -152,22 +159,23 @@ try:
         page.click(row)
         page.evaluate("window.scrollBy(0, 300)")
         y0, n0 = y(row), page.locator("#v-subject .sec").count()
-        req("PUT", "api/doc/subjects/f?patch=1", {"notes": "Il docente chiede sempre i grafici.\n" * 6})  # la testata si allunga sopra quello che si legge
         DELAY.write_text("0.2", "utf-8")
         page.wait_for_function("n => document.querySelectorAll('#v-subject .sec').length > n + 3", arg=n0, timeout=60000)
-        ok(page.locator("#v-subject .notes").count() == 1 and abs(y(row) - y0) < 2, f"six lines more above, lessons more below: the row stays where it was ({y0:.0f} → {y(row):.0f})")
+        ok(abs(y(row) - y0) < 2, f"numbers and filters more above, lessons more below: the row stays where it was ({y0:.0f} → {y(row):.0f})")
         ok(page.locator("#v-subject .sec:nth-child(1) .tb").count() == 1 and page.locator("#v-subject .sec:nth-child(4) .topics").count() == 0, "the lesson being read stays open, the new ones start closed")
         ok(page.evaluate("document.activeElement.dataset.act") == "toggle", "the keyboard stays on the same row")
         shot("03-durante-analisi")
         DELAY.write_text("0", "utf-8")
         until(lambda: pronte("f"), "analisi finita", 90)
-        page.wait_for_selector("#sj-mats .busybar", state="detached", timeout=20000)
         ok(len(schede("f")) == 401, f"four hundred sheets ({len(schede('f'))})")
         t0 = time.time(); state(); t0 = time.time() - t0
         ok(t0 < 1.5, f"the server puts them all in their lesson in {t0 * 1000:.0f} ms")
 
         print("== quattrocento schede, sezioni chiuse")
         apri("f")
+        ok(len(names()) == 5 and page.inner_text("#v-subject [data-act=secsAll]") == "Vedi tutte (26)" and page.locator("#v-subject .topics").count() == 0, f"every day: five closed lessons and «Vedi tutte» ({names()})")
+        shot("04-ogni-giorno", full_page=True)
+        apri("f", "find")
         secs = names()
         ok(secs == [f"Lezione {k}: {n}" for k, n in enumerate(NOMI, 1)] + ["Lezione non riconosciuta"], f"one section each, in natural order, the unknown one last ({len(secs)})")
         ok(page.locator("#v-subject .topics").count() == 0 and page.get_attribute("[data-act=view][data-k=lezione]", "aria-pressed") == "true", "they start closed, «Per lezione» by default")
@@ -203,7 +211,7 @@ try:
         for i, t in enumerate(x for x in schede("f") if x["title"].startswith("Il ciclo cardiaco")):
             if i < 5:
                 req("PUT", f"api/doc/topics/{t['id']}?patch=1", {"attempts": 2, "mastery": 80 if i < 2 else 40, "last": 60, "due": "2020-01-01" if i < 3 else "2099-01-01", "gaps": ["Punto Q"] if i == 4 else []})
-        apri("f")
+        apri("f", "find")
         head = page.inner_text("#v-subject .sec:nth-child(8) .gt")
         ok("3 da ripassare" in head and "18%" in head, f"mastery and what to review on the closed lesson ({head!r})")  # (80+80+40+40+40)/16
         page.click("[data-act=tf][data-k=due]")
@@ -230,14 +238,14 @@ try:
         page.wait_for_timeout(300)
         ok(page.is_hidden("#modal") and page.locator(f"{k} .tb").count() == 1 and abs(y(f"{k} .topics > li:nth-child(3) .th") - y0) < 2, "renamed with Enter: the window closes, what was being read stays open and where it was")
         ok(page.evaluate("document.activeElement.dataset.act") == "grpName", "and the keyboard is back on «Rinomina»")
-        apri("f")
+        apri("f", "find")
         ok(page.get_attribute("[data-act=view][data-k=argomento]", "aria-pressed") == "true", "chosen once, still there after reopening")
         page.click("#v-subject [data-act=view][data-k=lezione]")
         ok(len(names()) == 26, "back to the lessons")
 
         print("== interrogami su questa lezione")
         l3 = {t["id"] for t in schede("f") if t["title"].startswith("Il potenziale d'azione")}
-        page.click("#v-subject .sec:nth-child(3) [data-act=quickSec]")
+        page.click("#v-subject .sec:nth-child(3) [data-act=sec]"); page.click("#v-subject .sec:nth-child(3) [data-act=quickSec]")
         page.wait_for_selector("#v-session:not([hidden])")
         page.wait_for_selector("#send:not([disabled])", timeout=30000)
         plan = until(lambda: ((state().get("current") or {}).get("cfg") or {}).get("plan"), "interrogazione salvata")
@@ -246,16 +254,18 @@ try:
 
         print("== scegli le domande, per lezione")
         page.goto(URL)
-        page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)
+        ui.chip(page, "AI:", 30000)
         page.click("[data-act=resumeDrop]"); page.click("#a-yes")
-        page.click("#v-home .card [data-act=open][data-id=f]"); page.click(".sh [data-act=custom]")
-        page.wait_for_selector("#su-tree .tree")
+        page.click("#v-home .item[data-act=open][data-id=f]"); page.click("#sj-top [data-act=custom]")
         num = lambda: int(page.inner_text("#su-n"))
+        ok(num() == 4 and page.is_visible("#su-go") and not page.is_visible("#su-tree"), "four questions to start with, and the four hundred sheets out of the way")
+        ui.picks(page, "tops"); page.click("#qt-gruppo")
+        page.wait_for_selector("#su-tree .tree")
         ok(page.inner_text("#qt-gruppo") == "Una per lezione" and num() == 26 and "Una domanda a caso per ogni lezione" in page.inner_text("#su-why"), f"«Una per lezione»: {num()} ({page.inner_text('#su-why')!r})")
         ok(page.locator("#su-tree .tg").count() == 26 and page.locator("#su-tree [data-top]").count() == 0 and page.is_checked("#su-all"), "the same closed sections, all ticked")
         shot("09-scegli", full_page=True)
-        page.click("#su-tree .tg:nth-child(2) [data-act=soloG]")
-        ok(num() == 1 and "16 di 401 sottoargomenti" in page.inner_text("#su-tree .all"), f"«Solo questo» on a lesson ({page.inner_text('#su-tree .all')!r})")
+        page.click("#su-tree .tg:nth-child(2) [data-act=expG]"); page.click("#su-tree .tg:nth-child(2) [data-act=soloG]"); page.click("#su-tree .tg:nth-child(2) [data-act=expG]")
+        ok(num() == 1 and "16 di 401 argomenti" in page.inner_text("#su-tree .all"), f"«Solo questo» on a lesson ({page.inner_text('#su-tree .all')!r})")
         page.click("#qt-una")
         ok(num() == 401, "one per sheet: all of them again")
         page.click("#su-all")
@@ -273,7 +283,7 @@ try:
         y0 = y(box); t6 = ms(box)
         ok(num() == 17 and abs(y(box) - y0) < 2 and max(t5, t6) < 700, f"and a tick does not move the page ({t6} ms)")
         page.click("#v-setup [data-act=view][data-k=argomento]")
-        ok(page.inner_text("#qt-gruppo") == "Una per argomento" and num() == 17 and page.locator("#su-tree .lv").count() > 0, f"per topic: same sheets still ticked ({num()})")
+        ok(page.inner_text("#qt-gruppo") == "Una per capitolo" and num() == 17 and "spuntat" in page.inner_text("#su-tree .tree"), f"per topic: same sheets still ticked ({num()})")
         shot("10-scegli-per-argomento")
         page.click("#v-setup [data-act=view][data-k=lezione]")
 
@@ -282,18 +292,18 @@ try:
             page.emulate_media(color_scheme=scheme); page.set_viewport_size({"width": 380, "height": 800})
             ok(page.evaluate(SCROLL), f"{scheme}: no sideways scrolling while choosing")
             shot(f"11-scegli-stretta-{scheme}")
-            page.click(".top nav >> text=Materie"); page.click("#v-home .card [data-act=open][data-id=f]"); page.wait_for_selector("#v-subject .sec")
+            ui.menu(page, "home"); page.click("#v-home .item[data-act=open][data-id=f]"); page.wait_for_selector("#v-subject .sec")
             page.click("#v-subject .sec:nth-child(2) [data-act=sec]")
             ok(page.evaluate(SCROLL), f"{scheme}: nor in the subject")
             shot(f"12-materia-stretta-{scheme}", full_page=True)
             page.click("#v-subject .sec:nth-child(2) [data-act=sec]")
-            page.click("#sj-mats [data-act=lessons]")
+            ui.pane(page, "files"); page.click(".mat details.more > summary"); page.click(".mat [data-act=lessons]")
             ok(page.evaluate("(() => { const m = document.querySelector('#m-body'); return m.scrollWidth <= m.clientWidth + 1; })()"), f"{scheme}: nor in «Controlla»")
             shot(f"13-controlla-stretta-{scheme}")
             page.click("#modal [data-act=close]")
             page.set_viewport_size({"width": 1280, "height": 900})
-            shot(f"14-materia-{scheme}")
-            page.click(".sh [data-act=custom]"); page.wait_for_selector("#su-tree .tree")
+            ui.back(page); shot(f"14-materia-{scheme}")
+            page.click("#sj-top [data-act=custom]"); ui.picks(page, "tops"); page.wait_for_selector("#su-tree .tree")
         ok(not errors, f"no page errors: {errors}")
         b.close()
 except Exception as e:

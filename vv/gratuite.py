@@ -609,7 +609,7 @@ class OpenRouter(Compat):
     def error(self, code: int, raw: str, headers=None) -> AIError:
         low = raw.lower()
         if code == 404 and "data policy" in low:
-            e = AIError("bad_model", "Il tuo account OpenRouter non permette questi modelli gratuiti: guarda in Impostazioni, alla voce OpenRouter." if self._more()
+            e = AIError("bad_model", "Il tuo account OpenRouter non permette ancora questi modelli gratuiti." if self._more()
                         else "OpenRouter ora non ha modelli gratuiti che rispettano la tua privacy.")
             e.offer = "site" if self._more() else "more"
             return e

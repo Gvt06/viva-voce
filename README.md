@@ -35,9 +35,11 @@ Viva voce si apre in una finestra di Google Chrome; se Chrome manca usa Edge, e 
 
 ## Collegare l'AI
 
+Prima scegli le tue slide: quando le ha lette, Viva voce ti chiede l'AI che fa le domande. Collegata quella, riparte da solo. Se vuoi farlo prima: Menu, Impostazioni, «AI che ti interroga».
+
 **Claude Code** (piano Pro, Max, Ultra, Team o Enterprise)
 
-1. Nella schermata iniziale premi «Collega Claude Code». Viva voce scarica e installa il programma ufficiale di Anthropic.
+1. Premi «Collega Claude». Viva voce scarica e installa il programma ufficiale di Anthropic.
 2. Si apre la pagina di accesso: entra con il tuo account Claude.
 3. Torna su Viva voce, che diventa verde da solo.
 
@@ -47,7 +49,7 @@ Se sul computer c'è una chiave API di Anthropic (`ANTHROPIC_API_KEY`), Claude C
 
 **ChatGPT** (piano Plus o Pro)
 
-1. Nella schermata iniziale premi «Continue with ChatGPT».
+1. Premi «Continue with ChatGPT».
 2. Nella pagina di OpenAI accedi con il tuo account e conferma l'uso del tuo piano.
 3. Torna su Viva voce, che diventa verde da solo.
 
@@ -59,8 +61,8 @@ Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo 
 
 Ne basta una, ma conviene averne due: se una è piena o non risponde, Viva voce continua da sola con l'altra, dallo stesso punto dell'interrogazione, e te lo dice in una riga.
 
-- **OpenRouter:** premi «Collega OpenRouter», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: circa quattro interrogazioni da 4 domande, oppure una o due da 10. I suoi modelli gratuiti sono spesso pieni. Se succede Viva voce te lo dice lì, senza perdere niente, e scegli tu: aspettare, oppure usare anche i modelli che possono conservare i tuoi testi e usarli per addestrarsi. Questa seconda strada è spenta finché non la scegli, e si cambia idea dalle Impostazioni.
-- **Groq** (facoltativa, sotto «Altre AI»): in Impostazioni premi «Prendi la chiave gratis», crea la chiave sul sito di Groq e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà. Il suo sito a volte non fa entrare: se succede usa OpenRouter, Viva voce funziona tutta anche senza Groq.
+- **OpenRouter:** premi «Collega gratis», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: circa quattro interrogazioni da 4 domande, oppure una o due da 10. I suoi modelli gratuiti sono spesso pieni. Se succede Viva voce te lo dice lì, senza perdere niente, e scegli tu: aspettare, oppure usare anche i modelli che possono conservare i tuoi testi e usarli per addestrarsi. Questa seconda strada è spenta finché non la scegli, e si cambia idea dalle Impostazioni.
+- **Groq** (facoltativa, in «Altre AI»): premi «Prendi la chiave gratis», crea la chiave sul sito di Groq e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà. Il suo sito a volte non fa entrare: se succede usa OpenRouter, Viva voce funziona tutta anche senza Groq.
 
 I limiti di OpenRouter e Groq sono quelli pubblicati sui loro siti, controllati il 25 dicembre 2026: possono cambiare.
 
@@ -70,17 +72,21 @@ Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e 
 
 ## Come si usa
 
-1. **Crea una materia.** Se scrivi come interroga il tuo professore, il docente lo imita.
-2. **Aggiungi il materiale.** Puoi caricare PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. I grafici dei PDF vengono ritagliati da soli. Se un file contiene più lezioni, Viva voce le riconosce da sola e te lo dice: con «Controlla» puoi cambiare i nomi, unirle, dividerle a una pagina o scegliere «Non dividere».
-3. **Ricava argomenti e grafici.** L'AI divide il materiale in argomenti d'esame, con i punti attesi. Poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «fonte non trovata», e conviene controllare il punto sulle slide.
-4. **Interrogami.** Scegli tra Esame, Allenamento, Ripasso lacune e Domande flash. Con «Interrogami su questa lezione» ripassi una lezione sola. Con «Scegli le domande» le vedi tutte: puoi farne una a caso per lezione, per argomento o per sottoargomento, tutte, solo quelle di una lezione, oppure sceglierle a mano. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
-5. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
+1. **Scegli le tue slide.** Vanno bene PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. La materia prende il nome dal file. Non hai file? Con «Non ho i file» scrivi gli argomenti o incolli un testo.
+2. **Viva voce prepara le domande.** L'AI divide il materiale in argomenti d'esame, con i punti attesi, poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «fonte non trovata», e conviene controllare il punto sulle slide.
+3. **Cominciamo.** La prima volta sono due domande di prova, senza voto. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
+4. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
 
-**Domande vere degli esami.** Nella pagina della materia c'è un riquadro dove scrivi, una per riga, le domande che il professore ha fatto davvero. Viva voce le collega da sola agli argomenti e il docente le usa per prime. Con «Copia le domande» le mandi agli amici, anche senza le slide. Con «Aggiungi da file» le prendi da un PDF, un Word, un Excel, un file di testo o una foto, oppure da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato.
+**Tutti i giorni.** «Interrogami» fa 4 domande, da quello che sai meno e dai ripassi di oggi. Con «Scegli tu le domande» decidi tutto: Esame, Allenamento, Ripasso lacune o Domande flash; una domanda a caso per lezione, per capitolo o per argomento, tutte, solo quelle di una lezione, oppure scelte a mano; il docente e il ritmo.
+
+Il resto sta in «Altro», nella pagina della materia.
+
+- **File e lezioni.** Se un file contiene più lezioni, Viva voce le riconosce da sola: qui puoi cambiare i nomi, unirle, dividerle a una pagina o scegliere «Non dividere».
+- **Domande d'esame.** Sono quelle che il professore ha fatto davvero: Viva voce le collega da sola agli argomenti e il docente le usa per prime. Le scrivi una per riga, oppure le prendi da un PDF, un Word, un Excel, un file di testo, una foto, o da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato. Con «Copia le domande» le mandi agli amici, anche senza le slide.
+- **Argomenti e progressi.** Tutti gli argomenti con la tua padronanza, la ricerca, e la scelta «Per lezione» o «Per capitolo».
+- **Nome, esame e docente.** La data dell'esame, e come interroga il tuo professore: se lo scrivi, il docente lo imita.
 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».
-
-**Tanto materiale.** Con tanti PDF, o con uno molto grosso, gli argomenti sono divisi per lezione. Le lezioni partono chiuse, con la tua padronanza e quante cose ci sono da ripassare: apri quella che ti serve, oppure cerca una parola. Se preferisci, scegli «Per argomento».
 
 **Grafici da altri programmi**, come pagine web o app interattive: fai gli screenshot e caricali come immagini. Se li scegli insieme diventano un solo materiale. In alternativa apri la pagina, premi Ctrl+P e salvala come PDF.
 
@@ -109,21 +115,21 @@ In alternativa ci sono Sara e Nicola, che si scaricano e parlano anche senza int
 
 Una materia già preparata, con i suoi argomenti, si può passare agli amici.
 
-- **Per mandarla:** apri la materia e premi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti, le domande e le domande vere degli esami; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
-- **Per riceverla:** nella schermata delle materie premi «Importa materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
+- **Per mandarla:** apri la materia, premi «Altro» e poi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti, le domande e le domande vere degli esami; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
+- **Per riceverla:** nel Menu premi «Carica una copia o una materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
 
 ## Il sito
 
 Fa la stessa interrogazione del programma, ma dentro il browser: materie, PDF, lezioni, scelta delle domande, voce, grafici, voto e verbale.
 
-- **I dati restano nel browser.** Non c'è un nostro server. Per passare dal telefono al computer, o dal sito al programma, apri le Impostazioni e premi «Salva una copia»; poi, dall'altra parte, «Carica una copia». Nella copia le chiavi delle AI non ci sono.
+- **I dati restano nel browser.** Non c'è un nostro server. Per passare dal telefono al computer, o dal sito al programma, nelle Impostazioni apri «I tuoi dati» e premi «Salva una copia»; poi, dall'altra parte, «Carica una copia». Nella copia le chiavi delle AI non ci sono.
 - **Le AI sono quelle gratuite**, OpenRouter e Groq. Claude e ChatGPT in abbonamento si usano solo con il programma per PC.
 - **Su iPhone** serve iOS 16.4 o successivo. Aggiungi il sito alla schermata Home: altrimenti Safari può cancellare i dati dopo sette giorni senza usarlo.
 - **La voce del docente** è quella naturale di Edge, oppure una da scaricare (circa 100 MB), oppure quella del dispositivo.
 
 ## Dove sono i dati
 
-I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup, o per cambiare computer, premi «Salva una copia» nelle Impostazioni; se vuoi tenere anche le chiavi e i file originali, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.
+I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un backup, o per cambiare computer, premi «Salva una copia» nelle Impostazioni, in «I tuoi dati»; se vuoi tenere anche le chiavi e i file originali, copia quella cartella. Il file `registro.txt` lì dentro serve se qualcosa non funziona.
 
 ## Cosa esce dal computer
 

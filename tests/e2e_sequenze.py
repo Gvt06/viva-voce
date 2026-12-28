@@ -16,6 +16,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-sequenze-"))
@@ -86,6 +88,7 @@ L2 = lesson("Candida e micosi opportunistiche :: Mughetto da Candida albicans")
 L3 = lesson("Malaria e plasmodi :: Ciclo dei plasmodi della malaria", "Shigella e dissenteria :: Tossina Shiga e sindrome emolitico uremica")
 try:
     req("PUT", "api/settings", {"micChecked": True, "tts": False, "onboarded": True})
+    req("PUT", "api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "vecchia", "subjectName": "Istologia", "mode": "esame", "report": {"voto": 27}})  # non è la prima volta: la materia mostra i suoi argomenti
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         ctx = b.new_context(viewport={"width": 1280, "height": 900})
@@ -95,15 +98,22 @@ try:
 
         def reopen(sid="s"):
             page.goto(URL)
-            page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)
+            ui.chip(page, "AI:", 30000)
             if sid:
-                page.click(f"#v-home .card [data-act=open][data-id={sid}]")
+                page.click(f"#v-home .item[data-act=open][data-id={sid}]")
 
         def paste(title, text):
-            page.click("#v-subject .head [data-act=addMat]")
+            ui.pane(page, "files")
+            page.click("#sj-mats [data-act=addMat]")
+            page.click("#f-more > summary")
             page.fill("#f-mtitle", title)
             page.fill("#f-mtext", text)
             page.click("#f-add")
+
+        def file(name, act):  # una voce di «Altro» accanto a un file
+            ui.pane(page, "files")
+            page.click(f".mat:has-text('{name}') details.more > summary")
+            page.click(f".mat:has-text('{name}') details.more [data-act={act}]")
 
         def answer(n):
             for _ in range(n):
@@ -114,13 +124,15 @@ try:
         print("== prima le domande, poi le lezioni")
         new_subject("s", "Microbiologia", real=["Shigella", "Salmonella", "Candida", "Malaria", "Sindrome emolitico uremica"])
         reopen()
-        ok("5 in attesa della loro lezione" in page.inner_text("#v-subject .real"), "senza lezioni: le domande aspettano, non c'è niente da fare a mano")
+        ui.pane(page, "real")
+        ok("5 domande d'esame: aspettano la loro lezione" in page.inner_text("#v-subject .real"), "senza lezioni: le domande aspettano, non c'è niente da fare a mano")
         paste("Lezione 1", L1)
         until(lambda: linked()["Shigella"] and linked()["Salmonella"], "le domande della lezione 1 collegate")
         ok(not linked()["Malaria"], "quelle delle lezioni future restano in attesa")
+        ui.back(page)
         page.click("#v-subject .topics [data-act=toggle] >> nth=0")
         paste("Lezione 2", L2)
-        page.click(".top nav [data-go=home]")  # non resto a guardare
+        ui.menu(page, "home")  # non resto a guardare
         until(lambda: linked()["Candida"], "la domanda della lezione 2 collegata stando in Home")
         ok(True, "la lezione 2 si collega anche se intanto si guarda un'altra pagina")
 
@@ -140,18 +152,19 @@ try:
         print("== un argomento già studiato, arricchito da una lezione nuova")
         s2 = next(t for t in tops() if t["id"] == sh["id"])
         ok(len(s2["points"]) == 3 and s2["mastery"] == 95 and s2["due"] == dt.date.today().isoformat(), "torna da ripassare oggi, senza perdere la padronanza")
+        ui.back(page)
         page.wait_for_selector(f"[data-act=toggle][data-id={sh['id']}] small:has-text('1 punto nuovo da studiare')", timeout=10000)
         ok(True, "e la pagina dice perché")
         page.screenshot(path=str(OUT / "s1-materia.png"), full_page=True)
 
         print("== Rianalizza ed Elimina")
         m1 = next(m["id"] for m in state()["materials"] if m["name"] == "Lezione 1")
-        page.click(f".mat [data-act=analyze][data-id={m1}]")
+        file("Lezione 1", "analyze")
         page.click("#a-yes")
         page.wait_for_selector(".mat .busybar", state="attached", timeout=10000)
         page.wait_for_selector(".mat .busybar", state="detached", timeout=30000)
         ok(any("sindrome emolitico" in p for t in tops() if t["id"] == sh["id"] for p in t["points"]), "Rianalizza la lezione 1: restano i punti della lezione 3")
-        page.click(f".mat [data-act=delMat][data-id={m1}]")
+        file("Lezione 1", "delMat")
         txt = page.inner_text("#m-body")
         ok("Va via 1 argomento" in txt and "«Shigella e dissenteria» resta" in txt, f"Elimina dice cosa va via e cosa resta ({txt[:170]!r})")
         page.click("#a-yes")
@@ -163,44 +176,65 @@ try:
         reopen("q")
         DELAY.write_text("6")
         paste("Prima", L1)
-        page.wait_for_selector(".mat .busybar", state="attached", timeout=10000)
+        page.wait_for_selector("[data-step=prep] .busybar", state="attached", timeout=10000)
+        ok(page.locator("#v-subject .btn.pri").count() == 0, "mentre prepara le prime domande la pagina dice solo a che punto è")
         paste("Seconda", L2)
-        page.wait_for_selector(".mat:has-text('in coda')", timeout=10000)
-        ok("in coda" in page.inner_text("#note"), f"la seconda si mette in coda e lo dice ({page.inner_text('#note')!r})")
+        until(lambda: len([m for m in state()["materials"] if m["subjectId"] == "q" and m.get("queued")]) == 1, "la seconda in coda")
+        ui.pane(page, "files")
+        ok("in coda: parte da solo" in page.inner_text(".mat:has-text('Seconda')"), "la seconda si mette in coda e lo dice accanto al file")
         page.screenshot(path=str(OUT / "s2-coda.png"), full_page=True)
-        reopen("q")  # ricarico: l'analisi continua sul server
+        page.goto(URL)  # ricarico: l'analisi continua sul server
+        page.click("#v-home .item[data-act=open][data-id=q]"); ui.pane(page, "files")
         page.wait_for_selector(".mat .busybar", state="attached", timeout=15000)
         ok(True, "ricaricata la pagina, si segue ancora l'analisi in corso")
         DELAY.write_text("0")
         until(lambda: len(tops("q")) == 3, "analizzate tutte e due", 60)
         page.wait_for_selector(".mat .busybar", state="detached", timeout=20000)
+        ui.back(page)
         until(lambda: page.locator("#v-subject .topics [data-act=toggle]").count() == 3, "gli argomenti di entrambe sullo schermo")
         ok(True, "alla fine gli argomenti di entrambe sono sullo schermo")
         paste("Prima", L1)
-        page.wait_for_selector("#f-msg:has-text('già in questa materia')", timeout=10000)
-        page.click("#m-body [data-act=drop]")
+        page.wait_for_selector("#note:has-text('già in questa materia')", timeout=10000)
+        ok(page.is_hidden("#alert") and page.is_hidden("#modal"), "un file che c'è già non è un errore: basta una riga")
         ok(len([m for m in state()["materials"] if m["subjectId"] == "q"]) == 2, "la stessa lezione non si carica due volte")
 
         print("== un'interrogazione lasciata a metà")
-        page.click("#v-subject .btn[data-act=quick] >> nth=0")
+
+        def again():  # con una a metà la home propone quella: un'altra si comincia dalla sua materia
+            ui.subject(page, "Coda"); page.click("#sj-top [data-act=quick]")
+        ui.back(page)
+        page.click("#sj-top [data-act=quick]")
         answer(2)
-        page.click(".top nav [data-go=home]")
-        page.click("#v-home .card [data-act=quick][data-id=q]")
+        ui.menu(page, "home")
+        again()
         ok("2 risposte date" in page.inner_text("#m-body"), "prima di iniziarne un'altra chiede cosa fare di quella")
         page.screenshot(path=str(OUT / "s3-a-meta.png"))
         page.keyboard.press("Escape")
         ok(page.is_visible("#sess-chip"), "Esc non cambia niente")
-        page.click("#v-home .card [data-act=quick][data-id=q]")
+        again()
         page.click("#o-old")
         ok(page.is_visible("#v-session") and page.locator("#ss-log .ls").count() == 2, "«Torna a quella»: le risposte ci sono")
         reopen(None)
-        page.click("#v-home .card [data-act=quick][data-id=q]")
+        again()
         page.click("#o-new")
         page.wait_for_selector("#send:not([disabled])", timeout=15000)
         ok(page.locator("#ss-log .ls").count() == 0, "«Inizia una nuova»: si riparte da zero")
 
+        print("== «Interrogami» mentre cerco ancora l'AI")
+        held = []
+        page.route("**/api/providers*", lambda r: held.append(r))
+        page.goto(URL)
+        ui.subject(page, "Microbiologia"); page.click("#sj-top [data-act=quick]")
+        said = page.inner_text("#m-body")
+        ok("Un attimo" in said and "Collega" not in said and "Manca" not in said, f"non propone di collegare un'AI che forse c'è già ({said!r})")
+        for r in held:
+            r.continue_()
+        page.unroute("**/api/providers*")
+        page.wait_for_selector("#send:not([disabled])", timeout=15000)
+        ok(page.is_visible("#v-session") and page.is_hidden("#modal"), "trovata, l'interrogazione comincia da sola")
+
         print("== modifiche non salvate")
-        reopen("s")
+        reopen("s"); ui.pane(page, "real")
         page.click("[data-act=realEdit]")
         n0 = len(subject()["real"])
         page.fill("#rq", "Shigella")
@@ -208,7 +242,7 @@ try:
         ok("modifiche non salvate" in page.inner_text("#m-body"), "chiudere l'elenco modificato chiede prima")
         page.screenshot(path=str(OUT / "s4-non-salvate.png"))
         page.click(".errbox [data-then=drop]")
-        page.click("#rq-head")
+        page.click("[data-act=realOpen]")
         page.fill("#rq-text", "Aspergillus\nNeisseria")
         page.click("[data-act=realText]")
         page.wait_for_selector("#rp-add", timeout=20000)
@@ -221,13 +255,12 @@ try:
         print("== due finestre insieme")
         p2 = ctx.new_page()
         p2.goto(URL)
-        p2.click("#v-home .card [data-act=open][data-id=s]")
+        p2.click("#v-home .item[data-act=open][data-id=s]")
         page.click("[data-act=realEdit]")
         page.fill("#rq", page.input_value("#rq") + "\nTubercolosi")
         page.click("[data-act=realSave]")
         until(lambda: "Tubercolosi" in subject()["real"], "salvata dalla prima finestra")
-        p2.click(".more summary")
-        p2.click("[data-act=editSubj]")
+        ui.more(p2, "editSubj")
         p2.fill("#f-name", "Microbiologia clinica")
         p2.click("#f-save")
         until(lambda: subject()["name"] == "Microbiologia clinica", "nome cambiato dalla seconda")
@@ -238,18 +271,16 @@ try:
         day = lambda n: (dt.date.today() + dt.timedelta(n)).isoformat()
         new_subject("e", "Anatomia", exam=day(-2))
         topic("e1", "Cuore", ["Valvole"], "e", attempts=1, mastery=90, interval=20, lastAt=int(time.time() * 1000), due=day(-1))
-        reopen(None)
-        card = page.inner_text("#v-home .card:has-text('Anatomia')")
-        ok("i ripassi sono in pausa" in card and "Cambia la data" in card, "passato l'esame, i ripassi vanno in pausa")
+        reopen("e")
+        card = page.inner_text("#sj-top")
+        ok("i ripassi sono in pausa" in card and "Nuova data" in card and "da ripassare" not in card, "passato l'esame, i ripassi vanno in pausa")
         page.click("[data-act=examAgain][data-id=e]")
         page.fill("#f-name", "Anatomia umana")
         page.click("#f-save")
         until(lambda: subject("e")["name"] == "Anatomia umana", "si può cambiare il nome lasciando la data passata")
         due = lambda: next(t for t in tops("e") if t["id"] == "e1")["due"]
         for n, want, why in ((3, day(2), "esame vicino: ripasso entro il giorno prima"), (60, day(20), "esame spostato più in là: il ripasso torna quando serve")):
-            page.click(".card:has-text('Anatomia') [data-act=open]") if page.is_visible("#v-home") else None
-            page.click(".more summary")
-            page.click("[data-act=editSubj]")
+            ui.more(page, "editSubj")
             page.fill("#f-exam", day(n))
             page.click("#f-save")
             until(lambda: due() == want, why)

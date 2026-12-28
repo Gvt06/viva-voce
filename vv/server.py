@@ -39,10 +39,11 @@ SOUND_MAX = 24 * 1024 * 1024  # Groq gratuito accetta registrazioni fino a 25 MB
 COPY_MAX = 1024 * 1024 * 1024  # una copia di tutto, con i grafici di tante materie
 FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi argomenti in pochi secondi
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
+HOPELESS = ("cancelled", "invalid_json", "too_large", "refused", "no_vision")  # l'ha fermata lo studente, o dipende dal file: da sola rifarebbe lo stesso errore
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
 VERSION = "1.8.0"
 # Una riga in parole semplici: finisce nella Release, e chi ha la versione di prima la legge nell'avviso (vv/novita.py)
-NOVITA = "segnali un problema in due clic e l'app ti avvisa quando esce una versione nuova"
+NOVITA = "è molto più semplice: una cosa per volta, e dopo ogni passo riparte da sola"
 
 
 def open_url(url: str, private: bool = False) -> bool:
@@ -63,6 +64,10 @@ def _page(name: str, token: str = "") -> bytes:
 
 def rid(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
+
+
+class Twice(ValueError):
+    """Lo stesso file c'è già nella materia: non è un errore, la pagina lo dice e basta."""
 
 
 class App:
@@ -156,7 +161,7 @@ class App:
         """Lo stesso file (la stessa impronta) nella stessa materia non si ricarica: sarebbe un'analisi in più per niente."""
         same = next((m for m in self.store.all("materials") if m.get("subjectId") == subject_id and m.get("digest") == digest), None)
         if same:
-            raise ValueError(f"«{name}» c'è già in questa materia («{same.get('name', '')}»): non l'ho caricato di nuovo.")
+            raise Twice(f"«{name}» c'è già in questa materia («{same.get('name', '')}»): non l'ho caricato di nuovo.")
         return digest
 
     async def ingest_images(self, subject_id: str, name: str, files: list, data: bytes) -> dict:
@@ -407,7 +412,7 @@ class App:
         if r.images:  # chi non vede le immagini inventerebbe le domande
             seer = next((p for p in self.router.chain(True) if getattr(p, "vision", True)), None)
             if not seer:
-                raise ValueError("Per leggere foto e scansioni serve un'AI che vede le immagini, come OpenRouter: collegala nelle Impostazioni. "
+                raise ValueError("Per leggere foto e scansioni serve un'AI che vede le immagini, come OpenRouter. "
                                  "In alternativa scrivi le domande nel riquadro, una per riga.")
         text = r.text or "\n".join(" | ".join(row) for row in r.rows)
         text = re.sub(r"<<<[^<>\n]{0,40}>>>|<<<|>>>", " ", text)  # il file non può chiudere il riquadro del materiale
@@ -686,7 +691,7 @@ class App:
                 segs = cut([[x["page"], x["at"]] for x in lezioni.of(mat)])
             job["n"], job["topics"] = len(segs), len(run["seen"])
             if not self.router.pick():
-                raise AIError("not_configured", "Nessuna AI collegata: apri Impostazioni e collega un'AI.")
+                raise AIError("not_configured", "Manca l'AI che fa le domande.")
             last_call, last_who = 0.0, ""
             others = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"] and t.get("materialId") != mid]
             others.sort(key=lambda t: t.get("at", 0))
@@ -699,7 +704,8 @@ class App:
                 if job["cancel"].is_set():
                     raise AIError("cancelled", "Annullato.")
                 job["i"] = i
-                job["message"] = f"Analisi della parte {i + 1} di {len(segs)}" + (f", con {len(sfigs)} figure" if sfigs else "")
+                pics = f", con {len(sfigs)} grafic{'o' if len(sfigs) == 1 else 'i'}" if sfigs else ""
+                job["message"] = f"Parte {i + 1} di {len(segs)}{pics}" if len(segs) > 1 else "Ci vuole circa un minuto"
                 fcode = {f"F{k + 1}": f for k, f in enumerate(sfigs)}
                 images = [self.root / "figure" / f["file"] for f in sfigs]
                 if last_who == "gemini":  # il livello gratuito di Gemini vuole poche richieste al minuto
@@ -733,9 +739,9 @@ class App:
             job["result"] = {"topics": run["new"], "figures": run["figs"], "updated": len(run["linked"])}
             job["message"] = "Analisi completata."
         except AIError as e:
-            if e.code != "offline" and not e.offer:  # tornata la rete, o liberato un posto, continua da sola
+            if e.code in HOPELESS and not e.offer:  # per il resto (rete, posti pieni, limite del giorno, accesso scaduto) la coda aspetta e riparte da sola
                 self._mark(mid, queued=None)
-            job["error"], job["code"], job["offer"] = e.message, e.code, e.offer
+            job["error"], job["code"], job["offer"], job["day"] = e.message, e.code, e.offer, e.day
             job["status"] = "cancelled" if e.code == "cancelled" else "error"
         except Exception as e:  # pragma: no cover
             segnala.crash("analisi")
@@ -1238,6 +1244,8 @@ def make_handler(app: App):
                 return await attesa.value(fn())
             except ConnectionError:  # la pagina si è chiusa a metà
                 raise
+            except Twice as e:
+                return self._err(400, str(e), "twice")
             except ValueError as e:
                 segnala.error(doing, e)
                 return self._err(400, str(e))
@@ -1373,7 +1381,7 @@ def make_handler(app: App):
                 patch = self._jbody() or {}
                 allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                            "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates", "homeTold", "voiceTold"}  # mai percorsi di programmi dal client
+                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates", "voiceTold"}  # mai percorsi di programmi dal client
                 for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                     v = patch.get(k)
                     if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
@@ -1633,7 +1641,7 @@ def make_handler(app: App):
                     want_json=bool(b.get("json")), on_text=on_text, cancel=cancel, on_switch=on_switch, shape=TURN if b.get("turn") else None))
                 emit({"t": "done", "text": text, "provider": who})
             except AIError as e:
-                emit({"t": "error", "code": e.code, "message": e.message, "offer": e.offer})
+                emit({"t": "error", "code": e.code, "message": e.message, "offer": e.offer, "day": e.day})
             except Exception as e:  # pragma: no cover
                 segnala.crash("domanda all'AI")
                 emit({"t": "error", "code": "internal", "message": f"Errore inatteso: {e}"})

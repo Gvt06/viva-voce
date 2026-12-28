@@ -13,6 +13,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 TMP = Path(tempfile.mkdtemp(prefix="vv-misura-"))
 PORT = 8817
@@ -46,16 +48,16 @@ try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(URL); page.wait_for_selector("#v-home .card")
+        page.goto(URL); ui.ready(page)
         for _ in range(N):
-            t = time.perf_counter(); page.goto(URL); page.wait_for_selector("#v-home .card", state="visible")
+            t = time.perf_counter(); page.goto(URL); ui.ready(page)
             res["apertura"].append(time.perf_counter() - t)
             time.sleep(0.6)  # come una persona: si clicca dopo aver visto la schermata
-            t = time.perf_counter(); page.click(".top nav >> text=Storico"); page.wait_for_selector("#v-history:not([hidden])", state="visible")
+            t = time.perf_counter(); ui.menu(page, "history"); page.wait_for_selector("#v-history:not([hidden])", state="visible")
             res["cambio schermata"].append(time.perf_counter() - t)
-            page.click(".top nav >> text=Materie"); page.wait_for_selector("#v-home .card", state="visible")
+            ui.menu(page, "home"); ui.ready(page)
             time.sleep(0.6)  # come una persona: si clicca dopo aver visto la schermata
-            t = time.perf_counter(); page.click("#v-home .card [data-act=quick]"); page.wait_for_selector("#v-session:not([hidden])", state="visible")
+            t = time.perf_counter(); page.click("#v-home [data-act=first]"); page.wait_for_selector("#v-session:not([hidden])", state="visible")
             res["avvio interrogazione (schermata)"].append(time.perf_counter() - t)
             page.wait_for_selector("#ss-state:text('Tocca a te')", timeout=30000)
             res["avvio interrogazione (prima domanda)"].append(time.perf_counter() - t)

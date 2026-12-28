@@ -56,7 +56,8 @@ if "--no-ui" not in sys.argv:
     steps.append(("ChatGPT nel browser: primo avvio, accesso, uscita (OpenAI finto)", ["e2e_chatgpt.py", shots]))
     steps.append(("domande vere da file nel browser: anteprima, trascinamento, link", ["e2e_domande.py", shots]))
     steps.append(("domande vere collegate agli argomenti", ["e2e_collegate.py", shots]))
-    steps.append(("scelta delle domande per argomento e sottoargomento", ["e2e_scelta.py", shots]))
+    steps.append(("scelta delle domande: quattro subito, poi per capitolo e argomento", ["e2e_scelta.py", shots]))
+    steps.append(("le schermate non ricrescono: parole, cose da toccare, altezza", ["e2e_misure.py", shots]))
     steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
     steps.append(("argomenti per lezione: 600 pagine, 400 schede", ["e2e_lezioni.py", shots]))
     steps.append(("tanti file, correzioni delle lezioni, pacchetto", ["e2e_tanti_file.py", shots]))
@@ -66,6 +67,7 @@ if "--sito" in sys.argv:
         sys.exit("Quale browser? --sito chromium, --sito webkit oppure --sito firefox")
     steps = [(f"sito in {b}: {title}", [f"sito_{name}.py", b]) for name, title in [
         ("ingresso", "pagina del QR, prova di una domanda, download, privacy"),
+        ("nuovo", "lo studente nuovo, dal sito vuoto alla prima domanda"),
         ("dati", "materiali letti come sul computer, ripresa, spazio finito, due schede"),
         ("ai", "chiavi al sicuro, passaggio all'altra AI, rete che cade"),
         ("uso", "PDF, analisi, interrogazione, verbale, domande degli esami"),

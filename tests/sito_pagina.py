@@ -1,9 +1,11 @@
 """La pagina del sito: si apre anche senza rete, i grafici non passano dalla rete, una versione nuova si propone e non si mescola con la vecchia,
 due schede non lavorano insieme, e gli avvisi per spazio finito, Instagram e iPhone.
 Uso: python tests/sito_pagina.py [chromium|webkit|firefox] [rete|versione|schede|avvisi|muta]"""
-from sito_base import DOWN, LOST, PATHS, ROOT, browser, call, costruisci, end, helped, ok, site, until, upload, watch  # per primo: importa isola
+from sito_base import DOWN, LOST, PATHS, ROOT, browser, call, costruisci, end, helped, loaded, ok, site, until, upload, watch  # per primo: importa isola
 import json
 import sys
+
+import ui
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PARTS = [a for a in sys.argv[1:] if a in ("rete", "versione", "schede", "avvisi", "muta")]
@@ -13,7 +15,9 @@ INSTAGRAM = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/
 TIKTOK = "Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.0.0 Mobile Safari/537.36 musical_ly_2024 BytedanceWebview/d8a21c6"
 band = lambda page: page.inner_text("#avvisi") if page.query_selector("#avvisi") else ""
 kept = lambda page: page.evaluate("(async () => (await (await caches.open('vivavoce')).keys()).map(r => new URL(r.url).pathname + new URL(r.url).search))()")
-home = lambda page: page.wait_for_selector("#v-home .band.wine")
+TIP = "#v-home .tip[data-avviso=nuova]"
+tip = lambda page: page.inner_text(TIP) if page.query_selector(TIP) else ""
+home = loaded
 
 
 def offline(ctx, page, url, out):
@@ -33,7 +37,8 @@ def offline(ctx, page, url, out):
     PATHS.clear()
     DOWN.set()
     page.reload()
-    until(lambda: page.query_selector("#v-home .card"), "senza rete il sito si apre lo stesso, con le materie")
+    until(lambda: page.query_selector("#v-home .step h1"), "senza rete il sito si apre lo stesso, con le materie")
+    ui.home(page)
     ok("Fisiologia" in page.inner_text("#v-home"), "senza rete il sito si apre lo stesso, con le materie")
     page.evaluate("n => { const i = new Image(); i.id = 'prova'; i.src = 'figure/' + n; document.body.append(i); }", got["figures"][0]["file"])
     until(lambda: page.evaluate("document.querySelector('#prova').naturalWidth > 50"), "il grafico si vede")
@@ -57,9 +62,11 @@ def version(ctx, page, url, out):
     home(page)
     until(lambda: any("pyodide.asm.wasm" in k for k in kept(page)), "tutto nel dispositivo")
     call(page, "PUT", "/api/doc/subjects/s1", BASE)
+    call(page, "PUT", "/api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "report": {"voto": 27}})  # le proposte vengono dopo la prima interrogazione
+    call(page, "PUT", "/api/settings", {"tts": False})  # senza, si propone prima la voce
     page.reload()
     home(page)
-    ok(not band(page), f"nessun avviso quando è tutto a posto: {band(page)!r}")
+    ok(not band(page) and not page.query_selector("#v-home .tip"), f"nessun avviso quando è tutto a posto: {band(page)!r}")
     # sul sito c'è una versione nuova, ma con un file rovinato: non si installa e resta quella di prima
     js = (app / "app.js").read_text("utf-8")
     (app / "app.js").write_text(js + "\nwindow.VV_PROVA = 'nuova';\n", "utf-8")
@@ -68,15 +75,15 @@ def version(ctx, page, url, out):
     page.reload()
     home(page)
     page.wait_for_timeout(2500)
-    ok(page.evaluate("window.VV_PROVA") is None and "nuova" not in band(page), "un file diverso da quello previsto non si usa mai")
+    ok(page.evaluate("window.VV_PROVA") is None and not tip(page), "un file diverso da quello previsto non si usa mai")
     (app / "app.js").write_text(js + "\nwindow.VV_PROVA = 'nuova';\n", "utf-8")
     page.reload()
-    until(lambda: "versione nuova" in band(page), "la versione nuova si propone")
+    until(lambda: "versione nuova" in tip(page), "la versione nuova si propone")
     ok(page.evaluate("window.VV_PROVA") is None, "finché non lo dici resta la versione di prima")
-    page.click("#avvisi [data-si]")
+    page.click(f"{TIP} [data-si]")
     until(lambda: page.evaluate("window.VV_PROVA") == "nuova", "con «Aggiorna» la pagina riparte nuova")
     home(page)
-    ok("Fisiologia" in page.inner_text("#v-home") and not band(page), "con «Aggiorna» la pagina riparte nuova e le materie restano")
+    ok("Fisiologia" in page.inner_text("#v-home") and not tip(page), "con «Aggiorna» la pagina riparte nuova e le materie restano")
     old = [k for k in kept(page) if "app.js" in k]
     ok(len(old) == 1, f"i file vecchi si tolgono ({len(old)})")
 
@@ -88,22 +95,20 @@ def tabs(ctx, page, url, out):
     other = ctx.new_page()
     other.goto(url)
     other.wait_for_selector("#altrove:not([hidden])")
-    ok("in un'altra scheda" in other.inner_text("#altrove") and not other.query_selector("#v-home .card"), "la seconda scheda si ferma e lo dice")
+    ok("in un'altra scheda" in other.inner_text("#altrove") and not other.query_selector("#v-home .step h1"), "la seconda scheda si ferma e lo dice")
     other.click("#altrove button")
-    until(lambda: other.query_selector("#v-home .card"), "«Usa qui» la fa partire")
+    until(lambda: other.query_selector("#v-home .step h1"), "«Usa qui» la fa partire")
     ok("Fisiologia" in other.inner_text("#v-home") and other.is_hidden("#altrove"), "«Usa qui» la fa partire, con le materie")
     page.wait_for_selector("#altrove:not([hidden])")
     ok(True, "e la prima si ferma")
     other.close()
-    until(lambda: page.is_hidden("#altrove") and page.query_selector("#v-home .card"), "chiusa l'altra scheda, questa riparte da sola")
+    until(lambda: page.is_hidden("#altrove") and page.query_selector("#v-home .step h1"), "chiusa l'altra scheda, questa riparte da sola")
     ok(True, "chiusa l'altra scheda, questa riparte da sola")
 
 
 def notices(ctx, page, url, out):
-    page.add_init_script("addEventListener('vv', e => { if (e.detail.method === 'PUT') window.SALVATO = true; })")
     page.goto(url)
     home(page)
-    until(lambda: page.evaluate("window.SALVATO"), "il primo salvataggio, che la pagina fa da sola: dopo, toglierebbe l'avviso di prova")
     page.evaluate("dispatchEvent(new CustomEvent('vv', {detail: {risposta: 507, method: 'PUT'}}))")
     ok("spazio" in band(page).lower() and "Salva una copia" in band(page), f"spazio finito: un avviso che resta, con «Salva una copia» ({band(page)[:60]!r}…)")
     page.evaluate("dispatchEvent(new CustomEvent('vv', {detail: {risposta: 200, method: 'GET'}}))")
@@ -137,14 +142,13 @@ def phone(which, ua, look):
 
 
 def iphone(page):
-    text = until(lambda: band(page), "l'avviso per iPhone")
-    ok("schermata Home" in text and "Condividi" in text, "su iPhone propone l'icona sulla Home prima di caricare i materiali")
-    page.click("#avvisi [data-no]")
-    page.wait_for_timeout(800)
-    page.reload()
-    home(page)
-    page.wait_for_timeout(800)
-    ok(not band(page), "chi continua in Safari non lo rivede")
+    line = page.locator("#v-home details.foot")
+    ok("Su iPhone, prima mettila sulla Home" in line.inner_text() and "Condividi" not in line.inner_text() and not band(page), "su iPhone, prima di caricare, una riga piccola: non un avviso")
+    line.locator("summary").click()
+    ok("schermata Home" in line.inner_text() and "Condividi" in line.inner_text() and "7 giorni" in line.inner_text(), "toccata, spiega come si fa e perché")
+    page.set_input_files("#h-files", {"name": "Appunti.txt", "mimeType": "text/plain", "buffer": ("Il ciclo cardiaco ha una sistole e una diastole. " * 20).encode()})
+    page.wait_for_selector("#v-home [data-step=ai]")
+    ok(not page.locator("#v-home details.foot").count(), "caricato il primo file sparisce da sola")
 
 
 def inside(name):

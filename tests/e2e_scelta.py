@@ -1,4 +1,4 @@
-"""Collaudo nel browser della scelta delle domande: argomenti e sottoargomenti, tutte, una per sottoargomento, una scheda sola,
+"""Collaudo nel browser di «Come vuoi farla?»: quattro domande subito pronte; poi, aprendo «Argomenti», capitoli, tutte, una per argomento, uno solo,
 a mano; poi il docente le fa tutte, una volta sola e in ordine, anche quando l'AI sbaglia i numeri, insiste o saluta troppo presto.
 Uso: python tests/e2e_scelta.py <cartella-screenshot>"""
 import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
@@ -13,6 +13,8 @@ import urllib.request
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+
+import ui
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
@@ -86,6 +88,7 @@ def subject(sid, name, course, **more):
 try:
     req("PUT", "api/settings", {"micChecked": True, "tts": False, "onboarded": True})
     subject("m", "Microbiologia", COURSE)
+    req("PUT", "api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "vecchia", "subjectName": "Istologia", "mode": "esame", "report": {"voto": 27}})  # non è la prima volta: la materia mostra i suoi argomenti
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
@@ -96,17 +99,23 @@ try:
 
         def home():
             page.goto(URL)
-            page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)
-            page.wait_for_selector("#v-home .card [data-act=open]")  # la home è disegnata: se c'è un'interrogazione a metà si vede
+            ui.chip(page, "AI:", 30000)
+            page.wait_for_selector("#v-home .item[data-act=open]")  # la home è disegnata: se c'è un'interrogazione a metà si vede
 
         def choose(sid="m"):
             home()
             if page.is_visible("[data-act=resumeDrop]"):
                 page.click("[data-act=resumeDrop]")
                 page.click("#a-yes")
-            page.click(f"#v-home .card [data-act=open][data-id={sid}]")
-            page.click(".sh [data-act=custom]")
+            page.click(f"#v-home .item[data-act=open][data-id={sid}]")
+            page.click("#sj-top [data-act=custom]")
+            tree()
+
+        def tree():  # «Argomenti», con i capitoli aperti
+            ui.picks(page, "tops")
             page.wait_for_selector("#su-tree .tree")
+            if page.locator("#fold-setup").count() and page.inner_text("#fold-setup") == "Apri tutte":
+                page.click("#fold-setup")
 
         def play(limit=200):
             """Risponde fino alla fine e restituisce le domande principali lette sullo schermo."""
@@ -124,20 +133,26 @@ try:
                 page.wait_for_function(f"document.querySelectorAll('#ss-log > li').length > {n + 1} || !document.querySelector('#v-report').hidden", timeout=20000)
             raise AssertionError("l'interrogazione non finisce")
 
-        print("== argomenti e sottoargomenti")
+        print("== capitoli e argomenti")
         home()
-        page.click("#v-home .card [data-act=open]")
+        page.click("#v-home .item[data-act=open]")
         until(lambda: len(state()["subjects"][0].get("groups") or {}) == 6, "l'AI ha raggruppato le schede")
         ok(len(calls("Organizzi le schede")) == 1 and "Fattori di virulenza" not in calls("Organizzi le schede")[0]["text"], "one light call: only the titles")
-        page.wait_for_selector("#v-subject .gh:has-text('Batteri Gram negativi')")
-        ok([x.split("\n")[0] for x in page.locator("#v-subject .gt b").all_inner_texts()] == ["Batteri Gram negativi", "Micologia", "Parassitologia"], "subject page: sheets under their topic")
-        page.click(".sh [data-act=custom]")
-        page.wait_for_selector("#su-tree .tree")
-        ok(num() == 6 and page.locator("#qt-una[aria-pressed=true]").count() == 1, f"starts with one per sub-topic ({num()})")
+        page.wait_for_selector("#v-subject .gt:has-text('Batteri Gram negativi')")
+        ok([x.split("\n")[0] for x in page.locator("#v-subject .gt b").all_inner_texts()] == ["Batteri Gram negativi", "Micologia", "Parassitologia"], "subject page: topics under their chapter")
+        page.click("#sj-top [data-act=custom]")
+        page.wait_for_selector("#su-go")
+        ok(num() == 4 and page.is_enabled("#su-go") and page.inner_text("#pv-tops") == "Tutti" and page.inner_text("#pv-prof") == "Equilibrato" and not page.is_visible("#su-tree"),
+           f"four questions, ready to start; what is chosen is written beside each closed line ({num()}, {page.inner_text('#pv-tops')!r}, {page.inner_text('#pv-prof')!r})")
+        page.screenshot(path=str(OUT / "sc0-subito.png"), full_page=True)
+        ui.picks(page, "tops")
+        ok(page.locator("#qt-rec[aria-pressed=true]").count() == 1 and page.inner_text("#qt-rec") == "4 consigliate" and page.locator("#su-tree [data-top]").count() == 0, "«Argomenti» opens on the recommended ones, chapters closed")
+        tree(); page.click("#qt-una")
+        ok(num() == 6, f"one per topic ({num()})")
         ok("Tutte (11)" in page.inner_text("#qt-tutte"), f"every available question is counted ({page.inner_text('#qt-tutte')})")
         page.click("[data-act=expT] >> nth=0")
         q = page.inner_text("#su-tree .tq")
-        ok("Shigella" in q and "d'esame" in q and "Mi descriva la dissenteria bacillare" in q, "a sub-topic opens on its questions, exam ones marked")
+        ok("Shigella" in q and "d'esame" in q and "Mi descriva la dissenteria bacillare" in q, "a topic opens on its questions, exam ones marked")
         ok(not page.locator("#su-tree .tq input").count(), "one at random: no empty boxes that look like questions taken away")
         page.screenshot(path=str(OUT / "sc1-scelta.png"), full_page=True)
 
@@ -149,12 +164,12 @@ try:
             all([q('c', 'vera', 5), q('d', 'lezione', 3), q('e', 'grafico', 9)]), all([q('x', 'lacuna', 0), q('y', 'lacuna', 0)])]; }""", code)
         ok(draws == ["a,b", "d,e", "d", "x,y"], f"exam questions never asked, then the others never asked, then the oldest one; gaps at random ({draws})")
         why = page.inner_text("#su-why")
-        ok("Una domanda a caso per ogni sottoargomento, prima quelle mai fatte." in why and "per prime quelle d'esame" in why and "torna quella fatta da più tempo" in why, f"and the box says so: {why!r}")
+        ok(why == "Una domanda a caso per ogni argomento, prima quelle mai fatte.", f"and the page says so: {why!r}")
 
-        print("== argomento e sottoargomento si distinguono a colpo d'occhio")
+        print("== capitolo e argomento si distinguono a colpo d'occhio")
         LOOK = """() => { const bg = e => { for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; } };
           const x = e => e.getBoundingClientRect().left, g = document.querySelector('.tg'), a = g.querySelector('.tr'), s = g.querySelector(':scope > ul > li > .tr'), q = g.querySelector('.tq li');
-          return {arg: bg(a), sub: bg(s), item: bg(q), steps: [x(a.querySelector('input')), x(s.querySelector('input')), x(q)], tag: a.querySelector('.lv').innerText,
+          return {arg: bg(a), sub: bg(s), item: bg(q), steps: [x(a.querySelector('input')), x(s.querySelector('input')), x(q)],
             big: parseFloat(getComputedStyle(a.querySelector('b')).fontSize) - parseFloat(getComputedStyle(s.querySelector('label')).fontSize), line: getComputedStyle(g.querySelector(':scope > ul')).borderLeftWidth}; }"""
         for scheme in ("light", "dark"):
             for wide in (1280, 380):
@@ -162,13 +177,13 @@ try:
                 page.hover("#su-tree .tg ul .tr >> nth=0")
                 v = page.evaluate(LOOK)
                 x1, x2, x3 = v["steps"]
-                ok(v["arg"] not in (v["sub"], v["item"]) and x1 + 8 < x2 and x2 + 8 < x3 and v["tag"] == "ARGOMENTO" and v["big"] >= 4 and v["line"] == "4px", f"{scheme}, {wide} px, open and under the mouse: {v}")
+                ok(v["arg"] not in (v["sub"], v["item"]) and x1 + 8 < x2 and x2 + 8 < x3 and v["big"] >= 1, f"{scheme}, {wide} px, open and under the mouse: {v}")
                 page.screenshot(path=str(OUT / f"sc1-{scheme}-{wide}.png"), full_page=True)
         page.emulate_media(color_scheme="light"); page.set_viewport_size({"width": 1280, "height": 900})
 
-        print("== una per argomento")
+        print("== una per capitolo")
         page.click("#qt-gruppo")
-        ok(num() == 3 and "Una domanda a caso per ogni argomento, prima quelle mai fatte." in page.inner_text("#su-why"), f"one per topic: {num()} ({page.inner_text('#su-why')})")
+        ok(num() == 3 and "Una domanda a caso per ogni capitolo, prima quelle mai fatte." in page.inner_text("#su-why"), f"one per chapter: {num()} ({page.inner_text('#su-why')})")
         page.click("#su-tree .tg [data-grp='Micologia']")
         ok(num() == 2 and half(), f"without Mycology: {num()}, «Tutti» half full")
         page.click("#su-all")
@@ -178,8 +193,8 @@ try:
             page.click("#qt-gruppo"); page.click("#qt-mie")
             each |= {tuple("1 scelta" in x for x in page.locator("#su-tree .tg > .tr small").all_inner_texts())}
             tops |= {x.split("\n")[0] for x in page.locator("#su-tree .tg ul > li > .tr label span").all_inner_texts() if "1 di" in x or "scelta" in x}
-        ok(each == {(True, True, False)} and num() == 3, f"twelve draws: always one for each topic ({each})")  # il terzo ha una scheda sola: è scelto tutto
-        ok(len(tops) >= 3, f"and not always the same sub-topics ({sorted(tops)})")  # Candida e almeno due Gram negativi: pretenderli tutti e tre fallirebbe per caso 6 volte su 100
+        ok(each == {(True, True, False)} and num() == 3, f"twelve draws: always one for each chapter ({each})")  # il terzo ha una scheda sola: è scelto tutto
+        ok(len(tops) >= 3, f"and not always the same topics ({sorted(tops)})")  # Candida e almeno due Gram negativi: pretenderli tutti e tre fallirebbe per caso 6 volte su 100
         page.click("#qt-una")
         ok(num() == 6 and page.is_checked("#su-all"), f"back from «Le scelgo io»: everything is ticked ({num()})")
         page.click("#qt-mie"); page.check("#su-all"); page.uncheck("#su-all")
@@ -195,7 +210,7 @@ try:
         ok(num() == 8, "the student only takes away what they do not want")
         page.click("#qt-una")
 
-        print("== tutte, un argomento, un sottoargomento, a mano")
+        print("== tutte, un capitolo, un argomento, a mano")
         page.click("#qt-tutte")
         ok(num() == 11, f"all: {num()}")  # 10 pronte più una scelta dal docente per la scheda senza domande
         page.uncheck("#su-tree .tq input >> nth=0")
@@ -203,18 +218,23 @@ try:
         page.click("#qt-tutte")
         page.click("[data-act=soloG] >> nth=0")
         ok(num() == 8, f"only Gram negative: {num()}")
-        page.click("[data-act=soloT] >> nth=1")
+        def only(title):  # «Solo questo» compare accanto all'argomento aperto
+            row = f"#su-tree li:has(> .tr [data-top]):has-text('{title}')"
+            if page.get_attribute(f"{row} [data-act=expT]", "aria-expanded") == "false":
+                page.click(f"{row} [data-act=expT]")
+            page.click(f"{row} [data-act=soloT]")
+        only("Salmonella")
         ok(num() == 3, f"only Salmonella: {num()}")
         page.click("#qt-una")
-        page.click("[data-act=soloT] >> nth=0")
-        ok(num() == 3 and page.locator("#qt-tutte[aria-pressed=true]").count() == 1, f"«Solo questo» on one sub-topic gives all its questions ({num()})")
+        only("Shigella e dissenteria")
+        ok(num() == 3 and page.locator("#qt-tutte[aria-pressed=true]").count() == 1, f"«Solo questo» on one topic gives all its questions ({num()})")
         page.click("#su-all")
         page.check("#su-only")
-        ok(num() == 5 and page.inner_text("#su-real") == "5 su 5", f"only exam questions: {num()}")
+        ok(num() == 5 and "Solo domande d'esame (5)" in page.inner_text("#v-setup"), f"only exam questions: {num()}")
         page.uncheck("#su-only")
         page.click("#qt-una")
         page.click("#su-tree [data-grp='Micologia']")
-        ok(num() == 4, f"a whole topic unticked: {num()}")
+        ok(num() == 4, f"a whole chapter unticked: {num()}")
         page.click("#qt-mie")
         ok(num() == 4 and "1 di 3 scelta" in page.inner_text("#su-tree"), "by hand starts from the current choice")
         page.check("#su-all"); page.uncheck("#su-all")
@@ -227,10 +247,10 @@ try:
         got = play()
         ok(len(got) == 3 and "Tossina Shiga" in got and "Mughetto" in got and "Che cosa fa Aspergillus nel polmone?" in got, f"the teacher asks exactly those ({got})")
 
-        print("== una per sottoargomento, prima quelle mai fatte")
-        choose()
+        print("== una per argomento, prima quelle mai fatte")
+        choose(); page.click("#qt-una")
         got = play()
-        ok(len(got) == 6 and "Tossina Shiga" not in got and "Shigella" in got, f"six sub-topics, six questions, not the one already asked ({got})")
+        ok(len(got) == 6 and "Tossina Shiga" not in got and "Shigella" in got, f"six topics, six questions, not the one already asked ({got})")
         t = next(x for x in state()["topics"] if x["title"] == "Aspergillosi")
         ok(len(t.get("asked") or {}) == 1, "questions from the lesson remember they were asked")
 
@@ -251,7 +271,9 @@ try:
         big = {f"Batterio {k} card": ([f"Domanda d'esame {k} {x}" for x in "abc"], []) for k in range(1, 21)}
         subject("g", "Corso intero", big)
         choose("g")
-        ok(num() == 20, f"twenty sub-topics: {num()}")
+        ok(num() == 4, f"a whole course too starts from four: {num()}")
+        page.click("#qt-una")
+        ok(num() == 20, f"twenty topics: {num()}")
         page.click("#qt-tutte")
         ok(num() == 60 and "ore" in page.inner_text("#su-sum"), f"sixty questions, no limit of eight ({page.inner_text('#su-sum')[:60]!r})")
         n0 = len(teacher())
@@ -274,15 +296,15 @@ try:
         page.wait_for_selector("#v-report h1", timeout=30000)
         ok(page.locator("#v-report .arg").count() >= 1, "ended early: the report covers what was asked")
 
-        print("== corso lungo: si parte da una domanda per argomento, tutto spuntato")
+        print("== corso lungo: quattro consigliate, le altre a un tocco")
         many = {f"Scheda {k}": ([f"Domanda lunga {k}"], []) for k in range(1, 25)}
         subject("h", "Corso lungo", many, groups={f"h{k}": f"Parte {k % 3 + 1}" for k in range(24)})
         choose("h")
-        ok(num() == 3 and page.is_checked("#su-all") and page.locator("#qt-gruppo[aria-pressed=true]").count() == 1, f"twenty-four sheets in three topics: three questions ({num()})")
-        page.click("#tl-rec")
-        ok(half() and "8 di 24" in page.inner_text("#su-tree .all"), f"«Consigliati oggi» ticks eight ({page.inner_text('#su-tree .all')!r})")
+        ok(num() == 4 and page.is_checked("#su-all"), f"everything ticked, four questions ({num()})")
+        page.click("#qt-gruppo")
+        ok(num() == 3, f"twenty-four topics in three chapters: three questions ({num()})")
         page.click("#qt-una")
-        ok(num() == 24 and page.is_checked("#su-all"), f"«Una per sottoargomento»: all of them, without other clicks ({num()})")
+        ok(num() == 24 and page.is_checked("#su-all"), f"«Una per argomento»: all of them, without other clicks ({num()})")
         page.screenshot(path=str(OUT / "sc5-corso-lungo.png"), full_page=True)
 
         print("== lacune e domande flash")
@@ -294,16 +316,18 @@ try:
         choose()
         page.check("#su-only")  # qui non c'è la casella per toglierla: non deve restare accesa
         page.click("[data-act=mode][data-k=lacune]")
-        ok(num() == 2 and "Lacune da riprendere" in page.inner_text("#v-setup"), f"gaps: one per sub-topic ({num()})")
-        ok(page.inner_text("#su-why").strip() == "Una lacuna a caso per ogni sottoargomento.", f"gaps: only at random, and it says so ({page.inner_text('#su-why')!r})")
+        ok(num() == 3 and "2 argomenti da riprendere" in page.inner_text("#md-lacune") and page.inner_text("#su-why") == "Le lacune degli argomenti che sai meno.", f"gaps: the ones left open ({num()}, {page.inner_text('#md-lacune')!r})")
+        tree(); page.click("#qt-una")
+        ok(num() == 2, f"gaps: one per topic ({num()})")
+        ok(page.inner_text("#su-why").strip() == "Una lacuna a caso per ogni argomento.", f"gaps: only at random, and it says so ({page.inner_text('#su-why')!r})")
         page.click("#qt-tutte")
-        ok(num() == 3 and page.locator("#su-tree [data-top]").count() == 2, "gaps: all of them, only the sub-topics that have some")
+        ok(num() == 3 and page.locator("#su-tree [data-top]").count() == 2, "gaps: all of them, only the topics that have some")
         page.screenshot(path=str(OUT / "sc3-lacune.png"), full_page=True)
         got = play()
         ok(sorted(got) == ["Diagnosi", "Meccanismo della tossina", "Terapia"], f"the teacher goes back to each gap ({got})")
         choose()
         page.click("[data-act=mode][data-k=flash]")
-        page.click("#nn-8")
+        tree(); page.click("#nn-8")
         page.click("[data-act=soloG] >> nth=0")
         ok(num() == 8, "flash questions keep their number")
         ok(len(play()) == 8, "eight flash questions")
@@ -313,19 +337,22 @@ try:
 
         print("== spostare e rinominare, cercare")
         choose()
-        page.click(".top nav >> text=Materie")
-        page.click("#v-home .card [data-act=open][data-id=m]")
-        page.click("[data-act=grpName] >> nth=1")
+        ui.menu(page, "home")
+        page.click("#v-home .item[data-act=open][data-id=m]")
+        page.click("#v-subject .gt:has-text('Micologia')")
+        page.click("#v-subject .sec:has-text('Micologia') [data-act=grpName]")
         page.fill("#gr-name", "Miceti")
         page.click("#gr-ok")
-        page.wait_for_selector("#v-subject .gh:has-text('Miceti')")
+        page.wait_for_selector("#v-subject .gt:has-text('Miceti')")
+        page.click("#v-subject .gt:has-text('Parassitologia')")
         page.click("#v-subject .th:has-text('Toxoplasma')")
+        page.click("#v-subject .tb details.more > summary")
         page.click("#v-subject [data-act=grpMove]")
         page.select_option("#gr-sel", "Miceti")
         page.click("#gr-ok")
         until(lambda: sorted(set(next(x for x in state()["subjects"] if x["id"] == "m")["groups"].values())) == ["Batteri Gram negativi", "Miceti"], "spostata e rinominata")
-        mic = until(lambda: next((x for x in page.locator("#v-subject .gt").all_inner_texts() if "Miceti" in x and "3 sottoargomenti" in x), ""), "tre schede in Miceti")
-        ok("Miceti" in mic, f"sheet moved, topic renamed ({mic!r})")
+        mic = until(lambda: next((x for x in page.locator("#v-subject .gt").all_inner_texts() if "Miceti" in x and "3 argomenti" in x), ""), "tre argomenti in Miceti")
+        ok("Miceti" in mic, f"topic moved, chapter renamed ({mic!r})")
         choose("g")
         page.fill("#su-find", "esame 7 b")
         ok(page.locator("#su-tree [data-top]").count() == 1 and page.evaluate("document.activeElement.id") == "su-find" and "Domanda d'esame 7 b" in page.inner_text("#su-tree"), "search finds a question and keeps the cursor")

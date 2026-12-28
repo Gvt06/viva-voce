@@ -15,6 +15,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-chatgpt-"))
@@ -52,19 +54,24 @@ try:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
         page.goto(URL)
-        page.wait_for_selector(".setupai .card")
+        page.wait_for_selector("#v-home .step h1")
 
-        print("== primo avvio")
-        titles = [page.locator(".setupai .card h3 >> nth=%d" % i).inner_text() for i in range(3)]
-        ok(titles == ["Non ho abbonamenti", "Hai ChatGPT Plus o Pro?", "Hai Claude?"], f"prima l'AI gratuita, poi ChatGPT e Claude: {titles}")
-        ok("Serve ChatGPT Plus o Pro" in page.inner_text(".setupai .card >> nth=1"), "before the click: ChatGPT needs Plus or Pro")
-        ok(page.locator(".setupai .btn.pri").count() == 1 and page.locator(".setupai .btn.pri").inner_text() == "Continue with ChatGPT",
-           "one primary button, with the official label")
+        print("== primo avvio: l'AI si chiede quando serve")
+        said = page.inner_text("body")
+        ok("ChatGPT" not in said and "collega" not in said.lower(), "the first screen only asks for the slides")
+        page.click("[data-act=noFiles]"); page.click("[data-act=startText]")
+        page.fill("#f-name", "Fisiologia"); page.fill("#f-mtext", "§L Rene :: il glomerulo filtra; il tubulo riassorbe\n" + "Il rene filtra il sangue. " * 30)
+        page.click("#f-add")
+        page.wait_for_selector("#v-home [data-step=ai]", timeout=20000)
+        said = page.inner_text("#v-home")
+        ok("Ho letto il suo testo" in said and "Manca un passo" in said and "Non è andata" not in said, "the text is read: it says so, and what comes next")
+        ok(page.locator("#v-home .btn.pri").count() == 1 and page.locator("#v-home .btn.pri").get_attribute("data-act") == "connectOr" and "ChatGPT Plus o Pro, o Claude Pro" in said
+           and page.inner_text("#v-home [data-act=connectGpt]") == "Continue with ChatGPT", "one big button, the free AI; below, who already has a plan: ChatGPT with the official label, and Claude")
         page.screenshot(path=str(OUT / "c1-primo-avvio.png"), full_page=True)
 
         print("== accesso con un account gratuito")
         urllib.request.urlopen(BASE + "/test/mode?m=free").read()
-        page.click(".setupai [data-act=connectGpt]")
+        page.click("#v-home [data-act=connectGpt]")
         page.wait_for_selector(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')", timeout=15000)
         url = page.locator(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')").get_attribute("href")
         with urllib.request.urlopen(url, timeout=30) as r:
@@ -72,7 +79,7 @@ try:
         card = ".prov[data-prov=chatgpt]"
         page.wait_for_selector(card + " [data-act=freeAI]", timeout=20000)
         txt = page.inner_text(card)
-        ok("ChatGPT non ha autorizzato l'uso del tuo piano" in txt and "Serve ChatGPT Plus o Pro" in txt and page.locator("#ai-chip").inner_text() == "AI non collegata",
+        ok("ChatGPT non ha autorizzato l'uso del tuo piano" in txt and "Serve ChatGPT Plus o Pro" in txt and page.locator("#ai-chip[hidden]").count() == 1,
            "refused: clear message, «Usa un'AI gratuita», not connected")
         page.screenshot(path=str(OUT / "c1b-account-gratuito.png"))
         held = []  # la risposta sulle AI resta in viaggio: intanto lo studente chiude e preme altro
@@ -86,7 +93,7 @@ try:
         urllib.request.urlopen(BASE + "/test/mode?m=ok").read()
 
         print("== accesso")
-        page.click(".setupai [data-act=connectGpt]")
+        page.click("#v-home [data-act=connectGpt]")
         page.wait_for_selector(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')", timeout=15000)
         ok("Accedi nella pagina di OpenAI" in page.inner_text(".prov[data-prov=chatgpt]"), "waiting: says where to sign in")
         ok(page.locator("#altre-ai").get_attribute("open") is None and len(held) == 1, "the other AIs are in «Altre AI», closed")
@@ -102,13 +109,15 @@ try:
            "first use: plan notice with «Gestisci l'uso»")
         page.screenshot(path=str(OUT / "c2-primo-uso.png"))
         page.click("[data-act=gptSeen]")
-        page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI: ChatGPT'", timeout=10000)
+        ui.chip(page, "AI: ChatGPT")
         ok(True, "ChatGPT is the AI in use")
+        ui.ready(page, 30000)
+        ok("Non è andata" not in page.inner_text("body"), "and the text that was waiting is prepared by itself: «Sono pronto. Cominciamo?»")
         tokfile = json.loads((TMP / "dati" / "chatgpt" / "accesso.json").read_text("utf-8"))
         ok(tokfile["refresh_token"] not in page.content(), "the token never reaches the page")
 
         print("== impostazioni e uscita")
-        page.click("nav [data-act=settings]")
+        ui.settings(page, "ai")
         page.wait_for_selector(".prov[data-prov=chatgpt] [data-act=gptLogout]")
         ok("studente@esempio.it" in page.inner_text(".prov[data-prov=chatgpt]") and "Usi il tuo piano ChatGPT" in page.inner_text(".prov[data-prov=chatgpt]"),
            "settings: account and «Usi il tuo piano ChatGPT»")

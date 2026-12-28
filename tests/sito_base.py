@@ -146,6 +146,11 @@ def call(page, method, path, body=None):
     return page.evaluate(CALL, [method, path, body])
 
 
+def loaded(page, secs: float = 90) -> None:
+    """La pagina ha i dati. La prima volta Python si prepara: su un computer carico ci mette."""
+    until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded"), "il sito pronto", secs)
+
+
 def upload(page, url, name: str, path: str):
     """Un file del sito dei collaudi, caricato come se lo avesse scelto lo studente."""
     return page.evaluate("""async ([url, name, path]) => {

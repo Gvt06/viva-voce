@@ -15,6 +15,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Dati in `~/VivaVoce`; la variabile `VIVAVOCE_HOME` cambia la cartella.
 - **Collaudi:** `uv run tests/run_all.py` (oppure `--no-ui` per saltare il browser).
   - Usano un `claude` finto (`tests/fake_claude/`, con `claude.cmd` per Windows), un Gemini finto (`tests/fake_gemini.py`), un OpenAI finto per «Sign in with ChatGPT» (`tests/fake_chatgpt.py`, firma i token con una chiave RSA generata al momento), un Azure finto (`tests/fake_azure.py`), un Edge finto (`tests/fake_edge.py`), Groq e OpenRouter finti (`tests/fake_openai.py`, con i modi che riproducono i difetti veri: ragionamento nel testo, risposta muta, server pieni…) e un installer finto (`tests/fake_installer.py`).
+  - `tests/ui.py` ha le mosse comuni (Menu, «Più tardi», «Altro», le righe che si aprono): se una schermata cambia si corregge lì. Ha anche `LIMITS`, quante parole, cose da toccare e altezza può avere ogni schermata: le contano `tests/e2e_misure.py` e i collaudi del sito a 375×812 e 360×640. Se una supera il limite si toglie qualcosa, non si alza il limite.
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - `tests/test_lezioni.py`, `tests/e2e_lezioni.py` (600 pagine, 400 schede) e `tests/e2e_tanti_file.py` (venti file, correzioni, pacchetto) controllano le lezioni. Nei testi finti la riga `§L titolo :: punto; punto` diventa una scheda con pagina e frase (`tests/fake_brain.py`).
   - `tests/test_nome.py`, `tests/test_segnala.py` (chiavi finte da non trovare mai), `tests/test_novita.py` con il GitHub finto (`tests/fake_github.py`) ed `tests/e2e_segnala.py` controllano il nome, le segnalazioni e l'avviso di versione nuova.
@@ -25,7 +26,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - Dopo una modifica all'interfaccia, guarda gli screenshot che `run_all.py` stampa alla fine.
   - Per i tempi dell'interfaccia (apertura, cambio schermata, avvio dell'interrogazione): `uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/misura_tempi.py`. Gli ultimi valori sono in `docs/STORICO.md`.
 - **Sito:** `python sito/costruisci.py` lo prepara in `dist-sito/` (la prima volta scarica librerie e modelli in `build/sito`, con impronte fisse; `--senza-pacchi` lascia fuori voce e trascrizione). `python sito/servi.py` lo apre su http://127.0.0.1:8790/ con le stesse intestazioni di Cloudflare Pages.
-  - Collaudi: `uv run tests/run_all.py --sito chromium` (o `webkit`, `firefox`; la prima volta `playwright install webkit firefox`). Un file `tests/sito_*.py` per argomento, la base è `tests/sito_base.py`. Costruiscono il sito in una cartella temporanea e non possono chiamare le AI vere.
+  - Collaudi: `uv run tests/run_all.py --sito chromium` (o `webkit`, `firefox`; la prima volta `playwright install webkit firefox`). Un file `tests/sito_*.py` per argomento, la base è `tests/sito_base.py`; `sito_nuovo.py` è lo studente che arriva dal QR, e conta i tocchi. Costruiscono il sito in una cartella temporanea e non possono chiamare le AI vere.
   - `tests/test_attesa.py --sospesa` fa girare il motore sul PC come nel sito, con un filo solo.
   - A mano, con i pacchetti veri di `dist-sito`: `tests/voce_vera.py`.
 - **Eseguibile:** `python -m PyInstaller packaging/vivavoce.spec --noconfirm --distpath dist --workpath build`.
@@ -58,7 +59,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
 | `vv/azure.py` | Voce naturale Azure AI Speech (Isabella, Diego) con la chiave e la regione dello studente, via REST (`/api/azure/parla`). Conta i caratteri del mese e si ferma a 500.000 (livello gratuito F0), anche con una risorsa a pagamento. Facoltativa dalla 1.6.0. Nella pagina la voce scelta ripiega frase per frase: Azure, Edge, Kokoro (se scaricata), browser (`voiceChain`, `kvSpeak`, `edSpeak`) |
 | `vv/copia.py` | «Salva una copia» e «Carica una copia»: lo stesso file per programma e sito. Entra solo quello che è elencato lì per nome (mai chiavi, accessi, cartelle, file originali). Caricarla aggiunge e non toglie niente; si controlla tutta prima di scrivere, e se qualcosa va storto torna com'era |
 | `vv/attesa.py` | Rete, pause, lavori lunghi, thread, lettura dei file: l'unico punto dove programma e sito sono diversi. Nel codice in comune si aspetta solo da qui (`await attesa.…`), mai con un lock preso. `LocalServer` è la base di ogni server locale: quello di Python, per partire, chiede alla rete come si chiama 127.0.0.1, e su certi Mac perde 36 secondi |
-| `sito/` | Il sito. `costruisci.py` mette tutto insieme; `ponte.js` prende il posto della rete (`VV_NET`) e passa le richieste a `nucleo.js` e `nucleo.py`, l'aiutante sempre acceso che fa girare `vv/`; `lettore.js` e `lettore.py` leggono un file e poi si spengono (la memoria di PyMuPDF non si restituisce); `db.js` è l'archivio (IndexedDB); `sw.js` lo fa aprire senza rete e tiene insieme i file della stessa versione; `pagina.js` gli avvisi solo del sito; `voce.js` con i `*-lavoro.mjs` la voce e la trascrizione da scaricare (`pacchi.py`, `riduci.py`); `_headers` CSP e isolamento |
+| `sito/` | Il sito. `costruisci.py` mette tutto insieme; `ponte.js` prende il posto della rete (`VV_NET`) e passa le richieste a `nucleo.js` e `nucleo.py`, l'aiutante sempre acceso che fa girare `vv/`; `lettore.js` e `lettore.py` leggono un file e poi si spengono (la memoria di PyMuPDF non si restituisce); `db.js` è l'archivio (IndexedDB); `sw.js` lo fa aprire senza rete e tiene insieme i file della stessa versione; `pagina.js` gli avvisi solo del sito (in alto solo quello che ferma; le proposte, una per volta, in fondo alla home: `SITE.tip`; la riga dell'iPhone: `SITE.riga`); `voce.js` con i `*-lavoro.mjs` la voce e la trascrizione da scaricare (`pacchi.py`, `riduci.py`); `_headers` CSP e isolamento |
 | `sito/ingresso/` | La pagina che si apre dal QR (`/`), con «Prova una domanda» (`domande.js`, contenuti nostri, niente AI), i download, la privacy e le licenze. I segnaposti `__VV_…__` li riempie `front()` in `costruisci.py`. Le voci in `audio/` sono fatte con Supertonic: se cambi una domanda vanno rifatte |
 | `web/app.js` | Tutta l'interfaccia, inclusi i prompt del docente: `promptExam`, `promptReport`, `promptExplain`, `promptList`. Contiene anche la padronanza, il ripasso spaziato, la voce e il collegamento di Claude Code con un clic. C'è anche il battito ogni 15 s. Il microfono mostra il livello (getUserMedia). Se sente voce ma la dettatura non trascrive per 7 s, o se il servizio dà errore, smette di ascoltare e suggerisce Chrome, Windows + H o la Dettatura del Mac (`dictWatch`, `dictFail`); nel sito, sul PC, propone lì la trascrizione da scaricare (`micHelp`, `trHere`), sul telefono «Riprova» o la tastiera |
 | `packaging/` | Ricetta PyInstaller (`vivavoce.spec`), installatore Inno Setup (`windows/VivaVoce.iss`, per utente, senza amministratore), `.dmg` (`mac/crea_dmg.sh`, firma ad-hoc), prova dell'eseguibile (`smoke_test.py`), icone |
@@ -75,11 +76,14 @@ Campi da conoscere:
 - sessione: `report2`, la seconda correzione di «Non sono d'accordo», una sola volta;
 - materia: `real`, le domande vere (al massimo 200); nel pacchetto `.vivavoce` sono `materia.domande_vere`.
 - materia: `realLinks` {chiave della domanda: {t: argomenti, p: punti che rispondono, ok: confermati da te, no: esclusi da te, asked}} e `realSeen` {argomento: impronta già confrontata}. Li scrive `realSync` in `app.js`: confronta solo le domande e gli argomenti nuovi, aggiunge e non toglie mai. Si usano solo le domande collegate (`bank`). Nel pacchetto i collegamenti viaggiano in `collegamenti`, senza le domande già fatte;
-- materia: `groups` {scheda: nome dell'argomento}. Nell'interfaccia una scheda (`topic`) è un «sottoargomento» e `groups` dice in quale argomento sta. Lo scrive `groupSync` dai soli titoli; lo studente può cambiarlo. Nel pacchetto è `gruppo` in ogni argomento;
+- materia: `groups` {scheda: nome del capitolo}. Nell'interfaccia una scheda (`topic`) è un «argomento» e `groups` dice in quale capitolo sta. Lo scrive `groupSync` dai soli titoli; lo studente può cambiarlo. Nel pacchetto è `gruppo` in ogni argomento;
 - argomento: `asked` {id della domanda: quando il docente l'ha fatta}, per le domande della lezione e dei grafici;
 - argomento: `extra` {materiale: [punti aggiunti]} quando più lezioni parlano dello stesso argomento, `newPoints` i punti mai chiesti;
 - materiale: `digest` (lo stesso file non entra due volte), `queued` (in coda per l'analisi), `lessons` {list: [{k, name, page, at}], hand: corrette dallo studente}, `segStarts` (dove ha tagliato un'analisi interrotta, per riprenderla uguale);
-- materia: `view` ('lezione' o 'argomento'), come lo studente guarda l'elenco.
+- materia: `view` ('lezione' o 'argomento', cioè per capitolo), come lo studente guarda l'elenco;
+- materia: `todo` [titoli], gli argomenti scritti a mano che aspettano un'AI, come `queued` per i file.
+
+Che cosa si vede lo decide `stepOf` in `web/app.js`: a che punto è la materia, che cosa dice il docente e il solo pulsante corallo. Finché non ci sono argomenti riempie la schermata (`stepHTML`), dopo è una riga (`lineHTML`); `nextStep` sceglie la prossima cosa per la home. Quando serve un'AI si passa da `needAI(da dove riprendere)`: appena è collegata `aiDone` riprende da lì, e i file in coda ripartono da soli (`runQueue`). Un file che c'è già risponde con il codice `twice`: non è un errore.
 
 Le sezioni non si salvano: `GET /api/state` le ricava ogni volta in `sections` {materia: [{key, name, mat, file}]} e `places` {scheda: [sezione principale, altre…]}. Le chiavi sono `materiale`, `materiale:lezione`, `?` (non riconosciuta) e `programma`. Le correzioni passano da `POST /api/materials/<id>/lessons` (`op`: `rename`, `merge`, `split`, `whole`, `auto`). Nel pacchetto: `lezioni` nei materiali (i nomi) e negli argomenti (le posizioni).
 
@@ -133,6 +137,15 @@ Versione pubblicata: **1.7.0**. Pronta sul ramo `lavoro-in-corso`, da provare: 1
 A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo. Avviato a mano su un altro ramo («Run workflow») il workflow collauda e costruisce senza pubblicare.
 
 ## Regole da rispettare
+
+- **Semplicità** (le regole di Gaetano, valgono sempre, per il sito e per il programma):
+  - Una schermata, una cosa da fare. Un solo pulsante corallo: la prossima mossa. Il resto è più piccolo o dentro «Altro».
+  - Le cose si chiedono quando servono, non prima.
+  - «Non è andata» solo se qualcosa è andato storto davvero. Niente allarmi, contatori a zero o pulsanti spenti senza un motivo scritto.
+  - Dopo ogni passo si riparte da soli dal punto giusto. Mai «vai nelle Impostazioni, poi torna e premi».
+  - Parole da studente. Nomi di servizi, modelli, chiavi, limiti e megabyte solo se servono per decidere. I dettagli stanno a un tocco, e la privacy resta sempre raggiungibile e vera.
+  - Libertà: ogni passo si può saltare, rimandare o annullare senza perdere niente. Nessuna funzione sparisce: si raggiunge in due tocchi al massimo. Niente tour guidati e niente finestre una dopo l'altra.
+  - La pagina di ingresso, «Prova una domanda» e la schermata dell'interrogazione sono il modello: non complicarle.
 
 - **Sito**:
   - Mai chiedere lì l'accesso a Claude o ChatGPT: solo OpenRouter e, in «Altre AI», Groq. Groq è facoltativa ovunque: tutto, anche la voce, deve funzionare senza (il suo sito spesso non fa entrare). Le chiavi restano nel browser: mai in indirizzi, registri, copie o segnalazioni.

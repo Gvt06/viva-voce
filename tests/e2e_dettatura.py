@@ -17,6 +17,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-dett-"))
@@ -75,8 +77,8 @@ try:
         ctx.add_init_script(MOCK)
         page = ctx.new_page()
         page.goto(URL)
-        page.wait_for_selector("#v-home .card")
-        page.click("#v-home .card [data-act=open]")
+        ui.home(page)
+        page.click("#v-home .item[data-act=open]")
         page.click("#v-subject .th")
         page.click("#v-subject .tb [data-act=one]")
         page.wait_for_selector("#mc-try")
@@ -84,7 +86,8 @@ try:
         page.wait_for_function("document.querySelector('#mc-out').textContent.includes('Ti sento ma la dettatura non scrive')", timeout=15000)
         ok(True, "microphone check: hears the voice, says dictation does not write and what to do")
         page.screenshot(path=str(OUT / "d0-prova-microfono.png"))
-        page.click("#mc-go")
+        ok(page.is_hidden("#mc-go") and page.inner_text("#mc-skip") == "Salta" and page.inner_text("#mc-try") == "Riprova", "and the two ways out: try again, or go on without it")
+        page.click("#mc-skip")
         page.wait_for_function("document.querySelector('#ss-state').textContent === 'Tocca a te'", timeout=20000)
         page.click("#mic")
         page.wait_for_function("parseFloat(document.querySelector('#mic-level').style.width) > 5", timeout=6000)

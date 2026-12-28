@@ -30,6 +30,18 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - In app e sito: tendine e data dell'esame disegnate da noi (Safari sul Mac ignora altezza e margini), collegamenti nel viola dell'app, testo d'esempio più leggibile.
 - Accessibilità, in app e sito: titolo della pagina durante l'interrogazione, nomi dei pulsanti uguali a quello che c'è scritto, verde più scuro. Controllato con axe su tutte le schermate, chiare e scure.
 
+### Tutto più semplice (28 dicembre 2026)
+
+Richiesta di Gaetano, dopo aver provato il sito come uno studente che arriva dal QR: si bloccava e spaventava. Regole, numeri prima e dopo e scelte in `PIANO.md`; le regole valgono sempre e stanno anche in `CLAUDE.md`, «Semplicità».
+
+- «Collega OpenRouter» si collega davvero, provato con l'account vero: il loro sito toglie i parametri che mettiamo nell'indirizzo di ritorno. Se non riesce dice perché, con «Riprova» e «Incolla una chiave».
+- Modelli gratuiti pieni: la scelta compare lì dove ci si è fermati (aspettare, oppure anche i modelli che possono usare i testi). Groq è facoltativa, in «Altre AI».
+- Dal sito vuoto alla prima domanda in quattro tocchi, senza Impostazioni e senza «Non è andata». Il file caricato aspetta l'AI, e appena c'è le domande si preparano da sole.
+- Ogni schermata ha una cosa da fare e un solo pulsante corallo. Menu, «Altro», e righe che si aprono: niente è sparito. «Scegli le domande» parte da 4 domande e non da 14.
+- Le parole «argomento» e «sottoargomento» sono diventate «capitolo» e «argomento». I dati salvati sono gli stessi.
+- Trovato con un clic vero, e non dai collaudi: dopo aver scelto il file la pagina restava ferma, perché il cursore restava sul campo del file.
+- Le schermate sono misurate (`tests/e2e_misure.py`): se una ricresce il collaudo lo dice.
+
 ## Versione 1.7.0 (25 dicembre 2026)
 
 Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.

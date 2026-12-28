@@ -16,6 +16,8 @@ from pathlib import Path
 from fake_azure import AzureFinto
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-stop-"))
@@ -120,8 +122,8 @@ try:
             ok(voce() == "off" and not ev("document.body.classList.contains('speaking')") and heard() == n, what)
 
         def explain():  # dalla pagina della materia, come uno studente
-            page.goto(URL); page.wait_for_selector("#v-home .card")
-            page.click("#v-home .card [data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
+            page.goto(URL); ui.home(page)
+            page.click("#v-home .item[data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
             page.click("[data-act=explain][data-id=t1]"); page.wait_for_selector("#ex-vc")
 
         for voice, name in (("isabella", "Azure"), ("elsa", "Edge"), ("sara", "Kokoro"), ("browser", "browser")):
@@ -161,19 +163,19 @@ try:
             page.click("#ex-regen")
             silent(f"{name}: «Rigenera» stops the voice")
             explain(); page.click("#ex-vc [data-act=vPlay]"); speaking()
-            page.click(".top nav >> text=Storico")
+            ui.menu(page, "history")
             silent(f"{name}: top menu stops the voice")
 
             # anteprima nelle Impostazioni: chiudere la finestra la ferma
-            page.click("nav [data-act=settings]"); page.wait_for_selector("#st-vc")
+            ui.settings(page, "voce"); page.wait_for_selector("#st-vc")
             page.click("#st-vc [data-act=vPlay]")
             ok(speaking() and page.inner_text("#st-vc [data-act=vPlay]") == "Pausa", f"{name}: settings preview with «Pausa»")
             page.click("#m-body .row.end [data-act=close]")
             silent(f"{name}: closing the window stops the preview")
 
             # interrogazione: il docente parla; ridisegnare non lo ferma; uscire sì; la dettatura lo zittisce
-            page.click(".top nav >> text=Materie"); page.wait_for_selector("#v-home .card")
-            page.click("#v-home .card [data-act=quick]")
+            ui.menu(page, "home"); ui.home(page)
+            page.click("#v-home .step [data-act=quick]")
             until(lambda: page.inner_text("#ss-state") == "Tocca a te", 20)
             ok(speaking(), f"{name}: the teacher speaks")
             page.click("#ss-vc [data-act=vPlay]")
@@ -184,17 +186,17 @@ try:
             page.click("#mic"); time.sleep(0.3)
             page.click("#ss-vc [data-act=vPlay]")
             ok(speaking(), f"{name}: «Ripeti la domanda» reads it again")
-            page.click(".top nav >> text=Materie")
+            ui.menu(page, "home")
             silent(f"{name}: leaving the interrogation stops the teacher")
 
             # uscire mentre l'AI risponde: la voce non parte dopo, altrove; al ritorno «Ripeti»
-            page.click("#v-home [data-go=setup]")  # «Torna all'interrogazione»
+            ui.menu(page, "home"); page.click("#v-home [data-act=back]")  # «Torna all'interrogazione»
             page.wait_for_selector("#v-session:not([hidden])")
             page.fill("#ans", "Il ciclo cardiaco ha sistole e diastole."); page.click("#send")
-            page.click(".top nav >> text=Materie")
+            ui.menu(page, "home")
             time.sleep(4)  # l'AI finta risponde intanto
             silent(f"{name}: the answer arrived while away: nothing is said on another screen")
-            page.click("#v-home [data-go=setup]"); page.wait_for_selector("#v-session:not([hidden])")
+            ui.menu(page, "home"); page.click("#v-home [data-act=back]"); page.wait_for_selector("#v-session:not([hidden])")
             page.click("#ss-vc [data-act=vPlay]")
             ok(speaking(), f"{name}: back in the interrogation, «Ripeti la domanda» reads the new question")
             page.screenshot(path=str(OUT / f"s-{voice}.png"))

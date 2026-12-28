@@ -2,9 +2,10 @@
 Uso: python tests/sito_telefono.py [chromium|webkit|firefox]"""
 import json
 
-from sito_base import browser, call, end, ok, seen, site, sys, until, watch
+from sito_base import browser, call, end, loaded, ok, seen, site, sys, until, watch
 
 import fake_openai
+import ui
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 KEY = "sk-or-v1-finta-abcdef0123456789"
@@ -16,15 +17,16 @@ PARTS = ["Glomerulonefrite membranosa", "Carcinoma squamocellulare", "Tiroidite 
 
 def fill(page, url):
     page.goto(url)
-    page.wait_for_selector("#v-home .band.wine")
-    call(page, "PUT", "/api/settings", {"openrouterKey": KEY, "tts": False, "micChecked": True, "onboarded": True, "homeTold": True, "voiceTold": True})
+    loaded(page)
+    call(page, "PUT", "/api/settings", {"openrouterKey": KEY, "tts": False, "micChecked": True, "onboarded": True, "voiceTold": True})
+    call(page, "PUT", "/api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "vecchia", "subjectName": "Istologia", "mode": "esame", "report": {"voto": 27}})  # non è la prima volta
     call(page, "PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Anatomia patologica e istologia speciale", "at": 1})
     for i in range(MANY):
         call(page, "PUT", f"/api/doc/topics/t{i}", {
             "id": f"t{i}", "subjectId": "s1", "title": f"{PARTS[i // 5]}: classificazione e quadri istologici {i % 5 + 1}", "points": ["Un punto da sapere", "Un altro punto"],
             "questions": [f"{PARTS[i // 5]}, aspetto {i % 5 + 1}: mi descriva la lesione al microscopio ottico."], "figureIds": [], "mastery": 0, "attempts": 0, "at": i})
     page.goto(url)
-    until(lambda: "OpenRouter" in page.inner_text("#ai-chip"), "un'AI è pronta")
+    loaded(page); ui.chip(page, "OpenRouter")
 
 
 inside = lambda page: page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
@@ -40,19 +42,33 @@ def fits(page, what):
 
 def walk(page):
     fits(page, "materie")
-    ok(page.evaluate("document.querySelector('.top').offsetHeight") <= 104, "intestazione su due righe")
-    ok(seen(page, "[data-act=hstart]"), "si inizia senza scorrere")
-    page.click("#v-home .card [data-act=open]")
+    ok(*ui.small(page, "materie"))
+    ok(page.evaluate("document.querySelector('.top').offsetHeight") <= 64, "intestazione su una riga")
+    ok(seen(page, "#v-home [data-act=quick]"), "si inizia senza scorrere")
+    page.click("#menu > summary")
+    fits(page, "menu")
+    page.keyboard.press("Escape")
+    page.click("#v-home .item[data-act=open]")
     fits(page, "materia")
-    page.click(".sh [data-act=custom]")
-    page.wait_for_selector("#su-tree .tree")
+    ok(*ui.small(page, "materia"))
+    ok(seen(page, "#sj-top [data-act=quick]") and seen(page, "#sj-top [data-act=custom]"), "materia: si inizia senza scorrere")
+    for k in ("files", "real", "find"):
+        ui.pane(page, k); fits(page, f"materia, {k}")
+    ui.back(page)
+    page.click("#sj-top [data-act=custom]")
+    page.wait_for_selector("#su-go")
     fits(page, "scelta delle domande")
+    ok(*ui.small(page, "scegli le domande"))
+    ok(seen(page, "#su-go") and seen(page, "#md-esame"), "«Inizia» e la modalità insieme sullo schermo")
+    ui.picks(page, "prof"); fits(page, "docente e ritmo"); page.click("[data-pick=prof] > summary")
+    ui.picks(page, "tops"); page.click("#qt-tutte"); page.click("#fold-setup")
+    fits(page, "argomenti aperti")
     tall = page.evaluate("document.documentElement.scrollHeight")
     page.evaluate("window.scrollTo(0, 900)")
-    ok(tall > 1500 and seen(page, "#su-go") and seen(page, "#su-n"), f"con {MANY} sottoargomenti «Inizia» e il numero di domande restano visibili")
+    ok(tall > 1500 and seen(page, "#su-go") and seen(page, "#su-n"), f"con {MANY} argomenti «Inizia» e il numero di domande restano visibili")
     page.evaluate("window.scrollTo(0, 1e6)")
     page.wait_for_timeout(100)
-    last = page.evaluate("[...document.querySelectorAll('#v-setup .setup > :first-child *')].filter(e => e.offsetParent).reduce((a, e) => Math.max(a, e.getBoundingClientRect().bottom), 0)")
+    last = page.evaluate("[...document.querySelectorAll('#v-setup .setup > :first-child *')].filter(e => e.checkVisibility()).reduce((a, e) => Math.max(a, e.getBoundingClientRect().bottom), 0)")
     ok(last <= page.evaluate("document.querySelector('#su-sum').getBoundingClientRect().top") + 1, "in fondo alla pagina la barra non copre niente")
 
 
@@ -70,10 +86,13 @@ def exam(page):
     orr["mode"] = "giorno"
     page.click("#send")
     until(lambda: page.is_visible("#ss-err"), "l'errore")
-    ok(seen(page, "#ss-err") and seen(page, "#ss-retry"), f"se l'AI non risponde, l'errore e «Riprova» si vedono subito ({page.inner_text('#ss-err span')[:70]!r})")
+    ok(seen(page, "#ss-err") and [b.inner_text() for b in page.locator("#ss-err .btn:visible").all()] == ["Collega un'altra AI"] and "Quando riapri, riprendi da qui" in page.inner_text("#ss-err"),
+       f"domande finite per oggi: una frase e un pulsante solo, quello che serve ({page.inner_text('#ss-err span')!r})")
     fits(page, "errore")
     orr["mode"] = "ok"
-    page.click("#ss-retry")
+    page.reload()  # il giorno dopo
+    loaded(page)
+    page.click("#v-home [data-act=resume]")
     until(lambda: page.inner_text("#ss-state") == "Tocca a te" and page.evaluate("document.querySelectorAll('#ss-log li').length") > said, "la domanda dopo")
     ok(seen(page, "#ss-line"), "dopo la risposta si vede subito la domanda nuova")
     page.click(".brand")
@@ -82,21 +101,32 @@ def exam(page):
 
 
 def rest(page):
-    page.click("#v-home [data-go=setup]")
+    page.click("#v-home [data-act=back]")
     page.click("#ss-end")
     page.click(".modal:not([hidden]) .btn.pri")
     until(lambda: page.is_visible("#v-report"), "il verbale")
     fits(page, "verbale")
-    page.click(".top [data-go=history]")
+    ui.menu(page, "history")
     fits(page, "storico")
-    page.click(".top [data-act=settings]")
-    page.wait_for_selector("#ai-pick")
+    ok(*ui.small(page, "storico"))
+    ui.settings(page)
     fits(page, "impostazioni")
-    wide = page.evaluate("(() => { const b = document.querySelector('#m-body'); return b.scrollWidth - b.clientWidth; })()")
-    ok(wide <= 0 and seen(page, "#m-body [data-act=close]"), f"Impostazioni: «Fatto» si vede sempre ({wide})")
+    ok(*ui.small(page, "impostazioni"))
+    ok(seen(page, "#m-body [data-act=close]"), "Impostazioni: cinque righe e «Chiudi» in una schermata")
+    for k in ("ai", "voce", "mic", "dati", "aiuto"):
+        page.click(f"#m-body .item[data-k={k}]")
+        page.evaluate("document.querySelectorAll('#m-body details').forEach(d => { d.open = true; })")
+        page.wait_for_timeout(200)
+        wide = page.evaluate("(() => { const b = document.querySelector('#m-body'); return b.scrollWidth - b.clientWidth; })()")
+        ok(wide <= 0 and seen(page, "#m-body [data-act=close]"), f"Impostazioni, {k}: «Fatto» si vede sempre ({wide})")
+        fingers(page, k)
+        page.click("#m-body .back")
+
+
+def fingers(page, what):
     low = page.evaluate("""[...document.querySelectorAll('#m-body button,#m-body summary,#m-body select,#m-body input:not([type=checkbox]),#m-body .check')].filter(e => e.offsetParent)
       .map(e => [Math.round(e.getBoundingClientRect().height), (e.innerText || e.id).slice(0, 20)]).filter(x => x[0] < 32)""")
-    ok(not low, f"pulsanti abbastanza grandi per un dito {low}")
+    ok(not low, f"{what}: pulsanti abbastanza grandi per un dito {low}")
 
 
 phone = {"viewport": {"width": 360, "height": 640}, "has_touch": True}

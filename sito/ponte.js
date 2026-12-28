@@ -79,7 +79,8 @@
       const key = `a${Date.now()}-${++seq}`;
       try { await DB.put('arrivi', key, {file, path}); return key; } catch { return ''; }
     },
-    kept: key => worker ? DB.get('arrivi', key).then(Boolean, () => false) : false
+    kept: key => worker ? DB.get('arrivi', key).then(Boolean, () => false) : false,
+    drop: key => DB.del('arrivi', ...['', '/letto', '/pagina', '/volte'].map(x => key + x)).catch(() => {})  // la lettura l'ha annullata lo studente
   };
   window.VV_NET = async (path, o) => await window.VV_SITE.mine(path, o) || ask(path, o);  // voce e trascrizione rispondono da voce.js
 })();

@@ -1,5 +1,5 @@
 """Collaudo nel browser del cambio di AI: un'interrogazione intera con ognuna (tutte finte), da Claude a OpenRouter a metà e mentre
-il docente pensa, OpenRouter muto o pieno, il raggruppamento in «Scegli le domande». Allo studente non deve mai arrivare un
+il docente pensa, OpenRouter muto o pieno, gli argomenti divisi in capitoli. Allo studente non deve mai arrivare un
 ragionamento, né scritto né letto ad alta voce, e nessuna attesa deve restare senza risposta. Uso: python tests/e2e_cambio.py <cartella-screenshot>"""
 import isola  # noqa: F401  (per primo: niente programmi veri nei collaudi)
 import json
@@ -19,6 +19,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import fake_chatgpt  # noqa: E402
 import fake_gemini  # noqa: E402
 import fake_openai  # noqa: E402
+import ui  # noqa: E402
 
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-cambio-"))
@@ -107,7 +108,8 @@ try:
         page.on("pageerror", lambda e: errs.append(str(e)))
         # l'avviso «ci mette più del solito» dopo mezzo secondo, non dopo dodici
         page.route("**/app.js*", lambda r: r.fulfill(status=200, content_type="text/javascript", body=(ROOT / "web" / "app.js").read_text("utf-8").replace("const LONG_MS = 12000, LONG_REPORT_MS = 60000;", "const LONG_MS = 500, LONG_REPORT_MS = 1500;")))
-        state, line, chip, wait = (lambda q=q: page.inner_text(q) for q in ("#ss-state", "#ss-line", "#ai-chip", "#ss-wait"))
+        state, line, wait = (lambda q=q: page.inner_text(q) for q in ("#ss-state", "#ss-line", "#ss-wait"))
+        chip = lambda: page.text_content("#ai-chip")  # noqa: E731  (nel Menu, chiuso)
 
         def until(fn, what, secs=15):
             t = time.time()
@@ -124,11 +126,14 @@ try:
 
         def start(ai, sid="s"):
             req("PUT", "api/settings", {"provider": ai})
-            page.goto(URL); page.wait_for_selector("#ai-chip:not([hidden]):not(.off)")
-            page.wait_for_selector(f"#v-home .card [data-act=open][data-id={sid}]")  # la home è disegnata: se c'è un'interrogazione a metà si vede
+            page.goto(URL); ui.chip(page, "AI: ")
+            page.wait_for_selector("#v-home [data-step=half], #v-home [data-step=first], #v-home .item")  # la home è disegnata: se c'è un'interrogazione a metà si vede
             if page.is_visible("[data-act=resumeDrop]"):
-                page.click("[data-act=resumeDrop]"); page.click("#a-yes")
-            page.click(f"#v-home .card [data-act=open][data-id={sid}]"); page.click(".sh [data-act=custom]"); page.wait_for_selector("#su-tree .tree")
+                page.click("[data-act=resumeDrop]"); page.click("#a-yes"); page.wait_for_selector("[data-act=resumeDrop]", state="detached")
+            if page.is_visible("#v-home [data-act=later]"):
+                ui.later(page)
+            page.click(f"#v-home .item[data-act=open][data-id={sid}]"); page.click("#sj-top [data-act=custom]")
+            ui.picks(page, "tops"); page.wait_for_selector("#su-tree .tree")
             page.click("#qt-tutte"); page.click("#su-go")
 
         def turn(n):
@@ -138,8 +143,8 @@ try:
             page.evaluate("document.querySelector('#ans').value = 'La sistole comincia con la contrazione isovolumetrica.'; document.querySelector('#send').click()")
 
         def switch(ai):
-            """Come lo studente: AI in alto, poi quella che vuole."""
-            page.click("#ai-chip"); page.click(f"[data-act=prov][data-k={ai}]")
+            """Come lo studente: Menu, Impostazioni, poi l'AI che vuole."""
+            ui.settings(page, "ai"); page.click(f"[data-act=prov][data-k={ai}]")
             page.wait_for_selector(f"[data-act=prov][data-k={ai}][aria-pressed=true]")
             page.keyboard.press("Escape")
 
@@ -249,24 +254,24 @@ try:
         mode("ragiona"); again(); turn(3)
         ok(not page.is_visible("#ss-err") and not page.is_visible("#ss-full"), "«Riprova»: arriva la domanda 3, l'errore sparisce")
 
-        print("== «Scegli le domande»: il raggruppamento con OpenRouter")
+        print("== gli argomenti si dividono in capitoli con OpenRouter")
         titles = ["Shigella", "Salmonella", "Candida", "Aspergillosi", "Malaria", "Toxoplasma"]
         mode("ragiona")
         subject("r", titles)
-        page.goto(URL); page.wait_for_selector("#ai-chip:not([hidden]):not(.off)")
-        page.click("[data-act=hcustom]"); page.focus("#su-subj"); page.select_option("#su-subj", "r")
-        until(lambda: page.locator("#su-tree .tg").count() == 3, "tre argomenti")
-        ok(page.is_visible("#qt-gruppo") and page.evaluate("document.activeElement.id") == "su-subj" and page.inner_text("#su-n") == "6", "le schede si dividono in argomenti da sole, anche con il menu della materia ancora attivo")
+        page.goto(URL); ui.chip(page, "AI: "); page.click("#v-home .item[data-id=r]")
+        until(lambda: page.locator("#sj-list .sec").count() == 3, "tre capitoli")
+        page.click("#sj-top [data-act=custom]"); ui.picks(page, "tops")
+        ok(page.locator("#su-tree .tg").count() == 3 and page.is_visible("#qt-gruppo") and page.inner_text("#su-n") == "4", "gli argomenti si dividono in capitoli da soli, nella materia e quando si scelgono le domande")
         mode("commenti")
         subject("q", titles)
-        page.goto(URL); page.wait_for_selector("#ai-chip:not([hidden]):not(.off)")
-        page.click("[data-act=hcustom]"); page.select_option("#su-subj", "q")
-        until(lambda: "Divido i sottoargomenti in argomenti" in page.inner_text("#su-tree"), "avviso mentre lavora")
-        ok(page.inner_text("#su-n") == "6" and page.is_enabled("#su-go"), "intanto le domande ci sono già e si può cominciare")
-        until(lambda: "Argomenti non ancora pronti. OpenRouter non risponde in tempo" in page.inner_text("#su-tree"), "avviso se non riesce", 14)
+        page.goto(URL); ui.chip(page, "AI: "); page.click("#v-home .item[data-id=q]")
+        until(lambda: "Divido gli argomenti in capitoli" in page.inner_text("#sj-list"), "avviso mentre lavora")
+        page.click("#sj-top [data-act=custom]"); ui.picks(page, "tops")
+        ok(page.inner_text("#su-n") == "4" and page.is_enabled("#su-go"), "intanto le domande ci sono già e si può cominciare")
+        until(lambda: "OpenRouter non risponde in tempo" in page.inner_text("#su-tree"), "avviso se non riesce", 14)
         page.screenshot(path=str(OUT / "ca5-raggruppamento.png"), full_page=True)
         mode("solo chiusura"); page.click("[data-act=grpRetry]")
-        until(lambda: page.locator("#su-tree .tg").count() == 3 and not page.locator("#su-tree .gn").count(), "tre argomenti dopo «Riprova»")
+        until(lambda: page.locator("#su-tree .tg").count() == 3 and not page.locator("#su-tree .gn").count(), "tre capitoli dopo «Riprova»")
         ok(True, "non riesce: lo dice, e «Riprova» lo rifà")
         ok(not errs, f"nessun errore nella pagina: {errs}")
         b.close()

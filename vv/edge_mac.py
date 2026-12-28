@@ -61,7 +61,7 @@ def _run(*cmd) -> None:
         subprocess.run(list(map(str, cmd)), stdin=subprocess.DEVNULL, capture_output=True, timeout=600, check=True)
     except (OSError, subprocess.SubprocessError) as e:
         print("voce naturale:", e, getattr(e, "stderr", None) or "")
-        raise AIError("voce_errore", "Non riesco a preparare la voce naturale: riprova dalle Impostazioni.") from None
+        raise AIError("voce_errore", "Non riesco a preparare la voce naturale: per ora resta la voce del browser.") from None
 
 
 def expand(pkg: Path, dest: Path) -> None:

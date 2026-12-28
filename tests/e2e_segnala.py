@@ -13,6 +13,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 import fake_github  # noqa: E402
@@ -57,6 +59,7 @@ try:
     put("api/doc/subjects/s1", {"id": "s1", "name": "Fisiologia", "notes": "", "style": "equilibrato", "at": 1})
     put("api/doc/topics/t1", {"id": "t1", "subjectId": "s1", "materialId": None, "materials": [], "src": "programma", "title": "Ciclo cardiaco", "summary": "", "points": ["Sistole e diastole"],
                               "questions": ["Che cosa succede durante la sistole?"], "links": [], "figures": [], "mastery": 0, "attempts": 0, "gaps": [], "hist": [], "at": 1})
+    put("api/doc/sessions/s-ieri", {"id": "s-ieri", "at": 1, "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "report": {"voto": 27}})  # le proposte arrivano dopo la prima interrogazione
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         ctx = b.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
@@ -77,11 +80,11 @@ try:
         page.goto(URL); page.wait_for_selector("#news")
         page.click("#news [data-act=newsLater]")
         ok(until(lambda: not page.query_selector("#news")), "«Più tardi»: gone")
-        page.goto(URL); page.wait_for_selector("#v-home .card"); page.wait_for_timeout(600)
+        page.goto(URL); ui.home(page); page.wait_for_timeout(600)
         ok(not page.query_selector("#news") and len(fake_github.STATE["seen"]) == 1, "and it does not come back today")
 
         print("== segnala un problema: dal menu")
-        page.click(".top nav >> text=Segnala un problema")
+        ui.menu(page, "tell")
         ok(until(lambda: "DATI TECNICI" in out()) and page.evaluate("document.activeElement.id") == "tl-said", "the window opens on the box to write in")
         page.keyboard.type(f"Ho premuto «Interrogami» e non succede niente. La chiave è {KEY}")
         ok(until(lambda: "Ho premuto «Interrogami» e non succede niente." in out()), "the whole text is on screen while writing")
@@ -93,17 +96,17 @@ try:
             page.click("[data-act=tellSave]")
         ok(re.fullmatch(r"segnalazione-\d{4}-\d\d-\d\d\.txt", d.value.suggested_filename) and Path(d.value.path()).read_text("utf-8").strip() == out().strip(), "«Salva file» saves exactly that text")
         page.keyboard.press("Escape")
-        ok(page.is_hidden("#tell") and page.evaluate("document.activeElement.dataset.act") == "tell", "Esc closes it and the keyboard goes back to the menu")
+        ok(page.is_hidden("#tell") and page.evaluate("document.activeElement.closest('#menu') !== null"), "Esc closes it and the keyboard goes back to the menu")
 
         print("== accanto agli errori")
-        page.click("#ai-chip"); page.wait_for_selector("#st-news")
-        ok("Hai la " in page.inner_text("#st-news-d") and page.is_checked("#st-news"), "Impostazioni: the version, and the switch for the notice")
+        ui.settings(page, "aiuto"); page.wait_for_selector("#st-news")
+        ok(re.search(r"Versione \d+\.\d+\.\d+", page.inner_text("#m-body")) and page.is_checked("#st-news"), "Impostazioni: the version, and the switch for the notice")
         page.uncheck("#st-news")
         until(lambda: json.loads((TMP / "dati.json").read_text("utf-8"))["settings"].get("updates") is False)
         ok(json.loads((TMP / "dati.json").read_text("utf-8"))["settings"].get("updates") is False, "the notice can be turned off")
         page.keyboard.press("Escape")
         page.route("**/api/doc/subjects/**", lambda r: r.fulfill(status=500, json={"error": "Errore inatteso: finto", "code": "internal"}))
-        page.click("#v-home .card [data-act=open]"); page.click(".sh details.more summary"); page.click("[data-act=editSubj]"); page.fill("#f-notes", "Nota scritta a mano"); page.click("#f-save")
+        page.click("#v-home .item[data-act=open]"); ui.more(page, "editSubj"); page.click("#m-body details.opt > summary"); page.fill("#f-notes", "Nota scritta a mano"); page.click("#f-save")
         page.wait_for_selector(".errbox [data-act=tell]")
         page.screenshot(path=str(OUT / "s3-errore.png"))
         page.click(".errbox [data-act=tell]")
@@ -111,8 +114,8 @@ try:
         page.click("[data-act=tellClose]")
         ok(page.is_visible(".errbox") and page.is_hidden("#tell"), "closing it, the error and the window below are still there")
         page.unroute("**/api/doc/subjects/**")
-        page.goto(URL); page.wait_for_selector("#v-home .card")
-        page.click("#v-home .card [data-act=quick]")
+        page.goto(URL); ui.home(page)
+        page.click("#v-home .step [data-act=quick]")
         ok(until(lambda: page.is_visible("#ss-err [data-act=tell]")), "beside the error of the interrogation too")
         page.screenshot(path=str(OUT / "s4-errore-interrogazione.png"))
         page.click("#ss-err [data-act=tell]")
@@ -130,10 +133,10 @@ try:
 
         print("== telefono e programma chiuso")
         page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(300)
-        ok(page.evaluate("document.documentElement.scrollWidth") <= 390 and page.is_visible(".top nav [data-act=tell]"), "narrow screen: the menu fits")
+        ok(page.evaluate("document.documentElement.scrollWidth") <= 390 and page.is_visible("#menu > summary"), "narrow screen: the menu fits")
         page.screenshot(path=str(OUT / "s5-stretto.png"))
         srv.terminate(); srv.wait(10)
-        page.click(".top nav [data-act=tell]")
+        ui.menu(page, "tell")
         ok(until(lambda: "non risponde: si è chiuso" in out()) and "ULTIMI ERRORI" in out() and KEY not in out(), "the program has closed: the report still works, and still hides the key")
         page.screenshot(path=str(OUT / "s6-programma-chiuso.png"))
         b.close()

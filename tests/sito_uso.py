@@ -10,9 +10,10 @@ import threading
 import time
 from pathlib import Path
 
-from sito_base import OFTEN, ROOT, attempt, big_pdf, browser, call, end, helped, ok, site, sys, until, watch
+from sito_base import OFTEN, ROOT, attempt, big_pdf, browser, call, end, helped, loaded, ok, site, sys, until, watch
 
 import fake_openai
+import ui
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PARTS = [a for a in sys.argv[1:] if a in ("lettura", "analisi", "esame", "domande")]
@@ -58,42 +59,41 @@ parts_asked = lambda: re.findall(r"Qui sotto c'è la parte (\d+) di (\d+)", "\n"
 
 def fresh(page, url):
     page.goto(url)
-    page.wait_for_selector("#v-home .band.wine")
+    loaded(page)
     for s in state(page)["subjects"]:
         for m in [m for m in state(page)["materials"] if m["subjectId"] == s["id"]]:
             call(page, "DELETE", f"/api/doc/materials/{m['id']}")
         call(page, "DELETE", f"/api/doc/subjects/{s['id']}")
     call(page, "PUT", "/api/settings", {"openrouterKey": KEY, "tts": False, "micChecked": True, "onboarded": True})
     page.goto(url)
-    until(lambda: "OpenRouter" in page.inner_text("#ai-chip"), "un'AI è pronta")
+    ui.chip(page, "OpenRouter")
     orr.update(calls=[], wait=0, mode="ok")
 
 
-def add(page, name, data, subject):
+def add(page, name, data):  # scelto il file, il resto va da sé
     f = TMP / name
     f.write_bytes(data)
     page.set_input_files("#h-files", str(f))
-    page.fill("#f-name", subject)
-    page.click("#f-go")
 
 
 def reading(ctx, page, url):
     fresh(page, url)
     data = big_pdf(180, sheets=True)
-    add(page, "Dispensa.pdf", data, "Fisiologia")
-    said = until(lambda: re.search(r"pagina \d+ di 180", page.inner_text("#f-msg")), "durante la lettura si vede a che pagina è")
+    add(page, "Dispensa.pdf", data)
+    said = until(lambda: re.search(r"pagina \d+ di 180", page.inner_text(ui.STEP)), "durante la lettura si vede a che pagina è")
     ok(True, f"durante la lettura si vede a che pagina è ({said[0]})")
     page.reload()
-    band = until(lambda: page.query_selector("#read-band") and re.search(r"Riprendo la lettura di «Dispensa»", page.inner_text("#read-band")), "alla riapertura riprende da sola e lo dice")
-    ok(bool(band), "chiusa a metà lettura: alla riapertura riprende da sola e lo dice")
+    again = until(lambda: page.query_selector("[data-step=read]") and re.search(r"Dispensa\S*, pagina \d+ di 180", page.inner_text("[data-step=read]")), "alla riapertura riprende da sola e lo dice")
+    ok(bool(again), f"chiusa a metà lettura: alla riapertura riprende da sola e lo dice ({again[0]})")
     until(lambda: state(page)["materials"], "la lettura finisce", 60)
     m = state(page)["materials"][0]
     ok(m["pages"] == 180 and m["figures"] == 45 and len(m["lessons"]["list"]) == 15, f"letto tutto: {m['pages']} pagine, {m['figures']} grafici, {len(m['lessons']['list'])} lezioni")
     until(lambda: orr["calls"], "poi l'analisi parte da sola")
-    ok(not page.query_selector("#read-band") and page.evaluate("DB.keys('arrivi')") == [], "finita la lettura il file non resta da parte")
+    ok(not page.query_selector("[data-step=read]") and page.evaluate("DB.keys('arrivi')") == [], "finita la lettura il file non resta da parte")
     # un file che fa chiudere la pagina ogni volta non deve impedire di usarla
     page.evaluate("""async s => { await DB.put('arrivi', 'a1-1', {file: new File(['%PDF-1.7 rotto'], 'Enorme.pdf'), path: `/api/upload?subject=${s}&name=Enorme.pdf`}); await DB.put('arrivi', 'a1-1/volte', [3, 0]); }""", m["subjectId"])
     page.reload()
+    loaded(page)
     until(lambda: "Enorme.pdf" in page.inner_text("#alert") + page.inner_text("#note"), "un file che non si riesce a leggere si lascia perdere")
     ok("troppo pesante" in page.inner_text("#alert") and page.evaluate("DB.keys('arrivi')") == [], "un file che blocca sempre la pagina si lascia perdere, e lo dice")
 
@@ -101,10 +101,11 @@ def reading(ctx, page, url):
 def analysis(ctx, page, url):
     fresh(page, url)
     orr["wait"] = 0.8
-    add(page, "Corso.pdf", big_pdf(84, sheets=True), "Fisiologia")
+    add(page, "Corso.pdf", big_pdf(84, sheets=True))
     until(lambda: state(page)["topics"], "i primi argomenti")
     page.reload()
-    until(lambda: page.query_selector("#v-home .card") and state(page)["job"], "chiusa a metà analisi: riprende da sola")
+    loaded(page)
+    until(lambda: page.query_selector("#v-home [data-step=first]") and state(page)["job"], "chiusa a metà analisi: riprende da sola")
     ok(True, "chiusa a metà analisi: alla riapertura riprende da sola")
     until(lambda: len(parts_asked()) >= 4, "va avanti")
     orr["mode"] = "giù"  # non set_offline: in WebKit non vale per gli aiutanti della pagina
@@ -122,12 +123,11 @@ def analysis(ctx, page, url):
 def exam(ctx, page, url):
     fresh(page, url)
     helped(page)  # senza, la pagina chiede i grafici al server e il browser scrive 404 prima di prenderli dall'archivio
-    add(page, "Cuore.pdf", (ROOT / "tests" / "fixtures" / "prova_grafici.pdf").read_bytes(), "Cuore")
+    add(page, "Cuore.pdf", (ROOT / "tests" / "fixtures" / "prova_grafici.pdf").read_bytes())
     until(lambda: state(page)["materials"] and state(page)["materials"][0]["analyzedAt"], "analisi")
-    until(lambda: page.query_selector(".sh [data-act=custom]"), "la materia si apre")
-    page.click(".sh [data-act=custom]")
-    page.wait_for_selector("#su-tree .tree")
-    page.click("#qt-tutte")
+    ui.ready(page); ui.home(page); ui.subject(page, "Cuore")
+    page.click("#sj-top [data-act=custom]")
+    ui.picks(page, "tops"); page.click("#qt-tutte")
     page.click("#su-go")
     until(lambda: page.inner_text("#ss-state") == "Tocca a te", "prima domanda")
     seen = False
@@ -143,22 +143,19 @@ def exam(ctx, page, url):
             break
     ok(seen, "il docente mostra i grafici del PDF")
     ok(page.is_visible("#v-report"), f"alla fine arriva il verbale {page.inner_text('#ss-err') if page.is_visible('#ss-err') else ''}")
-    page.reload()
-    page.click(".top [data-go=history]")
+    page.reload(); loaded(page)
+    ui.menu(page, "history")
     until(lambda: "Cuore" in page.inner_text("#v-history"), "il verbale resta nello storico anche dopo aver chiuso la pagina", 15)
     ok(True, "il verbale resta nello storico anche dopo aver chiuso la pagina")
-    page.click(".top [data-go=home]")
-    page.click("#v-home .card [data-act=open]")
-    page.click("#v-subject details.more summary")
-    page.click("[data-act=exportPack]")
+    ui.subject(page, "Cuore")
+    ui.more(page, "exportPack")
     page.check("#ex-figs")
     with page.expect_download() as d:
         page.click("[data-act=exportGo]")
     pack = TMP / d.value.suggested_filename
     d.value.save_as(pack)
-    page.click(".top [data-go=home]")
     with page.expect_file_chooser() as fc:
-        page.click("#v-home [data-act=importPack]")
+        ui.menu(page, "importPack")
     fc.value.set_files(str(pack))
     until(lambda: len(state(page)["subjects"]) == 2, "la materia si reimporta")
     st = state(page)
@@ -168,11 +165,10 @@ def exam(ctx, page, url):
 def questions(ctx, page, url):
     fresh(page, url)
     call(page, "PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Fisiologia"})
-    page.reload()
-    page.click("#v-home .card [data-act=open]")
+    page.reload(); loaded(page)
+    ui.subject(page, "Fisiologia"); ui.pane(page, "real")
 
     def read(doc):
-        page.wait_for_selector("#v-subject")
         if not page.is_visible("#rq-url"):
             page.click("#v-subject [data-act=realOpen]")
         page.fill("#rq-url", f"https://docs.google.com/document/d/{doc}/edit?usp=sharing")

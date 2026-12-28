@@ -15,6 +15,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-chiave-"))
@@ -61,10 +63,10 @@ try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
-        page.goto(URL); page.wait_for_selector("#v-home .card")
+        page.goto(URL); ui.ready(page); ui.later(page)
 
         print("== una richiesta all'AI prima della scelta")
-        page.click("#v-home .card [data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
+        ui.subject(page, "Fisiologia"); page.click("[data-act=toggle][data-id=t1]")
         page.click("[data-act=explain][data-id=t1]")
         page.wait_for_selector("#modal [data-bill=modal]", timeout=15000)
         ok("chiave API di Anthropic" in page.inner_text("#m-body") and page.locator("#m-body button.pri").count() == 1,
@@ -83,12 +85,12 @@ try:
         ok(calls() and not calls()[-1]["has_api_key"], "plan chosen: the key does not reach Claude Code")
 
         print("== nelle Impostazioni")
-        page.click("nav [data-act=settings]")
+        ui.settings(page, "ai")
         page.wait_for_selector(".prov[data-prov=claude]")
         ok("Paghi con il tuo piano" in page.inner_text(".prov[data-prov=claude]"), "settings show the plan is used")
         page.click(".prov[data-prov=claude] [data-act=claudeBill]")
         page.wait_for_function("document.querySelector('.prov[data-prov=claude]').innerText.includes('la chiave API')", timeout=10000)
-        ok(not page.is_hidden("#modal") and page.inner_text("#m-title") == "Impostazioni", "choosing inside Settings keeps them open")
+        ok(not page.is_hidden("#modal") and page.inner_text("#m-title") == "AI che ti interroga", "choosing inside Settings keeps them open")
         page.screenshot(path=str(OUT / "k2-impostazioni-chiave.png"))
         page.click("[data-act=close] >> nth=0")
         n = len(calls())

@@ -25,18 +25,18 @@ const figUrl = f => 'figure/' + encodeURIComponent(f.file);
 /* ================================================================ configurazione */
 const DEF = {tts: true, voice: '', rate: 1, autoSend: true, tier: 'quick', provider: 'auto'};
 const MODES = {
-  esame: {name: 'Esame', sub: 'Come il giorno vero: domande, incalzi e voto finale. Nessun aiuto durante.', n: 4, follow: 2, model: false, min: 3,
+  esame: {name: 'Esame', sub: 'Come il giorno vero, con il voto', n: 4, follow: 2, model: false, min: 3,
     rules: "SIMULAZIONE D'ESAME REALE. Non dare feedback espliciti, non spiegare, non dire se una risposta è giusta o sbagliata: al massimo reazioni brevi e neutre (\"Va bene\", \"Mm, e poi?\", \"D'accordo, andiamo avanti\").",
     idk: 'puoi dare un piccolo indizio una sola volta; se ancora non sa, passa oltre.'},
-  allenamento: {name: 'Allenamento', sub: 'Dopo ogni risposta: cosa andava, cosa mancava e la risposta modello, con il grafico giusto. Si va avanti solo quando è chiaro.', n: 4, follow: 2, model: true, min: 4,
+  allenamento: {name: 'Allenamento', sub: 'Ti aiuta dopo ogni risposta', n: 4, follow: 2, model: true, min: 4,
     rules: 'ALLENAMENTO GUIDATO. Dopo ogni risposta, nella parte DOCENTE fai prima un commento a voce di una o due frasi (cosa andava bene, cosa mancava o era sbagliato), poi la domanda successiva. Se il punteggio è sotto 6 non andare avanti: rifai la domanda sul punto mancante formulandola in un altro modo, al massimo due volte, poi passa oltre.',
     idk: 'spiega in due frasi il concetto chiave e rifai la domanda in forma più semplice.'},
-  lacune: {name: 'Ripasso lacune', sub: 'Torna sui punti che hai sbagliato o saltato nelle interrogazioni precedenti.', n: 4, follow: 2, model: true, min: 4,
-    rules: 'RIPASSO DELLE LACUNE. Lo studente torna su ciò che ha sbagliato o saltato in passato. Dopo ogni risposta fai un commento breve a voce, poi insisti con domande diverse sullo stesso punto finché la risposta non è sufficiente (al massimo due tentativi), quindi passa alla domanda principale successiva.',
-    idk: 'spiega in due frasi il concetto e rifai la domanda in forma più semplice.'},
-  flash: {name: 'Domande flash', sub: 'Raffica di domande brevi: definizioni, classificazioni, valori, grafici. Si risponde in una frase.', n: 12, follow: 0, model: true, min: 0.5,
+  flash: {name: 'Domande flash', sub: 'Brevi, una dopo l’altra', n: 12, follow: 0, model: true, min: 0.5,
     rules: "DOMANDE FLASH. Fai domande brevi e precise (definizioni, classificazioni, caratteristiche, nomi, valori, lettura di un grafico) a cui si risponde in una o due frasi, una per punto chiave, senza approfondimenti: ogni domanda è una domanda principale. Dopo ogni risposta, nella parte DOCENTE di' solo \"Giusto\", \"Quasi\" o \"No\", la risposta corretta in una frase se serve, poi la domanda successiva.",
-    idk: "di' la risposta corretta in una frase e passa alla domanda successiva."}
+    idk: "di' la risposta corretta in una frase e passa alla domanda successiva."},
+  lacune: {name: 'Ripasso lacune', sub: 'I punti che hai sbagliato o saltato', n: 4, follow: 2, model: true, min: 4,
+    rules: 'RIPASSO DELLE LACUNE. Lo studente torna su ciò che ha sbagliato o saltato in passato. Dopo ogni risposta fai un commento breve a voce, poi insisti con domande diverse sullo stesso punto finché la risposta non è sufficiente (al massimo due tentativi), quindi passa alla domanda principale successiva.',
+    idk: 'spiega in due frasi il concetto e rifai la domanda in forma più semplice.'}
 };
 const STYLES = {
   severo: ['Severo', 'severo ed esigente: pretende precisione terminologica, incalza sui dettagli, non si accontenta di risposte generiche; tono formale e asciutto'],
@@ -49,16 +49,13 @@ const PRESETS = [
   {name: 'Fisiologia', notes: 'Chiede di spiegare i meccanismi e la loro regolazione, di commentare i grafici (assi, fasi, valori) e le relazioni di causa ed effetto.'}
 ];
 const CLAUDE_MODELS = [['haiku', 'Haiku: il più veloce'], ['sonnet', 'Sonnet: equilibrato'], ['opus', 'Opus: il più accurato (consuma di più)']];
-const ART = (() => {
-  const H = [18, 34, 58, 92, 124, 84, 48, 70, 112, 150, 118, 74, 40, 88, 132, 96, 56, 30, 46, 22];
-  const bars = H.map((h, i) => `<rect x="${64 + i * 15}" y="${(127 - h / 2).toFixed(1)}" width="9" height="${h}" rx="4.5"/>`).join('');
-  return `<svg viewBox="0 0 440 320" role="img" aria-label="Fumetto con l'onda della voce del docente e un timbro trenta e lode"><path d="M60 24h300a44 44 0 0 1 44 44v118a44 44 0 0 1-44 44H178l-58 50 12-50H60a44 44 0 0 1-44-44V68a44 44 0 0 1 44-44z" fill="#ffe7da"/><g fill="#7b3fe4">${bars}</g><g transform="rotate(-14 352 246)"><circle cx="352" cy="246" r="62" fill="#ff5a36" stroke="#1d1030" stroke-width="4"/><circle cx="352" cy="246" r="51" fill="none" stroke="#1d1030" stroke-width="3" stroke-dasharray="5 6"/><text x="352" y="253" text-anchor="middle" fill="#1d1030" font-size="44" font-weight="800" font-family="system-ui, sans-serif">30</text><text x="352" y="278" text-anchor="middle" fill="#1d1030" font-size="16" font-weight="700" font-family="system-ui, sans-serif">e lode</text></g></svg>`;
-})();
+const WAVE = `<svg class="wave" viewBox="0 0 294 56" aria-hidden="true">${[18, 34, 58, 92, 124, 84, 48, 70, 112, 150, 118, 74, 40, 88, 132, 96, 56, 30, 46, 22].map((h, i) => `<rect x="${i * 15}" y="${(28 - h / 5.6).toFixed(1)}" width="7" height="${(h / 2.8).toFixed(1)}" rx="3.5"/>`).join('')}</svg>`;
+const STAMP = '<svg class="lode" viewBox="0 0 128 128" aria-hidden="true"><g transform="rotate(-14 64 64)"><circle cx="64" cy="64" r="62"/><circle cx="64" cy="64" r="51"/><text x="64" y="71" font-size="44" font-weight="800">30</text><text x="64" y="96" font-size="16" font-weight="700">e lode</text></g></svg>';
 
 /* ================================================================ stato */
 const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new Map(), figures: new Map(), sessions: new Map(),
   settings: {...DEF}, current: null, prov: null, home: '', view: 'home', subj: null, sess: null, rep: null, job: null, cfg: null,
-  homeQ: {mode: 'esame', sid: null}, open: new Set(), tf: 'all', find: '', secs: {}, found: {}, auto: {}, matsOpen: null, sections: {}, places: {}, explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
+  reading: null, jobErr: null, jobAt: '', later: new Map(), pane: '', set: '', then: null, open: new Set(), tf: 'all', find: '', secs: {}, found: {}, auto: {}, matsOpen: null, sections: {}, places: {}, explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
 
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
@@ -93,21 +90,21 @@ async function loadState(dataOnly) {
   S.loaded = true;
 }
 async function refreshProviders(refresh) {
+  const had = S.prov && readyAIs().map(p => p.name);
   try { S.prov = await api('GET', '/api/providers' + (refresh ? '?refresh=1' : '')); S.provFail = false; } catch { S.prov = null; S.provFail = true; }
-  updChip();
+  updChip(); schedule();
   if (SITE) updSession();  // con Groq appena collegato il microfono può comparire
   realSyncAll();
+  if (!had || readyAIs().every(p => had.includes(p.name))) return;
+  S.jobErr = null;  // un'AI appena collegata: tutto quello che aspettava riparte da solo
+  for (const where of [...FULL.keys()]) fullGo(where);
+  runQueue();
 }
-const aiReady = () => !!S.prov?.active;
+const aiReady = () => !!S.prov?.active, aiChecking = () => !S.prov && !S.provFail;
 const AI_NAMES = {claude: 'Claude Code', chatgpt: 'ChatGPT', gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter'};
 const aiName = () => AI_NAMES[S.prov?.active] || '';
 const provs = () => (S.prov?.providers || []).filter(p => p.name !== 'gemini' || p.keySet);  // Gemini non si propone più: resta a chi l'ha già collegata
-function updChip() {
-  const c = $('#ai-chip'); c.hidden = !S.prov;
-  c.textContent = aiReady() ? 'AI: ' + aiName() : 'AI non collegata';
-  c.classList.toggle('off', !aiReady());
-  c.setAttribute('role', 'button'); c.tabIndex = 0; c.dataset.act = 'settings';
-}
+function updChip() { const c = $('#ai-chip'); c.hidden = !aiReady(); c.textContent = aiReady() ? 'AI: ' + aiName() : ''; }
 
 /* AI in streaming dal server */
 async function ai({system, messages, tier = 'default', json = false, turn = false, figures = [], onText, signal}) {  // turn: una battuta del docente, nel suo formato
@@ -142,7 +139,7 @@ async function ai({system, messages, tier = 'default', json = false, turn = fals
     if (e?.name === 'AbortError') throw {code: 'cancelled', message: 'Annullato.'};
     throw {code: 'upstream', message: 'Risposta interrotta: riprova.'};
   }
-  if (err) throw {code: err.code, message: err.message, offer: err.offer};
+  if (err) throw {code: err.code, message: err.message, offer: err.offer, day: err.day};
   if (!done) throw {code: 'upstream', message: 'Risposta interrotta: riprova.'};
   if (turn && S.prov && done.provider !== S.prov.active) { S.prov.active = done.provider; updChip(); }  // chi interroga davvero
   onText?.(done.text);
@@ -222,7 +219,6 @@ const fullBack = () => {
   if ([...FULL.values()].some(f => f.k === 'site')) fullNext();
 };
 addEventListener('focus', fullBack); document.addEventListener('visibilitychange', fullBack);
-const fullBand = () => FULL.has('job') ? `<section class="band resume"><div class="wrap full" data-full="job">${fullHTML('job')}</div></section>` : '';
 
 /* ================================================================ segnala un problema */
 /* Gli errori visti dalla pagina: solo il tipo e il punto, mai il messaggio, che può contenere testi dello studente (vv/segnala.py). */
@@ -256,7 +252,7 @@ function openTell() {
     <div class="row end"><button class="btn" type="button" data-act="tellClose">Chiudi</button><button class="btn" type="button" data-act="tellSave">Salva file</button><button class="btn pri" type="button" data-act="tellCopy">Copia</button></div>`;
   $('#tell').hidden = false; $('#tl-said').focus(); tellDraw();
 }
-function closeTell() { $('#tell').hidden = true; $('#tl-body').innerHTML = ''; if (tellBack?.isConnected) tellBack.focus(); }
+function closeTell() { $('#tell').hidden = true; $('#tl-body').innerHTML = ''; focusBack(tellBack); }
 
 /* ================================================================ avvisi */
 let noteT = 0;
@@ -298,14 +294,14 @@ function closeErr() {
   $('#m-body .errbox')?.remove();
   $('#alert').hidden = true; $('#a-body').innerHTML = '';
   const back = errBack; errBack = null;
-  if (back?.isConnected) back.focus();
+  focusBack(back);
 }
 
 const PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 let copyFile = null;  // la copia da salvare o da caricare, finché la finestra è aperta
 const COPY_HOW = `Portala sull'altro dispositivo, per esempio con Drive o una mail a te, e lì premi «Carica una copia». Le chiavi delle AI non ci sono: lì le ricolleghi.`;
 function copyAsk(f, c) {
-  if (S.sess) { note("Prima finisci l'interrogazione in corso.", true); return; }
+  if (S.sess) { note("Prima finisci l'interrogazione in corso.", false, {label: 'Torna lì', act: 'back'}); return; }
   copyFile = f; $('#note').hidden = true;
   openModal(`<h2 id="m-title">Carico questa copia?</h2>
     <p>${c.at ? `È del ${fdate(c.at)}: ` : ''}${plural(c.subjects.length, 'materia', 'materie')}, ${plural(c.topics, 'argomento', 'argomenti')}, ${plural(c.sessions, 'verbale', 'verbali')}.</p>
@@ -492,6 +488,7 @@ function kvShow() {
   if (el) { el.hidden = !kv.job; el.textContent = `Preparo la voce del docente: ${kv.pct}%`; }
   const key = [!!kv.job, kv.ready, kv.err, kv.supported, ed.ok, !!ed.job, ed.err].join('|');
   for (const e of $$('.ed-pct')) e.textContent = `${ed.pct || 0}%`;
+  for (const e of $$('.kv-pct')) e.textContent = `${kv.pct}%`;
   if (key !== kvShown) { kvShown = key; schedule(); S.rerenderSettings?.(); }  // ridisegno solo se cambia lo stato, non a ogni percentuale
   else if ($('#kv-line')) $('#kv-line').textContent = kvLine();
 }
@@ -514,7 +511,9 @@ async function edFollow() {
   if (ed.ok && !had) note(`La voce naturale è pronta: adesso il docente parla con ${nowVoice()}.`);
 }
 const edTerms = '<a href="https://explore.microsoft.com/edge/terms" target="_blank" rel="noopener">Condizioni di Microsoft</a>';
-const edBand = () => ed.job && !ed.ok ? `<section class="band resume" id="ed-band"><div class="wrap"><p><b>Preparo la voce naturale del docente: <span class="ed-pct">${ed.pct || 0}%</span></b> · Intanto puoi già usare ${NAME}. Scarico Microsoft Edge, solo per la voce. ${edTerms}</p><div class="row"><button class="btn" type="button" data-act="edCancel">Annulla</button></div></div></section>` : '';
+const edBand = () => ed.job && !ed.ok ? `<section class="tip" id="ed-band"><p><b>Preparo la voce naturale del docente: <span class="ed-pct">${ed.pct || 0}%</span></b> Scarico Microsoft Edge, solo per la voce. ${edTerms}</p><div class="row">${link('Annulla', 'edCancel')}</div></section>` : '';
+const kvBand = () => kv.job ? `<section class="tip"><p><b>Scarico la voce del docente: <span class="kv-pct">${kv.pct}%</span></b> Intanto puoi usare ${NAME} come sempre.</p><div class="row">${link('Annulla', 'kvCancel')}</div></section>`
+  : kv.err ? `<section class="tip"><p>${esc(kv.err)}</p><div class="row">${link('Riprova', 'kvGet')}</div></section>` : '';
 async function kvInstall() {
   if (kv.job) return;
   kv.err = '';
@@ -1079,7 +1078,7 @@ async function realSync(sid) {
   } catch (e) {
     if (e?.code === 'too_large' && LINK.batch > 20) { Object.assign(LINK, {batch: 20, chars: 10000}); setTimeout(realSyncAll); return; }  // Groq gratuito legge poco per volta: blocchi più piccoli
     S.realSyncFail[sid] = Date.now(); setTimeout(realSyncAll, REAL_RETRY_MS + 1000);
-    if (S.subj === sid) toast('Non sono riuscito a collegare le domande vere agli argomenti: riprovo da solo tra qualche minuto.', false);
+    if (S.subj === sid) toast('Non sono riuscito a collegare le domande d\'esame agli argomenti: riprovo da solo tra qualche minuto.', false);
   } finally {
     S.realSyncing.delete(sid);
     if (S.view === 'subject' && S.subj === sid) renderSubject();
@@ -1118,7 +1117,7 @@ async function realRelink(key, topicId, on) {
   toast(on ? 'Domanda collegata.' : 'Domanda tolta da questo argomento.');
 }
 /* ================================================================ domande disponibili e scelta */
-/* Argomenti e sottoargomenti. Una scheda (topic) è un sottoargomento; l'argomento che la contiene sta in subj.groups {scheda: nome}.
+/* Argomenti e capitoli. Una scheda (topic) è un argomento; il capitolo che la contiene sta in subj.groups {scheda: nome}.
    Lo decide l'AI guardando solo i titoli (groupSync), lo studente può cambiarlo; finché manca vale il nome del materiale. */
 const GROUP_MIN = 5, GROUP_BATCH = 150;
 const groupOf = t => { const n = S.subjects.get(t.subjectId)?.groups?.[t.id]; return (typeof n === 'string' && n.trim()) || S.materials.get(t.materialId)?.name || (t.src === 'programma' ? 'Dal programma' : 'Altri argomenti'); };
@@ -1149,7 +1148,7 @@ function alsoIn(t) {  // «anche nella lezione 5»: le altre lezioni che parlano
   };
   return xs.length ? 'anche ' + xs.slice(0, 3).map(say).join(', ') + (xs.length > 3 ? ` e in altre ${xs.length - 3}` : '') : '';
 }
-const viewSeg = v => v.can ? `<div class="vsw" role="group" aria-label="Come dividere l'elenco">${[['lezione', v.on], ['argomento', !v.on]].map(([k, on]) => `<button type="button" data-act="view" data-k="${k}" aria-pressed="${on}">Per ${k}</button>`).join('')}</div>` : '';
+const viewSeg = v => v.can ? `<div class="vsw" role="group" aria-label="Come dividere l'elenco">${[['lezione', v.on], ['argomento', !v.on]].map(([k, on]) => `<button type="button" data-act="view" data-k="${k}" aria-pressed="${on}">Per ${k === 'argomento' ? 'capitolo' : k}</button>`).join('')}</div>` : '';
 const GROUP_SYSTEM = "Organizzi le schede di un corso di Medicina in argomenti, come l'indice di un manuale. Rispondi solo con il JSON richiesto, senza testo prima o dopo.";
 function promptGroups(subj, tops, have) {
   return `Materia: «${subj.name}».
@@ -1190,9 +1189,9 @@ function groupShow() {
   if (S.view !== 'setup') schedule(); else if (document.activeElement?.id === 'su-find') drawSetup(); else renderSetup(true);
 }
 function groupNote(sid) {
-  if (S.grouping.has(sid)) return '<p class="small mute gn" role="status">Divido i sottoargomenti in argomenti: ci vuole poco…</p>';
+  if (S.grouping.has(sid)) return '<p class="small mute gn" role="status">Divido gli argomenti in capitoli: ci vuole poco…</p>';
   const why = S.groupFail[sid]?.why;
-  return why ? `<p class="small gn" role="status">Argomenti non ancora pronti. ${esc(why)} Intanto usa l'elenco qui sotto. <button class="linkbtn" type="button" data-act="grpRetry" data-id="${esc(sid)}">Riprova</button></p>` : '';
+  return why ? `<p class="small gn" role="status">Capitoli non ancora pronti. ${esc(why)} <button class="linkbtn" type="button" data-act="grpRetry" data-id="${esc(sid)}">Riprova</button></p>` : '';
 }
 
 /* Le domande di ogni scheda: quelle vere degli esami, quelle sui grafici, quelle ricavate dalla lezione; in «Ripasso lacune», le lacune.
@@ -1228,7 +1227,7 @@ function planOf(c, b) {
   const put = (r, x) => { if (seen.has(key(r, x))) return; seen.add(key(r, x)); out.push({id: r.t.id, k: x.k, q: x.q, item: x.id, ...(x.fig ? {fig: x.fig} : {}), ...(x.cov === false ? {cov: false} : {})}); };
   if (c.qty === 'mie') { const on = new Set(c.items); for (const r of b.rows) for (const x of usable(r, c)) if (on.has(pickKey(r, x))) put(r, x); return out; }
   const left1 = r => usable(r, c).filter(x => !seen.has(key(r, x)));
-  if (c.qty === 'gruppo') {  // una per lezione, o per argomento: pesca tra tutti i suoi sottoargomenti spuntati
+  if (c.qty === 'gruppo') {  // una per lezione, o per capitolo: pesca tra tutti i suoi argomenti spuntati
     const on = new Set(chosenRows(c, b));
     for (const g of b.groups) { const xs = g.rows.filter(r => on.has(r)).flatMap(r => left1(r).map(x => ({...x, r}))); if (xs.length) { const x = pickOne(xs); put(x.r, x); } }
     return out;
@@ -1276,7 +1275,7 @@ function topicReal(t) {
   const subj = S.subjects.get(t.subjectId), L = realLinksOf(subj);
   const qs = realOf(subj).filter(q => L[realKey(q)]?.t?.includes(t.id));
   if (!qs.length) return '';
-  return `<div><h4>Domande vere collegate (${qs.length})</h4><ul class="rqt">${qs.map(q => {
+  return `<div><h3>Domande d'esame collegate (${qs.length})</h3><ul class="rqt">${qs.map(q => {
     const l = L[realKey(q)], pts = (l.p?.[t.id] || []).filter(p => t.points?.includes(p));
     const how = pts.length ? `<ul class="pts">${pts.map(p => `<li>${esc(p)}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>`
       : `<p class="small mute">${!l.p?.[t.id] ? 'Collegata da te: sto cercando nel materiale i punti che rispondono.' : 'Non coperta dal tuo materiale.'}</p>`;
@@ -1476,10 +1475,10 @@ function capDue(due, subjectId) {
 const dueAgain = t => !t.attempts || !t.lastAt ? capDue(t.due, t.subjectId) : capDue(addDays(dstr(new Date(t.lastAt)), t.interval || 1), t.subjectId);
 const examPast = s => { const ex = validDay(s?.exam); return !!ex && ex < today(); };
 function status(t) {
-  if (!t.attempts) return 'Mai interrogato';
+  if (!t.attempts) return 'Nuovo';
   const d = t.due ? dayDiff(today(), t.due) : 0, n = t.newPoints?.length || 0;
   if (n) return `Aggiornato da una lezione: ${plural(n, 'punto nuovo', 'punti nuovi')} da studiare`;
-  return d < 0 ? `Ripasso in ritardo di ${-d} ${-d === 1 ? 'giorno' : 'giorni'}` : d === 0 ? 'Da ripassare oggi' : `Ripasso tra ${d} ${d === 1 ? 'giorno' : 'giorni'}`;
+  return d <= 0 ? 'Da ripassare' : `Ripasso tra ${plural(d, 'giorno', 'giorni')}`;
 }
 /* Le k schede che conviene fare adesso: deboli, in scadenza, con lacune, con domande d'esame; con un po' di caso, così cambiano. */
 function recommend(sid, mode, k, only) {  // only: le schede di una lezione
@@ -1519,6 +1518,7 @@ function normReport(r, s) {
    Solo in Esame e con almeno MIN_GRADED risposte: con meno, o in allenamento, una fascia non direbbe nulla. */
 const MIN_GRADED = 4, BANDS = [[18, 20], [21, 23], [24, 27], [28, 30]];
 const answersOf = d => (d?.items || []).filter(i => i.who === 'stu' && i.kind !== 'rephrase').length;
+const given = d => answersOf(d) ? plural(answersOf(d), 'risposta data', 'risposte date') : 'appena cominciata';
 const graded = d => !!d?.report && d.mode === 'esame' && answersOf(d) >= MIN_GRADED;
 const bandOf = r => r.lode ? '30 e lode' : r.voto < 18 ? 'Non superato' : BANDS.find(([, z]) => r.voto <= z).join('-');
 const gradeTxt = d => !d?.report ? '—' : graded(d) ? bandOf(d.report) : 'senza voto';
@@ -1532,9 +1532,9 @@ function fitTurns(turns) {
 }
 /* Una alla volta: prima di iniziarne un'altra chiedo cosa fare di quella rimasta a metà, altrimenti sparirebbe senza dirlo. */
 function askOpen(o) {
-  const n = answersOf(o), live = o === S.sess;
+  const live = o === S.sess;
   return new Promise(res => {
-    openModal(`<h2 id="m-title">Hai un'interrogazione a metà</h2><p>${esc(o.subjectName)} · ${esc(MODES[o.cfg?.mode]?.name || '')} · ${plural(n, 'risposta data', 'risposte date')}. Se ne inizi una nuova, quella si perde e le risposte non vengono valutate.</p>
+    openModal(`<h2 id="m-title">Hai un'interrogazione a metà</h2><p>${esc(o.subjectName)} · ${esc(MODES[o.cfg?.mode]?.name || '')} · ${given(o)}. Se ne inizi una nuova, quella si perde e le risposte non vengono valutate.</p>
       <div class="row end"><button class="btn" type="button" id="o-new">Inizia una nuova</button><button class="btn pri" type="button" id="o-old">${live ? 'Torna a quella' : 'Riprendi quella'}</button></div>`);
     modalEnd = () => res('');  // Escape: non cambia niente
     $('#o-new').onclick = () => { modalEnd = null; closeModal(); res('new'); };
@@ -1542,9 +1542,9 @@ function askOpen(o) {
   });
 }
 async function startSession(cfg) {
-  if (!aiReady()) { note("Collega prima un'AI: qui sotto c'è come fare.", true); modalSettings(); return; }
   if (!S.subjects.has(cfg.subjectId)) return;
-  if (!makePlan(cfg).length) { note('Scegli almeno una domanda.', true); return; }
+  if (!makePlan(cfg).length) { note('Scegli almeno una domanda.'); return; }
+  if (!aiReady()) { needAI(cfg); return; }
   if (S.sess?.status === 'report') { note('Sto ancora scrivendo il verbale di prima: aspetta qualche secondo.'); go('session'); return; }
   // la prima volta propongo la prova del microfono, poi riparto da qui
   if (!S.sessions.size && !S.settings.micChecked && navigator.mediaDevices?.getUserMedia) { micCheck(() => startSession(cfg)); return; }
@@ -1643,7 +1643,7 @@ async function profTurn() {
     if (canMic() && !$('#ss-me').classList.contains('typing')) $('#mic').focus({preventScroll: narrow()}); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
-    s.status = 'error'; s.off = e?.code === 'offline'; s.err = aiFail(e); setLine('', false); fullAsk('session', e, askAgain); updSession();
+    s.status = 'error'; s.off = e?.code === 'offline'; s.day = !!e?.day; s.err = aiFail(e); setLine('', false); fullAsk('session', e, askAgain); updSession();
   } finally { clearTimeout(slow); }
 }
 /* L'AI è cambiata a metà interrogazione: se la domanda (o il verbale) non è ancora arrivata la chiedo a quella nuova, dallo stesso punto. */
@@ -1656,7 +1656,7 @@ function askAgain() {
 const backOn = () => {
   if (document.hidden || !navigator.onLine) return;
   if (S.sess?.off) { S.sess.off = false; askAgain(); }
-  if (S.offTold && !S.job && queueOf().length) runQueue();  // ferma per altro (un limite finito): non si riprova a ogni cambio di finestra
+  if (S.offTold && !S.job && (queueOf().length || listed())) runQueue();  // ferma per altro (un limite finito): non si riprova a ogni cambio di finestra
 };
 addEventListener('online', backOn); document.addEventListener('visibilitychange', backOn);
 // solo se la risposta intera è la richiesta: «ripetere» dentro una risposta vera non conta
@@ -1717,14 +1717,14 @@ async function finish() {
     S.sess = null; S.rep = doc; S.repFresh = doc.id; go('report');
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
-    s.status = 'repfail'; s.off = e?.code === 'offline'; s.err = aiFail(e); fullAsk('session', e, askAgain); updSession();
+    s.status = 'repfail'; s.off = e?.code === 'offline'; s.day = !!e?.day; s.err = aiFail(e); fullAsk('session', e, askAgain); updSession();
   } finally { clearTimeout(slow); }
 }
 function quitSession() { const s = S.sess; if (!s) return; try { s.ctl?.abort(); s.rctl?.abort(); } catch {} stopVoice(); S.sess = null; clearCurrent(); go('home'); }
 function resume(evaluate) {
   const c = S.current; if (!c) return;
   S.sess = {...clone(c), status: 'answer', qAt: Date.now(), err: '', line: [...c.items].reverse().find(i => i.who === 'prof')?.text || ''};
-  if (!S.sess.system) { note('Questa interrogazione è stata salvata da una versione precedente: ricominciala.', true); S.sess = null; return; }
+  if (!S.sess.system) { note('Questa interrogazione viene da una versione precedente: ricominciala da capo.'); S.sess = null; return; }
   go('session'); renderLog(); setLine(S.sess.line, false); showFig(S.sess.fig);
   if (evaluate) { finish(); return; }
   edWarm();
@@ -1733,14 +1733,15 @@ function resume(evaluate) {
 
 /* ================================================================ materiali e analisi */
 const IMG_RE = /\.(png|jpe?g|gif|bmp|tiff?|webp)$/i;
-async function uploadFiles(subj, files, msg) {
+const notRead = (e, {warns, fails}) => { (e.code === 'twice' ? warns : fails).push(e.message); };  // un file che c'è già non è un errore
+async function uploadFiles(subj, files, say, run) {  // say(testo, percentuale); run.stop: lettura annullata
   const made = [], warns = [], fails = [];
   const imgs = files.filter(f => IMG_RE.test(f.name));
   files = files.filter(f => !IMG_RE.test(f.name));
   const got = {made, warns, fails}, path = f => `/api/upload?subject=${encodeURIComponent(subj.id)}&name=${encodeURIComponent(f.name)}`, keys = [];
   if (SITE) for (const f of files) keys.push(await SITE.keep(f, path(f)));  // tutti subito: se la pagina si chiude riprende da readLeft
   if (imgs.length) {
-    msg(`Preparo ${plural(imgs.length, 'immagine', 'immagini')}…`);
+    say(plural(imgs.length, 'immagine', 'immagini'));
     try {
       const stem = n => n.replace(/\.[^.]+$/, '');
       const name = imgs.length === 1 ? stem(imgs[0].name) : `${imgs.length} immagini: ${imgs.map(f => stem(f.name)).join(', ')}`.slice(0, 110);
@@ -1750,18 +1751,20 @@ async function uploadFiles(subj, files, msg) {
       for (const fg of res.figures || []) S.figures.set(fg.id, fg);
       made.push(res.material); warns.push(...(res.warnings || []));
       if (imgs.length > 80) warns.push('Caricate le prime 80 immagini: aggiungi le altre in un secondo momento.');
-    } catch (e) { fails.push(e.message); }
+    } catch (e) { notRead(e, got); }
   }
   for (const [i, f] of files.entries()) {
-    msg(`Leggo ${f.name}: estraggo testo e grafici…`);
-    await readFile(path(f), f, keys[i], got, (n, of) => msg(`Leggo ${f.name}: pagina ${n} di ${of}…`));
+    if (run.stop) { if (keys[i]) SITE.drop(keys[i]); continue; }
+    const which = files.length > 1 ? ` (${i + 1} di ${files.length})` : '';
+    say(f.name + which);
+    await readFile(path(f), f, keys[i], got, (n, of) => say(`${f.name}${which}, pagina ${n} di ${of}`, Math.round(n * 100 / of)));
   }
   return got;
 }
 let onPage = null;
 if (SITE) addEventListener('vv', ({detail: m}) => { if (m.pagina) onPage?.(m.pagina, m.di); });
-async function readFile(path, f, key, {made, warns, fails}, page) {
-  onPage = page;
+async function readFile(path, f, key, got, page) {
+  const {made, warns} = got; onPage = page;
   for (;;) {
     try {
       const res = await api('POST', path, f, true, false, key);
@@ -1770,70 +1773,97 @@ async function readFile(path, f, key, {made, warns, fails}, page) {
       made.push(res.material); warns.push(...(res.warnings || []));
     } catch (e) {
       if (key && e.code === 'offline' && await SITE.kept(key)) continue;  // l'aiutante si è fermato: riparte dall'ultima pagina, e dopo tre volte ferme lo dice lui
-      fails.push(e.message);
+      notRead(e, got);
     }
     return;
   }
 }
+/* I file si leggono nella pagina, non in una finestra: intanto si può girare. Poi le domande partono da sole. */
+let reads = Promise.resolve();
+const readInto = (...a) => reads = reads.then(() => readNow(...a));
+async function readNow(s, files, {text = '', title = '', auto = true, isNew = false} = {}) {
+  if (!S.subjects.has(s.id)) return;
+  const run = S.reading = {sid: s.id, text: files.length ? 'i file' : 'il testo', isNew}; schedule();
+  const say = (t, pct) => { Object.assign(run, {text: t, pct}); schedule(); };
+  let res; try { res = await addMaterials(s, files, text, title, say, run); } catch (e) { res = {made: [], warns: [], fails: [e.message || 'Errore inatteso.']}; }
+  if (run.stop) { for (const m of res.made) await del('materials', m.id); return; }
+  if (res.made.length) { await afterAdd(res, auto); return; }
+  S.reading = null;
+  if (!res.fails.length && res.warns.length) { schedule(); note(res.warns.join(' ')); return; }  // c'era già
+  if (isNew) { await del('subjects', s.id); if (S.view === 'subject') go('home', 'new'); }  // niente materia vuota: si sceglie un altro file dallo stesso punto
+  schedule(); badFile(res.fails.join(' ') || 'Il file è vuoto.');
+}
+const badFile = text => fail({title: 'Non riesco a leggere il file', text, actions: [{label: 'Scegli un altro file', act: 'pickFiles', pri: true}]});
 /* Solo nel sito: i file rimasti a metà quando la pagina si è chiusa. */
 async function readLeft() {
   const left = await SITE.left, got = {made: [], warns: [], fails: []};
+  if (!left.length) return;
   for (const {key, path} of left) {
-    const name = new URLSearchParams(path.split('?')[1]).get('name').replace(/\.[^.]+$/, '');
-    S.reading = {name}; schedule();
-    await readFile(path, undefined, key, got, (at, of) => { S.reading = {name, at, of}; schedule(); });
+    const q = new URLSearchParams(path.split('?')[1]), name = q.get('name'), run = S.reading = {sid: q.get('subject'), text: name}; schedule();
+    await readFile(path, undefined, key, got, (at, of) => { Object.assign(run, {text: `${name}, pagina ${at} di ${of}`, pct: Math.round(at * 100 / of)}); schedule(); });
+    if (run.stop) for (const m of got.made.splice(0)) await del('materials', m.id);
   }
+  if (got.made.length) { await afterAdd(got); return; }
   S.reading = null; schedule();
-  if (got.made.length) afterAdd(got, true); else if (got.fails.length) note(got.fails.join(' '), true);
+  if (got.fails.length) badFile(got.fails.join(' '));
 }
-const readBand = () => S.reading ? `<section class="band resume" id="read-band"><div class="wrap"><p><b>Riprendo la lettura di «${esc(S.reading.name)}»</b>${S.reading.of ? `: pagina ${S.reading.at} di ${S.reading.of}` : ''}. Tieni aperta questa pagina.</p></div></section>` : '';
-/* Un'analisi alla volta: le altre aspettano in coda («queued» nel materiale, così la coda resta anche chiudendo Viva voce). */
+/* Un'analisi alla volta: le altre aspettano in coda («queued» nel materiale, così la coda resta anche chiudendo Viva voce).
+   Gli argomenti scritti a mano aspettano in «todo», nella materia: si scrivono anche prima di avere un'AI. */
 const queueOf = () => [...S.materials.values()].filter(m => m.queued && m.id !== S.job?.materialId).sort((a, b) => a.queued - b.queued);
+const listed = () => [...S.subjects.values()].find(s => s.todo?.length);
+const jobSid = () => S.job ? S.job.sid || S.materials.get(S.job.materialId)?.subjectId || '' : '';
 async function enqueue(mid) {
   await patch('materials', mid, {queued: Math.max(Date.now(), ...queueOf().map(m => m.queued + 1))});
   if (!S.job) { runQueue(); return; }
-  const now = S.materials.get(S.job.materialId)?.name;
-  note(`«${S.materials.get(mid)?.name || 'Il materiale'}» è in coda: lo analizzo da solo appena finisco${now ? ` «${now}»` : ' quello in corso'}.`);
+  note(`«${S.materials.get(mid)?.name || 'Il file'}» è in coda: parte da solo appena finisco quello di prima.`);
 }
 async function runQueue() {
   while (!S.job && aiReady()) {
-    const m = queueOf()[0]; if (!m) break;
-    if (!await analyze(m.id, !!m.partial)) break;  // non riuscita: le altre restano in coda, senza ripetere lo stesso errore
+    const m = queueOf()[0], s = !m && listed();
+    if (!(m ? await analyze(m.id, !!m.partial) : s && await prepList(s.id))) break;  // non riuscita: le altre restano in coda, senza ripetere lo stesso errore
   }
   realSyncAll();
 }
+/* Perché ci si è fermati: resta scritto nella materia, con il modo di ripartire. Dove quella pagina non si vede lo dice un avviso breve. */
+function jobFail(sid, e) {
+  S.jobErr = {sid, text: e?.message || 'Qualcosa si è interrotto.', code: e?.code, day: e?.day}; schedule();
+  if (NEEDS_SETUP.includes(e?.code)) refreshProviders(true);
+  if (e?.code === 'claude_billing') modalBilling();
+  else if (!['home', 'subject'].includes(S.view)) note('Mi sono fermato mentre preparavo le domande.', false, {label: 'Vedi', act: 'jobSee'});
+  return false;
+}
 async function analyze(mid, resume) {
-  if (!aiReady()) { note("Per ricavare gli argomenti serve un'AI collegata.", true); modalSettings(); return false; }
+  if (!aiReady()) return false;  // la pagina propone già di collegarne una
   if (S.job) { await enqueue(mid); return false; }
-  fullStop('job');
-  S.job = {id: null, materialId: mid, status: 'running', message: 'Preparo il materiale…', i: 0, n: 0, topics: 0}; schedule();  // subito: niente doppi clic
+  const sid = S.jobAt = S.materials.get(mid)?.subjectId;
+  fullStop('job'); S.jobErr = null;
+  S.job = {id: null, materialId: mid, status: 'running', message: 'Apro il materiale', i: 0, n: 0, topics: 0}; schedule();  // subito: niente doppi clic
   let j;
   try { j = await api('POST', `/api/materials/${encodeURIComponent(mid)}/analyze${resume ? '?resume=1' : ''}`); }
-  catch (e) { S.job = null; schedule(); note(e.message, true); return false; }
+  catch (e) { S.job = null; return jobFail(sid, e); }
   return follow(j.job, mid);
 }
 /* pagina ricaricata (o riaperta) mentre il programma stava analizzando: riprendo a seguirlo da dove è arrivato */
 async function followRunning() {
   if (S.running && !S.job) {
-    const {id, materialId} = S.running; S.running = null;
-    S.job = {id, materialId, status: 'running', message: 'Analisi in corso…', i: 0, n: 0, topics: 0}; schedule();
+    const {id, materialId} = S.running; S.running = null; S.jobAt = S.materials.get(materialId)?.subjectId;
+    S.job = {id, materialId, status: 'running', message: 'Continuo da dove ero', i: 0, n: 0, topics: 0}; schedule();
     await follow(id, materialId);
   }
   runQueue();
 }
 async function follow(job, mid) {
   S.job.id = job;
-  let st = S.job, part = -1, fails = 0, told = false;
+  let st = S.job, part = -1, fails = 0;
   for (;;) {
     await sleep(1500);
     try { st = await api('GET', `/api/jobs/${job}`); fails = 0; }
-    catch (e) { if (++fails < 10) continue; st = {status: 'error', error: e.message || 'Analisi non raggiungibile.'}; break; }
+    catch (e) { if (++fails < 10) continue; st = {status: 'error', error: e.message || 'Non riesco più a seguire il lavoro.'}; break; }
     S.job = {...S.job, ...st};
     // ogni parte finita è già salvata: la mostro subito, così si può interrogare mentre l'analisi continua
     if (st.status === 'running' && st.i !== part) {
       if (part >= 0 || st.i > 0) { try { await loadState(true); } catch {} }
       part = st.i;
-      if (st.topics && !told && st.n > 1) { told = true; note(`Primi argomenti pronti: puoi già farti interrogare mentre continuo con il resto (parte ${st.i + 1} di ${st.n}).`); }
     }
     if (st.status !== 'running') break;
     schedule();
@@ -1844,33 +1874,43 @@ async function follow(job, mid) {
   if (!queueOf().length) realSyncAll();  // con altre lezioni in coda si aspetta l'ultima: una chiamata sola all'AI
   if (st.status === 'done') {
     const r = st.result || {}; S.offTold = false;
-    note(`Analisi completata: ${plural(r.topics || 0, 'argomento nuovo', 'argomenti nuovi')}` + (r.updated ? `, ${plural(r.updated, 'argomento arricchito', 'argomenti arricchiti')}` : '') + (r.figures ? `, ${plural(r.figures, 'grafico collegato', 'grafici collegati')}` : '') + '.');
+    const got = [r.topics && plural(r.topics, 'argomento nuovo', 'argomenti nuovi'), r.updated && plural(r.updated, 'argomento arricchito', 'argomenti arricchiti'), r.figures && plural(r.figures, 'grafico', 'grafici')].filter(Boolean).join(', ');
+    if (!onStep()) note(`Domande pronte${got && ': ' + got}.`);
     return true;
   }
-  const kept = S.materials.get(mid)?.partial ? ` Gli argomenti già pronti restano: con «Riprendi l'analisi» continui da dove si è fermata.` : '';
-  if (st.status === 'cancelled') { note('Analisi fermata.' + kept); return 'fermata'; }
-  if (st.code === 'offline') {  // resta in coda: riparte appena torna la rete, e finché manca riprova senza ripetere l'avviso
-    setTimeout(backOn, 10000);
-    if (!S.offTold) note(`${st.error} L'analisi riprende da sola appena torna la rete.`, true);
-    S.offTold = true; return false;
-  }
-  if (fullAsk('job', st, runQueue)) return false;
-  note((st.error || 'Analisi non riuscita.') + kept, true);
-  if (NEEDS_SETUP.includes(st.code)) { refreshProviders(true); }
-  if (st.code === 'claude_billing') modalBilling();
+  if (st.status === 'cancelled') { if (!onStep()) note('Mi sono fermato. Quello che era pronto resta.'); return 'fermata'; }
+  return jobStop(S.jobAt, {...st, message: st.error});
+}
+function jobStop(sid, e) {
+  if (e?.code !== 'offline') return fullAsk('job', e, runQueue) ? false : jobFail(sid, e);
+  setTimeout(backOn, 10000);  // resta in coda: riparte appena torna la rete, e finché manca riprova senza ripetere l'avviso
+  if (!S.offTold && !onStep()) note('Manca la rete: riparto da solo appena torna.');
+  S.offTold = true; S.jobErr = {sid, text: 'Riparto da solo appena torna.', code: 'offline'}; schedule();
   return false;
 }
-async function genTopics(subj, lines, prog) {
-  let n = 0;
-  for (let b = 0; b * 8 < lines.length; b++) {
-    prog?.(b + 1, Math.ceil(lines.length / 8));
-    const r = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia. Rispondi solo con JSON valido.',
-      messages: [{role: 'user', content: promptList(subj, lines.slice(b * 8, b * 8 + 8).join('\n'))}], tier: 'default', json: true});
-    const list = Array.isArray(r?.argomenti) ? r.argomenti : [];
-    for (const [k, a] of list.entries()) await put('topics', normTopic(a, subj.id, n + k));
-    n += list.length;
+/* Gli argomenti scritti a mano: otto per volta, e ogni gruppo pronto si salva subito. */
+async function prepList(sid) {
+  const all = Math.ceil(S.subjects.get(sid).todo.length / 8), ctl = new AbortController();
+  S.jobAt = sid; S.jobErr = null; fullStop('job');
+  S.job = {sid, ctl, status: 'running', message: 'Cerco nei manuali', i: 0, n: all, topics: 0}; schedule();
+  try {
+    for (let s; (s = S.subjects.get(sid))?.todo?.length;) {
+      S.job.topics += await genTopics(s, s.todo.slice(0, 8), ctl.signal);
+      await patch('subjects', sid, {todo: S.subjects.get(sid).todo.slice(8)});
+      S.job.i++; S.job.message = `Parte ${Math.min(all, S.job.i + 1)} di ${all}`; schedule();
+    }
+    S.job = null; schedule(); return true;
+  } catch (e) {
+    S.job = null; schedule();
+    return e?.code !== 'cancelled' && jobStop(sid, e);  // fermata dallo studente: la pagina propone di ricominciare
   }
-  return n;
+}
+async function genTopics(subj, lines, signal) {
+  const r = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia. Rispondi solo con JSON valido.',
+    messages: [{role: 'user', content: promptList(subj, lines.join('\n'))}], tier: 'default', json: true, signal});
+  const list = Array.isArray(r?.argomenti) ? r.argomenti : [];
+  for (const [k, a] of list.entries()) await put('topics', normTopic(a, subj.id, k));
+  return list.length;
 }
 
 /* ================================================================ finestre */
@@ -1890,35 +1930,40 @@ function openModal(html) {
 let modalEnd = null;  // chi apre una finestra con risorse aperte (il microfono) le chiude qui
 /* S.guard: chi apre una finestra dove si scrive dice se c'è qualcosa da perdere. Esc, «Chiudi» o un clic fuori allora chiedono prima. */
 function closeModal(force) {
-  if ($('#modal').dataset.busy) return;
   const g = force ? null : S.guard?.();
   if (g) { if (!$('#m-body .errbox')) fail({stay: 'Resta qui', ...g}); return; }
   S.guard = null;
   if (V.own === 'modal') stopVoice(); modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = '';
-  (lastFocus?.isConnected === false && lastFocus.dataset.act ? $(sameSel(lastFocus)) : lastFocus)?.focus?.();  // la pagina dietro può averlo ridisegnato
+  focusBack(lastFocus);
 }
 /* prima della prima interrogazione: prova facoltativa del microfono, con livello e testo dettato.
-   «Salta» o «Inizia» non la ripropongono più; Escape annulla tutto, come in ogni finestra. */
+   «Salta» o «Inizia» non la ripropongono più; Escape annulla tutto, come in ogni finestra. Senza then (dalle Impostazioni) è solo una prova. */
 function micCheck(then) {
   openModal(`<h2 id="m-title">Proviamo il microfono</h2>
-  <p>Premi «Prova» e di' una frase, per esempio «Il cuore ha quattro camere». Se la vedi scritta qui sotto, sei pronto.</p>
-  <div class="mc"><span class="lvl on" aria-hidden="true"><i id="mc-level"></i></span><button class="btn sm" type="button" id="mc-try">Prova</button></div>
+  <p>Premi «Prova» e di' una frase, per esempio «Il cuore ha quattro camere».</p>
+  <span class="lvl big" id="mc-lvl" aria-hidden="true"><i id="mc-level"></i></span>
   <p class="mc-out" id="mc-out" aria-live="polite"></p>
-  <div class="row end"><button class="btn" type="button" id="mc-skip">Salta</button><button class="btn pri" type="button" id="mc-go">Inizia l'interrogazione</button></div>`);
+  <div class="row end"><button class="btn" type="button" id="mc-skip">${then ? 'Salta' : 'Chiudi'}</button><button class="btn pri" type="button" id="mc-try">Prova</button><button class="btn pri" type="button" id="mc-go" hidden>${then ? 'Inizia l\'interrogazione' : 'Fatto'}</button></div>`);
   // gen: ogni prova (e la chiusura) ne invalida le precedenti, così nessun microfono resta aperto
   let gen = 0, stream = null, ctx = null, raf = 0, r = null, heard = false, said = false, t = 0;
-  const out = $('#mc-out'), tryB = $('#mc-try');
-  const release = () => { clearTimeout(t); cancelAnimationFrame(raf); stream?.getTracks().forEach(x => x.stop()); ctx?.close().catch(() => {}); stream = ctx = null; const lv = $('#mc-level'); if (lv) lv.style.width = '0'; if (tryB.isConnected) tryB.disabled = false; };
+  const out = $('#mc-out'), tryB = $('#mc-try'), goB = $('#mc-go');
+  const show = (txt, cls) => {  // un solo pulsante corallo: prima «Prova», poi, se funziona, «Inizia»
+    out.textContent = txt; out.className = 'mc-out' + (cls ? ' ' + cls : '');
+    const works = cls === 'ok'; goB.hidden = !works; $('#mc-skip').hidden = works;
+    tryB.classList.toggle('pri', !works); if (cls) tryB.textContent = 'Riprova';
+    if (works) { goB.focus(); if (S.settings.micChecked !== 'ok') saveSettings({micChecked: 'ok'}); }
+  };
+  const release = () => { clearTimeout(t); $('#mc-lvl')?.classList.remove('on'); cancelAnimationFrame(raf); stream?.getTracks().forEach(x => x.stop()); ctx?.close().catch(() => {}); stream = ctx = null; const lv = $('#mc-level'); if (lv) lv.style.width = '0'; if (tryB.isConnected) tryB.disabled = false; };
   const stop = () => { gen++; const old = r; r = null; try { old?.abort(); } catch {} release(); };
   modalEnd = stop;
-  const done = () => { saveSettings({micChecked: true}, true); closeModal(); then(); };
+  const done = () => { if (!S.settings.micChecked) saveSettings({micChecked: true}, true); closeModal(); then?.(); };
   $('#mc-skip').onclick = done; $('#mc-go').onclick = done;
   const spare = SITE && !PHONE && tr.supported && 'Durante l\'interrogazione puoi scaricare la trascrizione, oppure scrivere.';
   const dictHelp = spare || (IS_EDGE ? `Apri ${NAME} con Google Chrome, ${OS_DICTATION}` : `Riprova tra poco, ${OS_DICTATION}`);
   tryB.onclick = async () => {
     stop(); stopVoice(); const my = gen; tryB.disabled = true;
-    heard = said = false; out.textContent = 'Ti ascolto…'; out.className = 'mc-out';
-    const bad = txt => { out.textContent = txt; out.className = 'mc-out bad'; };
+    heard = said = false; show('Ti ascolto…'); $('#mc-lvl').classList.add('on');
+    const bad = txt => show(txt, 'bad');
     const alone = SITE && PHONE && dictOn();  // sul telefono il microfono serve uno solo per volta: qui alla dettatura
     if (!alone) try {
       const st = await navigator.mediaDevices.getUserMedia({audio: true});
@@ -1940,8 +1985,8 @@ function micCheck(then) {
       t = setTimeout(async () => {
         const sound = await end(); release();
         if (my !== gen) return;
-        out.textContent = 'Scrivo quello che hai detto…';
-        try { const said = await wordsOf(sound); if (my !== gen) return; if (said) { out.textContent = said + ' · Funziona.'; out.className = 'mc-out ok'; } else bad('Non ho riconosciuto parole: prova ad avvicinarti al microfono.'); }
+        show('Scrivo quello che hai detto…');
+        try { const said = await wordsOf(sound); if (my !== gen) return; if (said) show(`«${said}» Funziona.`, 'ok'); else bad('Non ho riconosciuto parole: prova ad avvicinarti al microfono.'); }
         catch (e) { if (my === gen) bad(`Non riesco a trascrivere: ${e.message}`); }
       }, 5000);
       return;
@@ -1949,11 +1994,11 @@ function micCheck(then) {
     if (!SR) { release(); bad(`Il microfono funziona, ma questo browser non sa dettare. ${spare || 'Apri il sito con Chrome, ' + OS_DICTATION}`); return; }
     const rr = r = new SR(); rr.lang = 'it-IT'; rr.interimResults = true; rr.continuous = false;
     if (alone) rr.onsoundstart = rr.onspeechstart = () => { heard = true; };
-    rr.onresult = e => { if (my !== gen) return; said = true; out.textContent = [...e.results].map(x => x[0].transcript).join(' '); out.className = 'mc-out ok'; };
+    rr.onresult = e => { if (my !== gen) return; said = true; show([...e.results].map(x => x[0].transcript).join(' ')); };
     rr.onerror = e => { if (my === gen && e.error !== 'aborted' && e.error !== 'no-speech') bad(`La dettatura non risponde (${e.error}). ${dictHelp}`); };
     rr.onend = () => {
       if (my !== gen) return;
-      if (said) out.textContent += ' · Funziona.';
+      if (said) show(`«${out.textContent.trim()}» Funziona.`, 'ok');
       else if (!out.classList.contains('bad')) bad(heard ? `Ti sento ma la dettatura non scrive. ${dictHelp}`
         : 'Non sento la tua voce: controlla che il microfono giusto sia quello predefinito nel sistema, poi riprova.');
       r = null; release();
@@ -1961,11 +2006,6 @@ function micCheck(then) {
     try { rr.start(); } catch {}
     t = setTimeout(() => { try { rr.stop(); } catch {} }, 8000);
   };
-}
-/* durante un caricamento la finestra non si chiude: il lavoro finirebbe in una pagina diversa da quella che si guarda */
-function modalBusy(on) {
-  if (on) $('#modal').dataset.busy = '1'; else delete $('#modal').dataset.busy;
-  $$('#m-body button').forEach(b => { b.disabled = on; });
 }
 const msg = t => { const p = $('#f-msg'); if (p) p.textContent = t; };
 function ask(text, ok) {
@@ -1984,10 +2024,10 @@ function lightbox(f) {
 function modalSubject(preset, existing) {
   const o = existing || preset || {}, st = existing?.style || 'equilibrato';
   // nuova materia: basta il nome; come interroga il docente e lo stile sono facoltativi, in una sezione chiusa
-  openModal(`<h2 id="m-title">${existing ? 'Modifica materia' : 'Nuova materia'}</h2>
+  openModal(`<h2 id="m-title">${existing ? 'Nome, esame e docente' : 'Una materia vuota'}</h2>
   <label>Nome<input type="text" id="f-name" maxlength="80" value="${esc(o.name || '')}" placeholder="Per esempio: Fisiologia cardiovascolare"></label>
   <label>Data dell'esame <span class="small mute">(facoltativa: i ripassi si fermano al giorno prima)</span><input type="date" id="f-exam"${examPast(o) ? '' : ` min="${today()}"`} value="${esc(validDay(o.exam) || '')}"></label>
-  <details class="opt"${existing || o.notes ? ' open' : ''}><summary>Come interroga il docente <span class="small mute">(facoltativo, rende le domande più fedeli)</span></summary>
+  <details class="opt"${o.notes ? ' open' : ''}><summary>Come interroga il docente <span class="small mute">(facoltativo)</span></summary>
   <p class="small mute">Esempi:</p><div class="presets">${PRESETS.map((p, i) => `<button class="btn sm" type="button" data-act="presetFill" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>
   <label class="sr" for="f-notes">Come interroga il docente</label><textarea id="f-notes" rows="4" maxlength="1500" placeholder="Per esempio: parte sempre da un grafico; vuole meccanismo, regolazione e correlazioni cliniche.">${esc(o.notes || '')}</textarea>
   <label>Stile del docente<select id="f-style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}"${k === st ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label></details>
@@ -2004,65 +2044,56 @@ function modalSubject(preset, existing) {
     if (existing) await patch('subjects', s.id, data); else await put('subjects', s);
     // data nuova, spostata o tolta: i ripassi già fissati si ricalcolano, senza andare oltre il giorno prima dell'esame
     if (moved) for (const t of topicsOf(s.id)) { const d = t.due && dueAgain(t); if (d && d !== t.due) await patch('topics', t.id, {due: d}); }
-    if (!existing) { go('subject', s.id); modalMaterial(s.id); }
+    if (!existing) go('subject', s.id);
   };
 }
+/* Scelti i file, si comincia subito. Il testo incollato sta un tocco più in là. */
 function modalMaterial(sid) {
   const subj = S.subjects.get(sid); if (!subj) return;
-  openModal(`<h2 id="m-title">Aggiungi materiale a «${esc(subj.name)}»</h2>
-  <p class="small">Slide e sbobine creano gli argomenti. Le domande degli esami passati vanno in <button class="linkbtn" type="button" data-act="realOpen" data-id="${esc(sid)}">Domande d'esame</button>.</p>
-  <label class="drop" id="drop"><input type="file" id="f-files" multiple accept="${ACCEPT}"><b>Scegli o trascina i file</b><br><span>PDF di slide e sbobine (i grafici vengono estratti da soli), immagini di grafici (PNG, JPG: scelte insieme diventano un solo materiale), Word (.docx), testo.</span></label>
-  <ul class="flist" id="f-list"></ul>
-  <p class="small mute">Oppure incolla un testo:</p>
+  openModal(`<h2 id="m-title">Aggiungi lezioni</h2>
+  <label class="drop" id="drop"><input type="file" id="f-files" multiple accept="${ACCEPT}"><span class="btn pri">Scegli i file</span><small>${PHONE ? '' : 'oppure trascinali qui: '}PDF, Word, foto o testo</small></label>
+  <details class="opt" id="f-more"><summary>Incolla un testo</summary>
   <label>Titolo<input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>
   <label class="sr" for="f-mtext">Testo</label><textarea id="f-mtext" rows="5" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea>
-  <label class="check"><input type="checkbox" id="f-auto" checked> Ricava subito argomenti e grafici (con ${esc(aiName() || "l'AI collegata")}, circa un minuto per parte)</label>
-  <p class="fmsg" id="f-msg"></p><div id="f-prog"></div>
-  <div class="row end"><button class="btn" type="button" data-act="drop">Annulla</button><button class="btn pri" type="button" id="f-add">Aggiungi</button></div>`);
-  let picked = [];
-  S.guard = () => nwords($('#f-mtext')?.value) > 15 || picked.length ? {title: 'Non hai ancora aggiunto il materiale', text: 'Se chiudi adesso, i file scelti e il testo incollato si perdono.',
-    actions: [{label: 'Chiudi lo stesso', act: 'drop'}]} : null;
-  const show = () => { $('#f-list').innerHTML = picked.map(f => `<li>${esc(f.name)} <span class="mute">· ${Math.max(1, Math.round(f.size / 1024))} KB</span></li>`).join(''); };
+  <div class="row"><button class="btn" type="button" id="f-add">Aggiungi il testo</button></div></details>
+  <label class="check"><input type="checkbox" id="f-auto" checked> Prepara subito le domande</label>
+  <p class="small mute">Le domande degli esami passati vanno in <button class="linkbtn" type="button" data-act="realOpen" data-id="${esc(sid)}">Domande d'esame</button>.</p>
+  <p class="fmsg" id="f-msg" role="status"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button></div>`);
+  S.guard = () => nwords($('#f-mtext')?.value) > 15 ? {title: 'Non hai ancora aggiunto il testo', text: 'Se chiudi adesso, il testo incollato si perde.', actions: [{label: 'Chiudi lo stesso', act: 'drop'}]} : null;
+  const add = (files, more) => { const auto = $('#f-auto').checked; closeModal(true); if (S.view !== 'subject' || S.pane) go('subject', sid); readInto(subj, files, {auto, ...more}); };
+  const take = list => { const files = readable(list); if (files) add(files); };
+  $('#f-files').onchange = e => take([...e.target.files]);
   const drop = $('#drop');
-  $('#f-files').onchange = e => { picked = [...e.target.files]; show(); };
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
-  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); picked = [...(e.dataTransfer?.files || [])]; show(); };
-  $('#f-add').onclick = async () => {
-    const pasted = $('#f-mtext').value.trim(), title = $('#f-mtitle').value.trim();
-    if (!picked.length && !pasted) { msg('Scegli un file o incolla un testo.'); return; }
-    modalBusy(true); msg('');
-    const set = progBox($('#f-prog'), '');
-    const res = await addMaterials(subj, picked, pasted, title, t => set(t, null));
-    set.done(); modalBusy(false);
-    if (!res.made.length) { msg(res.fails.join(' ') || 'Nessun materiale aggiunto.'); return; }
-    const auto = $('#f-auto').checked;
-    closeModal(true);
-    afterAdd(res, auto);
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); take([...(e.dataTransfer?.files || [])]); };
+  $('#f-add').onclick = () => {
+    const text = $('#f-mtext').value.trim();
+    if (!text) { msg('Incolla prima il testo.'); $('#f-mtext').focus(); return; }
+    add([], {text, title: $('#f-mtitle').value.trim()});
   };
 }
-/* carica file e testo incollato in una materia; poi afterAdd avvisa e fa partire l'analisi */
-async function addMaterials(subj, files, pasted, title, say) {
-  const {made, warns, fails} = await uploadFiles(subj, files, say);
+/* carica file e testo incollato in una materia; poi afterAdd fa partire la preparazione */
+async function addMaterials(subj, files, pasted, title, say, run) {
+  const got = await uploadFiles(subj, files, say, run);
   if (pasted) {
-    try { const res = await api('POST', '/api/paste', {subject: subj.id, name: title || 'Testo incollato del ' + fdate(Date.now()), text: pasted}); S.materials.set(res.material.id, res.material); made.push(res.material); }
-    catch (e) { fails.push(e.message); }
+    try { const res = await api('POST', '/api/paste', {subject: subj.id, name: title || 'Testo incollato del ' + fdate(Date.now()), text: pasted}); S.materials.set(res.material.id, res.material); got.made.push(res.material); }
+    catch (e) { notRead(e, got); }
   }
-  return {made, warns, fails};
+  return got;
 }
-async function afterAdd({made, warns, fails}, auto) {
+async function afterAdd({made, warns, fails}, auto = true) {
   try { await loadState(true); } catch {}  // le lezioni dei file nuovi
-  schedule();
+  // in coda anche senza un'AI: appena c'è, le domande si preparano da sole
+  if (auto) for (const [k, m] of made.entries()) await patch('materials', m.id, {queued: Date.now() + k});
   const cut = made.filter(m => lessonsOf(m).length), found = cut.reduce((a, m) => a + lessonsOf(m).length, 0);
-  S.fresh = cut.map(m => m.id);
-  const figs = made.reduce((a, m) => a + (m.figures || 0), 0);
-  const noAI = auto && !aiReady() ? "Per ricavare gli argomenti collega un'AI (dalla home o da Impostazioni), poi premi «Ricava argomenti e grafici»." : '';
-  const wait = auto && aiReady() && S.job ? `${made.length === 1 ? 'È' : 'Sono'} in coda: ${made.length === 1 ? 'lo' : 'li'} analizzo da solo appena finisco «${S.materials.get(S.job.materialId)?.name || 'quello in corso'}».` : '';
-  note([`${plural(made.length, 'materiale aggiunto', 'materiali aggiunti')}${figs ? `, ${plural(figs, 'grafico trovato', 'grafici trovati')}` : ''}.`, wait, ...fails, ...warns, noAI, found && `Ho trovato ${found} lezioni${cut.length > 1 ? ` in ${cut.length} file` : ''}.`].filter(Boolean).join(' '),
-    !!fails.length || !!noAI, found ? {label: 'Controlla', act: 'lessonsNew'} : null);
-  if (!auto || !aiReady()) return;
-  for (const [k, m] of made.entries()) await patch('materials', m.id, {queued: Date.now() + k});
-  if (!S.job) runQueue();
+  S.fresh = cut.map(m => m.id); S.jobErr = null;
+  if (auto && !S.job && !FULL.has('job')) runQueue();
+  S.reading = null; schedule();  // dopo: tra la lettura e la preparazione non c'è un momento vuoto
+  if (fails.length) { fail({title: fails.length > 1 ? 'Alcuni file non si leggono' : 'Un file non si legge', text: fails.join(' ')}); return; }
+  const said = [...warns, found && !onStep() && `Ho trovato ${found} lezioni${cut.length > 1 ? ` in ${cut.length} file` : ''}.`].filter(Boolean).join(' ');
+  if (said || !onStep()) note(said || `${plural(made.length, 'file aggiunto', 'file aggiunti')}.`, false, found && !onStep() ? {label: 'Controlla', act: 'lessonsNew'} : null);
 }
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.txt,.md,.html,.htm,.srt,.vtt';
 const ACCEPT_RE = /\.(pdf|png|jpe?g|webp|gif|docx|txt|md|html?|srt|vtt)$/i;
@@ -2075,74 +2106,82 @@ function guessName(files) {
     .replace(/\s+/g, ' ').trim().replace(/^(di|del|della|dei|delle|e)\s+/i, '').replace(/^\d+\s+/, '');
   return n ? (n[0].toUpperCase() + n.slice(1)).slice(0, 80) : '';
 }
-/* primo avvio: i file trascinati nella home diventano una materia, con un solo campo da confermare */
-function startFiles(files) {
-  const skip = files.filter(f => !ACCEPT_RE.test(f.name)).map(f => f.name);
-  files = files.filter(f => ACCEPT_RE.test(f.name));
-  if (!files.length) { note(skip.some(n => /\.pptx?$/i.test(n)) ? 'Da PowerPoint salva le slide in PDF (File > Esporta > PDF) e trascina il PDF.' : 'Questi file non si possono leggere: usa PDF, Word, immagini o testo.', true); return; }
-  openModal(`<h2 id="m-title">Come si chiama la materia?</h2>
-  <p class="small mute">${esc(plural(files.length, 'file', 'file'))}: ${esc(files.map(f => f.name).join(', ').slice(0, 220))}${skip.length ? ` · ${plural(skip.length, 'file non leggibile saltato', 'file non leggibili saltati')}` : ''}</p>
-  <label>Materia<input type="text" id="f-name" maxlength="80" value="${esc(guessName(files))}" placeholder="Per esempio: Fisiologia"></label>
-  <p class="fmsg" id="f-msg"></p>
-  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-go">Inizia</button></div>`);
-  $('#f-name').select();
-  $('#f-name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#f-go').click(); } };
-  $('#f-go').onclick = async () => {
-    const name = $('#f-name').value.trim(); if (!name) { msg('Dai un nome alla materia.'); return; }
-    const s = {id: rid('subj'), name: name.slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()};
-    modalBusy(true);
-    let res = null;
-    try {
-      await api('PUT', `/api/doc/subjects/${encodeURIComponent(s.id)}`, s); S.subjects.set(s.id, s);
-      res = await addMaterials(s, files, '', '', msg);
-    } catch (e) { res = {made: [], warns: [], fails: [e.message || 'Errore inatteso.']}; }
-    modalBusy(false);
-    if (!res.made.length) {  // nessun file letto: niente materia vuota, la finestra resta aperta con il motivo
-      if (S.subjects.has(s.id)) await del('subjects', s.id);
-      msg(res.fails.join(' ') || 'Nessun materiale aggiunto.'); return;
-    }
-    closeModal(); go('subject', s.id);
-    afterAdd(res, true);
+/* Quelli che si possono leggere, tra i file scelti. Se non ce n'è nessuno si dice perché, e null. */
+function readable(files) {
+  const good = files.filter(f => ACCEPT_RE.test(f.name)), skip = files.filter(f => !good.includes(f));
+  if (!files.length) return null;
+  if (!good.length) badFile(skip.some(f => /\.pptx?$/i.test(f.name)) ? 'Da PowerPoint salva le slide in PDF (File > Esporta > PDF), poi scegli il PDF.' : 'Vanno bene PDF, Word, foto e testo.');
+  else if (skip.length) note(`Salto ${skip.length === 1 ? `«${skip[0].name}»` : `${skip.length} file`}: vanno bene PDF, Word, foto e testo.`);
+  return good.length ? good : null;
+}
+/* Una materia nuova si crea da sola: il nome viene dal file e si cambia quando si vuole. */
+async function newSubject(name) {
+  const s = {id: rid('subj'), name: (name || 'La mia materia').slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()};
+  if (await put('subjects', s)) return s;
+  S.subjects.delete(s.id); schedule(); return null;
+}
+/* I file scelti nel passo «Su cosa la interrogo?»: di una materia nuova, o di quella che si sta guardando. */
+async function startFiles(files, sid) {
+  files = readable(files); if (!files) return;
+  const old = S.subjects.get(sid), s = old || await newSubject(guessName(files)); if (!s) return;
+  if (S.subjects.size > 1 || old) go('subject', s.id);
+  readInto(s, files, {isNew: !old});
+}
+const LIST_HINT = 'Ciclo cardiaco e diagramma di Wiggers&#10;Legge di Frank-Starling&#10;Regolazione della pressione arteriosa';
+const listLines = () => $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
+/* Senza file: tre strade, e una materia vuota da riempire dopo. */
+function noFiles(sid = '') {
+  const id = ` data-id="${esc(sid)}"`;
+  openModal(`<h2 id="m-title">Senza file</h2><div class="items">
+    ${item('Scrivi gli argomenti', 'Bastano i titoli del programma', 'startList', id)}
+    ${item('Incolla un testo', 'Una sbobina o i tuoi appunti', 'startText', id)}
+    ${item('Carica una materia pronta', 'Di un compagno, o una tua copia', 'importPack')}
+    ${sid ? '' : item('Crea una materia vuota', 'Le lezioni le aggiungi dopo', 'emptySubj')}</div>
+  <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button></div>`);
+}
+/* Una materia dall'elenco degli argomenti. Gli argomenti restano scritti nella materia: se manca ancora l'AI, partono appena c'è. */
+function startList(sid) {
+  openModal(`<h2 id="m-title">Scrivi gli argomenti</h2>
+  ${S.subjects.has(sid) ? '' : '<label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>'}
+  <label>Argomenti, uno per riga<textarea id="f-list2" rows="8" placeholder="${LIST_HINT}"></textarea></label>
+  <p class="small mute">Le domande vengono dai manuali. Per averle come le fa il tuo docente, dopo aggiungi le sue slide.</p>
+  <p class="fmsg" id="f-msg" role="status"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Prepara le domande</button></div>`);
+  guardText('#f-list2', 'gli argomenti');
+  $('#f-gen').onclick = async () => {
+    const lines = listLines(); if (!lines.length) { msg('Scrivi almeno un argomento.'); $('#f-list2').focus(); return; }
+    const s = S.subjects.get(sid) || await newSubject($('#f-name').value.trim()); if (!s) return;
+    closeModal(true); if (S.subjects.size > 1 || S.view === 'subject') go('subject', s.id);
+    addList(s.id, lines);
   };
 }
-/* senza file: una materia dall'elenco degli argomenti del programma */
-function startList() {
-  openModal(`<h2 id="m-title">Scrivi gli argomenti del programma</h2>
-  <label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>
-  <label>Argomenti, uno per riga<textarea id="f-list2" rows="8" placeholder="Ciclo cardiaco e diagramma di Wiggers&#10;Legge di Frank-Starling&#10;Regolazione della pressione arteriosa"></textarea></label>
-  <p class="small mute">Le schede vengono dai manuali universitari. Per domande fedeli alle lezioni del tuo docente, dopo aggiungi slide e sbobine.</p>
-  <p class="fmsg" id="f-msg"></p>
-  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Crea le schede</button></div>`);
-  let s = null;  // creata una volta sola, anche se si riprova dopo un errore
-  $('#f-gen').onclick = async () => {
-    const name = $('#f-name').value.trim();
-    const lines = $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
-    if (!name) { msg('Dai un nome alla materia.'); return; }
-    if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
-    if (!aiReady()) { msg("Serve un'AI collegata: chiudi questa finestra e collegala nelle Impostazioni."); return; }
-    $('#f-gen').disabled = true;
-    try {
-      if (!s) { s = {id: rid('subj'), name: name.slice(0, 80), notes: '', style: 'equilibrato', at: Date.now()}; await put('subjects', s); }
-      const n = await genTopics(s, lines, (b, t) => msg(`Preparo le schede (${b} di ${t})… può volerci circa un minuto.`));
-      closeModal(); go('subject', s.id); note(`${plural(n, 'argomento pronto', 'argomenti pronti')}: premi «Interrogami».`);
-    } catch (e) { msg(fullAsk('box', e, () => $('#f-gen')?.click()) ? '' : aiFail(e)); $('#f-gen').disabled = false; }
+async function addList(sid, lines) { S.jobErr = null; if (await patch('subjects', sid, {todo: [...(S.subjects.get(sid)?.todo || []), ...lines]}) && !S.job) runQueue(); }
+const guardText = (sel, what) => { S.guard = () => nwords($(sel)?.value) > 5 ? {title: 'Chiudi senza aggiungere?', text: `Se chiudi adesso, ${what} che hai scritto si perdono.`, actions: [{label: 'Chiudi lo stesso', act: 'drop'}]} : null; };
+function startText(sid) {
+  openModal(`<h2 id="m-title">Incolla un testo</h2>
+  ${S.subjects.has(sid) ? '' : '<label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>'}
+  <label>Testo<textarea id="f-mtext" rows="8" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea></label>
+  <p class="fmsg" id="f-msg" role="status"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-add">Aggiungi</button></div>`);
+  guardText('#f-mtext', 'le righe');
+  $('#f-add').onclick = async () => {
+    const text = $('#f-mtext').value.trim(); if (!text) { msg('Incolla prima il testo.'); $('#f-mtext').focus(); return; }
+    const old = S.subjects.get(sid), s = old || await newSubject($('#f-name').value.trim()); if (!s) return;
+    closeModal(true); if (S.subjects.size > 1 || old) go('subject', s.id);
+    readInto(s, [], {text, isNew: !old});
   };
 }
 function modalTopics(sid, lines0 = []) {
-  const subj = S.subjects.get(sid); if (!subj) return;
   openModal(`<h2 id="m-title">Argomenti dal programma</h2>
-  <p class="small mute">Uno per riga. Le schede vengono costruite dai manuali universitari: per domande fedeli alle lezioni del tuo docente carica le sbobine e le slide.</p>
-  ${lines0.length ? '<p class="small mute">Sono le domande che nessuna lezione copre ancora. Togli quelle di lezioni che devono arrivare: si collegheranno da sole. Quando carichi la lezione, la scheda si arricchisce con quello che dice il docente.</p>' : ''}
-  <label class="sr" for="f-list2">Argomenti</label><textarea id="f-list2" rows="10" placeholder="Ciclo cardiaco e diagramma di Wiggers&#10;Legge di Frank-Starling&#10;Regolazione della pressione arteriosa">${esc(lines0.join('\n'))}</textarea>
-  <p class="fmsg" id="f-msg"></p>
-  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Crea le schede</button></div>`);
-  $('#f-gen').onclick = async () => {
-    const lines = $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
-    if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
-    if (!aiReady()) { msg("Serve un'AI collegata: apri Impostazioni."); return; }
-    $('#f-gen').disabled = true;
-    try { const n = await genTopics(subj, lines, (b, t) => msg(`Preparo le schede (${b} di ${t})… può volerci circa un minuto.`)); closeModal(); note(`${plural(n, 'argomento aggiunto', 'argomenti aggiunti')} a «${subj.name}».`); }
-    catch (e) { msg(fullAsk('box', e, () => $('#f-gen')?.click()) ? '' : aiFail(e)); $('#f-gen').disabled = false; }
+  <p class="small mute">Uno per riga. Le domande vengono dai manuali: per averle come le fa il tuo docente carica le sue slide.</p>
+  ${lines0.length ? '<p class="small mute">Sono le domande che nessuna lezione copre ancora. Togli quelle di lezioni che devono arrivare: si collegheranno da sole.</p>' : ''}
+  <label class="sr" for="f-list2">Argomenti</label><textarea id="f-list2" rows="10" placeholder="${LIST_HINT}">${esc(lines0.join('\n'))}</textarea>
+  <p class="fmsg" id="f-msg" role="status"></p>
+  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Prepara le domande</button></div>`);
+  $('#f-gen').onclick = () => {
+    const lines = listLines(); if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
+    closeModal(true); if (S.pane) go('subject', sid);
+    addList(sid, lines);
   };
 }
 function modalGroup(title, cur, ts, pick) {
@@ -2292,8 +2331,8 @@ function modalAzure(step = 1) {
     <label>Regione (Località/Area)<input type="text" id="az-region" autocomplete="off" spellcheck="false" value="${esc(st.azureRegion || 'westeurope')}"></label>
     <div class="row"><button class="btn pri" type="button" data-act="azTry">Prova voce</button></div>
     <p class="small" id="az-msg" role="status"></p>` : ''}
-  <div class="row end">${step > 1 ? `<button class="btn" type="button" data-act="azWizard" data-k="${step - 1}">Indietro</button>` : '<button class="btn" type="button" data-act="settings">Annulla</button>'}
-    ${last ? '<button class="btn" type="button" data-act="settings">Fatto</button>' : `<button class="btn" type="button" data-act="azWizard" data-k="${step + 1}">Avanti</button>`}</div>`);
+  <div class="row end">${step > 1 ? `<button class="btn" type="button" data-act="azWizard" data-k="${step - 1}">Indietro</button>` : '<button class="btn" type="button" data-act="voiceHelp">Annulla</button>'}
+    ${last ? '<button class="btn" type="button" data-act="voiceHelp">Fatto</button>' : `<button class="btn" type="button" data-act="azWizard" data-k="${step + 1}">Avanti</button>`}</div>`);
   $('#az-key')?.addEventListener('keydown', e => { if (e.key === 'Enter') ACT.azTry(); });
 }
 function fillVoices() {
@@ -2315,7 +2354,7 @@ const GPT_BTN = 'Continue with ChatGPT';
 const GPT_NEED = 'Serve ChatGPT Plus o Pro';  // con un account gratuito OpenAI rifiuta l'accesso (help.openai.com/articles/20001542)
 function gptCard(st, active) {
   if (st.login === 'waiting' && !S.gptWait) setTimeout(() => ACT.gptWatch());
-  const inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '', busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
+  const inUse = active === st.name ? ' <span class="small mute">in uso</span>' : '', busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
   const usage = `<a class="btn sm" id="gpt-usage" href="${esc(st.usagePage || 'https://chatgpt.com/settings/usage')}" target="_blank" rel="noopener">Gestisci l'uso</a>`;
   const body = st.ready
     ? `<p class="small">${esc(st.detail || '')} <b>Usi il tuo piano ChatGPT.</b></p>${S.provTest?.chatgpt ? `<p class="small ${S.provTest.chatgpt.busy ? 'mute' : S.provTest.chatgpt.ready ? 'ok-t' : 'err-t'}" role="status">${esc(S.provTest.chatgpt.detail || '')}</p>` : ''}
@@ -2323,7 +2362,7 @@ function gptCard(st, active) {
     : st.login === 'waiting'
       ? `<p class="small"><b>Accedi nella pagina di OpenAI che si è aperta nel browser</b> e conferma l'uso del tuo piano. Quando hai finito, qui diventa verde da solo.</p>${busy}
         <div class="row">${st.loginUrl ? `<a class="btn sm" id="gpt-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}<button class="btn sm" type="button" data-act="gptLogin">Ricomincia l'accesso</button></div>`
-      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="gptLogin" aria-describedby="gpt-need">${GPT_BTN}</button><span class="small" id="gpt-need">${GPT_NEED}</span>${st.loginCode === 'not_eligible' ? '<button class="btn sm" type="button" data-act="freeAI">Usa un\'AI gratuita</button>' : ''}</div>`;
+      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm" type="button" data-act="gptLogin" aria-describedby="gpt-need">${GPT_BTN}</button><span class="small" id="gpt-need">${GPT_NEED}</span>${st.loginCode === 'not_eligible' ? '<button class="btn sm" type="button" data-act="freeAI">Usa un\'AI gratuita</button>' : ''}</div>`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="chatgpt" tabindex="-1"><div class="prov-h"><b>ChatGPT</b>${pill(st)}${inUse}</div>
     <p class="small mute">Usa il tuo piano ChatGPT. Con Plus il limite delle 5 ore vale anche per le altre app; con Pro non c'è. ${NAME} non vede la tua password.</p>
     ${body}</div>`;
@@ -2370,7 +2409,7 @@ function modalKey(k) {
 }
 function provCard(p, active) {
   if (p?.name === 'chatgpt') return gptCard(p, active);
-  const st = p || {}, inUse = active === st.name ? ' <span class="small mute">· in uso</span>' : '';
+  const st = p || {}, inUse = active === st.name ? ' <span class="small mute">in uso</span>' : '';
   const busy = '<div class="busybar" role="progressbar" aria-label="Attendere"></div>';
   const test = S.provTest?.[st.name];
   const testLine = test ? `<p class="small ${test.busy ? 'mute' : test.ready ? 'ok-t' : 'err-t'}" role="status">${esc(test.detail || '')}</p>` : '';
@@ -2383,12 +2422,12 @@ function provCard(p, active) {
       ? (job?.status === 'running'
         ? `<p class="small"><b>${esc(job.message || 'Installo…')}</b> Di solito bastano un paio di minuti.</p>${busy}`
         : `${job?.status === 'error' ? `<p class="small err-t">${esc(job.error || '')}</p>` : ''}
-          <div class="row"><button class="btn sm pri" type="button" data-act="cliInstall" data-k="${st.name}">Collega ${c.title}</button></div>${manual}`)
+          <div class="row"><button class="btn sm" type="button" data-act="cliInstall" data-k="${st.name}">Collega ${c.title}</button></div>${manual}`)
       : !st.ready
         ? (wait
           ? `<p class="small"><b>Accedi nella pagina che si è aperta nel browser.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}
             <div class="row"><button class="btn sm" type="button" data-act="cliLogin" data-k="${st.name}">Riapri l'accesso</button></div>`
-          : `<div class="row"><button class="btn sm pri" type="button" data-act="cliLogin" data-k="${st.name}">${c.login}</button></div>
+          : `<div class="row"><button class="btn sm" type="button" data-act="cliLogin" data-k="${st.name}">${c.login}</button></div>
             ${S.loginErr?.[st.name] ? `<p class="small err-t">${esc(S.loginErr[st.name])}</p>` : ''}`)
         : `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova</button></div>${testLine}`;
     const models = st.name === 'claude' && st.ready ? `<details class="small"><summary>Modelli</summary><div class="row"><label style="flex:1 1 220px">Per le domande<select id="st-cq">${CLAUDE_MODELS.map(([k, v]) => `<option value="${k}"${(S.settings.claudeQuickModel || 'haiku') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -2401,69 +2440,80 @@ function provCard(p, active) {
     </div>`;
   }
   const f = FREE[st.name] || {title: st.label}, set = st.keySet ?? S.settings[st.name + 'KeySet'], page = S.prov?.keyPages?.[st.name], one = st.name === 'openrouter';
-  const field = keyField(st.name, set ? 'Chiave salvata ' + (st.keyHint || S.settings[st.name + 'KeyHint'] || '') : '', !set && !one);
+  const field = keyField(st.name, set ? 'Chiave salvata ' + (st.keyHint || S.settings[st.name + 'KeyHint'] || '') : '');
   const body = set ? `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova</button><button class="btn sm" type="button" data-act="keyDel" data-k="${st.name}">Scollega</button></div>${testLine || (!st.ready && st.detail ? `<p class="small err-t">${esc(st.detail)}</p>` : '')}
       <details class="small"><summary>Cambia chiave</summary>${field}</details>`
     : one ? (st.login === 'waiting'
       ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza ${NAME}.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
-      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm pri" type="button" data-act="orLogin">Collega OpenRouter</button></div><details class="small"><summary>Ho già una chiave</summary>${field}</details>`)
+      : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm${readyAIs().length ? '' : ' pri'}" type="button" data-act="orLogin">Collega OpenRouter</button></div><details class="small"><summary>Ho già una chiave</summary>${field}</details>`)
     : `<ol class="keysteps"><li>${f.clean && !SITE ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean && !SITE ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${st.name === 'groq' ? `<p class="small"><b>Non riesci a entrare?</b> ${orCard()?.ready ? "Lascia stare: hai già OpenRouter." : '<button class="linkbtn" type="button" data-act="connectOr">Usa OpenRouter</button>'} «Invalid session token» e «signup_blocked» sono problemi del sito di Groq, non tuoi.</p>` : ''}`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b>${f.old ? '' : '<span class="tag free">gratis</span>'}${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
-    <p class="small">${esc(f.limits || '')}</p>
-    ${body}${one && set ? moreModels(st) : ''}
-    <p class="small mute">${f.note ? esc(f.note) + ' ' : ''}<b>Privacy:</b> ${esc((st.more ? f.privacyMore : f.privacy) || '')}</p>
+    ${f.old ? `<p class="small">${esc(f.limits)}</p>` : ''}${body}${one && set ? moreModels(st) : ''}
+    <details class="small"><summary>${f.old ? 'Privacy' : 'Quanto dura e privacy'}</summary>${f.old ? '' : `<p>${esc(f.limits || '')}</p>`}<p><b>Privacy:</b> ${esc((st.more ? f.privacyMore : f.privacy) || '')}</p></details>
   </div>`;
 }
 /* La scelta dell'AI sempre in vista: quella in uso evidenziata, le altre con il loro stato. */
 function aiPicker(cur) {
   const opt = (k, v, sub) => `<button type="button" class="ai-opt" data-act="prov" data-k="${k}" aria-pressed="${cur === k}"><b>${v}</b><span class="small${sub.startsWith('✓') ? ' ok-t' : ''}">${sub}</span></button>`;
+  if (cur === 'auto' && readyAIs().length < 2 && !S.aiMsg) return '';  // con una sola non c'è niente da scegliere
   return `<p class="lbl" id="ai-pick-l">AI in uso</p><div class="ai-pick" id="ai-pick" role="group" aria-labelledby="ai-pick-l">
     ${opt('auto', 'Automatica', 'la prima pronta')}${provs().filter(p => !EXTRA.includes(p.name) || p.keySet).map(p => opt(p.name, AI_NAMES[p.name], state(p))).join('')}</div>
   <p class="small mute" id="ai-pick-msg" role="status">${S.aiMsg ? esc(S.aiMsg) : cur !== 'auto' ? (readyAIs().some(p => p.name !== cur) ? `Interroga ${esc(AI_NAMES[cur])}. Se non risponde, ${NAME} continua con un'altra AI pronta e te lo dice.` : `Interroga ${esc(AI_NAMES[cur])}. Collegane un'altra di riserva: se questa non risponde, si continua con quella.`)
     : AI_NAMES[S.prov?.active] ? `Ora risponde ${esc(AI_NAMES[S.prov.active])}.` : 'Nessuna AI pronta: collegane una qui sotto.'}</p>`;
 }
-async function modalSettings(refresh, free = false) {  // free: con «Altre AI» già aperta
-  const st = S.settings; S.aiMsg = ''; S.altreOpen = free;
-  const cards = ok => provs().filter(p => ok(p.name)).map(p => provCard(p, S.prov.active)).join('');
-  const body = () => `<h2 id="m-title">Impostazioni</h2>
-  <h3>${SITE ? 'Con quale AI ti fai interrogare?' : 'Quale AI hai già?'}</h3>
-  <p class="small mute">Ne basta una, ma con due non resti mai fermo: se una è piena o non risponde, ${NAME} continua con l'altra e te lo dice.</p>
-  ${S.prov ? `${aiPicker(st.provider || 'auto')}${SITE ? '' : `<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => cards(n => n === k)).join('')}<p class="lbl" id="free-ai">Gratis, senza abbonamento</p>`}${cards(n => n === 'openrouter')}${SITE ? ONLY_PC : ''}
-  <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => EXTRA.includes(p.name) && (p.keySet || p.name === st.provider)) ? ' open' : ''}><summary>Altre AI</summary>${EXTRA.map(k => cards(n => n === k)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla» qui sotto.</p>'
-    : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI disponibili…</span><i class="sk sk-pick"></i>${'<i class="sk sk-ai"></i>'.repeat(3)}</div>`}
-  <div class="row">${(S.prov?.providers || []).filter(p => p.ready).length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>
-  <h3>Voce del docente</h3>
-  ${voiceSection(st)}
-  <h3>Microfono</h3>
-  ${micSection(st)}
-  <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>
-  <h3>Ritmo predefinito del docente</h3>
-  <label class="sr" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
-  <h3>Dati</h3>
-  <p class="small">${SITE ? 'Materie, progressi, voti e chiavi restano in questo browser, su questo dispositivo: nessuno li riceve. Se cancelli i dati del browser spariscono: ogni tanto salva una copia.'
-    : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`} I testi del materiale e le tue risposte vanno all'AI che usi, che li legge per interrogarti.</p>
-  <div class="row"><button class="btn sm" type="button" data-act="copySave">Salva una copia</button><button class="btn sm" type="button" data-act="importPack">Carica una copia</button></div>
-  <p class="small mute">Per passare da un dispositivo all'altro: computer, telefono, programma e sito usano lo stesso file. Le chiavi delle AI non entrano nella copia.</p>
-  ${SITE ? `<h3>Sito</h3>
-  <p class="small mute">Versione ${esc(S.version || '')}. Quando ne arriva una nuova lo dico in alto: basta premere «Aggiorna».</p>
-  <p class="row"><button class="linkbtn" type="button" data-act="tell">Segnala un problema</button><a class="linkbtn" href="../privacy/" target="_blank" rel="noopener">Privacy</a><a class="linkbtn" href="../licenze/" target="_blank" rel="noopener">Codice e licenze</a></p>`
-    : `<h3>Programma</h3>
-  <label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
-  <p class="small mute" id="st-news-d">Hai la ${esc(S.version || '')}. Una volta al giorno il programma guarda su GitHub qual è l'ultima: non manda niente di tuo e non installa niente da solo.</p>
-  <p><button class="linkbtn" type="button" data-act="tell">Segnala un problema</button></p>
-  <p class="small mute">${NAME} si chiude da solo poco dopo che chiudi questa finestra.</p>`}
-  <div class="row end">${SITE ? '' : `<button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button>`}<button class="btn pri" type="button" data-act="close">Fatto</button></div>`;
+/* Le Impostazioni: cinque righe con lo stato, ognuna si apre nella stessa finestra. */
+const SETS = {ai: 'AI che ti interroga', voce: 'Voce del docente', mic: 'Microfono', dati: 'I tuoi dati', aiuto: 'Aiuto'};
+const WHERE = SITE ? PHONE ? 'Solo su questo telefono' : 'Solo in questo browser' : 'Solo su questo computer';
+function setState(k) {  // [stato, va bene]
+  const st = S.settings;
+  if (k === 'ai') return aiReady() ? [FREE[S.prov.active] ? 'Gratuita, collegata' : `${aiName()}, collegata`, true] : [S.prov || S.provFail ? 'Da collegare' : 'Controllo…'];
+  if (k === 'voce') { const v = nowVoice(); return [!st.tts ? 'Spenta' : v[0].toUpperCase() + v.slice(1)]; }
+  if (k === 'mic') return !canMic() ? ['Questo browser non sa dettare'] : st.micChecked === 'ok' ? ['Funziona', true] : ['Da provare'];
+  return [k === 'dati' ? `${WHERE}. Salva una copia` : `Segnala un problema, ${SITE ? 'privacy' : 'aggiornamenti'}`];
+}
+const cardsOf = ok => provs().filter(p => ok(p.name)).map(p => provCard(p, S.prov.active)).join('');
+const SET_BODY = {
+  ai: st => `${S.prov ? `${aiPicker(st.provider || 'auto')}<p class="lbl" id="free-ai">Gratis, senza abbonamento</p>${cardsOf(n => n === 'openrouter')}
+    ${SITE ? ONLY_PC : `<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => cardsOf(n => n === k)).join('')}`}
+    <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => EXTRA.includes(p.name) && (p.keySet || p.name === st.provider)) ? ' open' : ''}><summary>Altre AI</summary>${EXTRA.map(k => cardsOf(n => n === k)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla».</p>'
+    : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI…</span>${'<i class="sk sk-ai"></i>'.repeat(2)}</div>`}
+  <p class="small mute">Ne basta una. Con due non resti mai fermo: se una è piena o non risponde continua l'altra, e te lo dico.</p>
+  <label class="lbl" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
+  <div class="row">${readyAIs().length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>`,
+  voce: st => voiceSection(st),
+  mic: st => `${micSection(st)}${navigator.mediaDevices?.getUserMedia ? '<div class="row"><button class="btn" type="button" data-act="micTry">Prova il microfono</button></div>' : ''}
+  <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>`,
+  dati: () => `<p>${SITE ? `Materie, progressi, voti e chiavi restano ${PHONE ? 'su questo telefono' : 'in questo browser'}: nessuno li riceve. Se cancelli i dati del browser spariscono: ogni tanto salva una copia.`
+    : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`}</p>
+  <div class="row"><button class="btn pri" type="button" data-act="copySave">Salva una copia</button><button class="btn" type="button" data-act="importPack">Carica una copia</button></div>
+  <p class="small mute">La stessa copia va bene su computer, telefono, programma e sito. Le chiavi delle AI non ci entrano.</p>
+  <p class="small">I testi delle lezioni e le tue risposte vanno all'AI che usi, che li legge per interrogarti. ${CARE}${SITE ? ' <a href="../privacy/" target="_blank" rel="noopener">Privacy</a>' : ''}</p>`,
+  aiuto: st => `<div class="row"><button class="btn pri" type="button" data-act="tell">Segnala un problema</button></div>
+  ${SITE ? '<p class="row"><a class="linkbtn" href="../privacy/" target="_blank" rel="noopener">Privacy</a><a class="linkbtn" href="../licenze/" target="_blank" rel="noopener">Codice e licenze</a></p>'
+    : `<label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
+  <p class="small mute" id="st-news-d">Una volta al giorno guardo su GitHub qual è l'ultima: non mando niente di tuo e non installo niente da solo.</p>
+  <div class="row"><button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button></div>
+  <p class="small mute">Si chiude da solo poco dopo che chiudi questa finestra.</p>`}
+  <p class="small mute">Versione ${esc(S.version || '')}</p>`
+};
+/* pane: la riga aperta; free: con «Altre AI» già aperta */
+async function modalSettings(pane = '', free = false) {
+  const st = S.settings; S.aiMsg = ''; S.altreOpen = free; S.set = pane;
+  const body = () => S.set ? `<button class="back" type="button" data-act="setPane">← Impostazioni</button><h2 id="m-title" data-set tabindex="-1">${SETS[S.set]}</h2>${SET_BODY[S.set](st)}<div class="row end"><button class="btn" type="button" data-act="close">Fatto</button></div>`
+    : `<h2 id="m-title" data-set tabindex="-1">Impostazioni</h2><div class="items">${Object.entries(SETS).map(([k, t]) => { const [s, ok] = setState(k); return item(t, esc(s), 'setPane', ` data-k="${k}"`, ok); }).join('')}</div>
+    <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button></div>`;
   const wire = () => {
+    const on = (id, ev, fn) => { const x = $('#' + id); if (x) x[ev] = fn; };
     fillVoices();
-    $('#st-tts') && ($('#st-tts').onchange = e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
-    $('#st-voice') && ($('#st-voice').onchange = e => saveSettings({voice: e.target.value}));
-    $('#st-rate') && ($('#st-rate').oninput = e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
-    $('#st-auto').onchange = e => saveSettings({autoSend: e.target.checked});
-    if (!SITE) $('#st-news').onchange = e => { saveSettings({updates: e.target.checked}, true).then(() => e.target.checked ? newsLoad() : (S.news = null, schedule())); };
-    $('#st-tier').onchange = e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; };
-    $('#st-cq') && ($('#st-cq').onchange = e => saveSettings({claudeQuickModel: e.target.value}, true));
-    $('#st-cm') && ($('#st-cm').onchange = e => saveSettings({claudeModel: e.target.value}, true));
-    $('#or-more') && ($('#or-more').onchange = async e => {
+    on('st-tts', 'onchange', e => { saveSettings({tts: e.target.checked}); if (!e.target.checked) stopVoice(); });
+    on('st-voice', 'onchange', e => saveSettings({voice: e.target.value}));
+    on('st-rate', 'oninput', e => { $('#st-rate-o').textContent = Number(e.target.value).toFixed(2) + '×'; saveSettings({rate: Number(e.target.value)}); });
+    on('st-auto', 'onchange', e => saveSettings({autoSend: e.target.checked}));
+    on('st-news', 'onchange', e => { saveSettings({updates: e.target.checked}, true).then(() => e.target.checked ? newsLoad() : (S.news = null, schedule())); });
+    on('st-tier', 'onchange', e => { saveSettings({tier: e.target.value}); if (S.cfg && !S.cfg.tierSet) S.cfg.tier = e.target.value; });
+    on('st-cq', 'onchange', e => saveSettings({claudeQuickModel: e.target.value}, true));
+    on('st-cm', 'onchange', e => saveSettings({claudeModel: e.target.value}, true));
+    on('or-more', 'onchange', async e => {
       await saveMore(e.target.checked);
       if (S.provTest) S.provTest.openrouter = null;
       rerender();  // subito: ricontrollare le AI può richiedere secondi
@@ -2471,8 +2521,9 @@ async function modalSettings(refresh, free = false) {  // free: con «Altre AI»
     });
     $$('[id^=key-]').forEach(i => { i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ACT.keySave({dataset: {k: i.id.slice(4)}}); } }; });
   };
-  const rerender = () => {
-    if ($('#modal').hidden || $('#m-title')?.textContent !== 'Impostazioni') return;
+  const rerender = turn => {  // turn: si cambia riga, da qui si riparte dall'alto
+    if ($('#modal').hidden || !inSettings()) return;
+    if (turn === true) { $('#m-body').innerHTML = body(); wire(); voiceUI(); $('#m-body').scrollTop = 0; return; }
     // il ridisegno arriva da solo (stato delle AI): tengo scorrimento, sezioni aperte e il campo in cui si sta scrivendo
     const y = $('#m-body').scrollTop, open = $$('#m-body details').map(d => d.open), a = document.activeElement;
     const typing = a?.matches?.('#m-body input[type=password]') ? {id: a.id, v: a.value} : null;
@@ -2486,10 +2537,98 @@ async function modalSettings(refresh, free = false) {  // free: con «Altre AI»
     if (fsel) $('#m-body').querySelector(fsel)?.focus({preventScroll: true});
     $('#m-body').scrollTop = y;
   };
-  openModal(body()); wire();
+  openModal(body()); wire(); $('#m-title').focus();
   S.rerenderSettings = rerender;
-  await refreshProviders(!!refresh); rerender();
+  await refreshProviders(pane === 'ai'); rerender();
 }
+const inSettings = () => $('#m-title')?.dataset.set !== undefined;
+
+/* ================================================================ collegare un'AI, dal punto in cui serve */
+const SUB_BTNS = `<div class="subs"><p>Hai già ChatGPT Plus o Pro, o Claude Pro?</p><div class="row"><button class="btn" type="button" data-act="connectGpt">${GPT_BTN}</button><button class="btn" type="button" data-act="connectClaude">Collega Claude</button></div></div>`;
+/* Il passo che manca: uguale nella pagina e nella finestra. */
+function aiStep() {
+  if (aiChecking()) return {text: 'Un attimo…', bar: progBar("Cerco l'AI")};
+  const or = orCard();
+  if (or?.login === 'waiting') return {text: '<b>Nel browser premi «Autorizza».</b> Poi qui riparto da solo.', bar: progBar('Aspetto che autorizzi'),
+    more: `<a class="btn line" id="or-reopen" href="${esc(or.loginUrl || '')}" target="_blank" rel="noopener">Riapri la pagina</a>`, links: [['Incolla una chiave', 'orKey']]};
+  return {text: `<b>Manca un passo.</b> Collega l'AI gratuita che fa le domande: entri con Google e ${SITE ? 'torni subito qui' : 'qui riparto da solo'}.`,
+    go: ['Collega gratis', 'Si apre OpenRouter', 'connectOr'], more: SITE ? '' : SUB_BTNS, links: [['Altre AI', 'freeAI']]};
+}
+/* Per quello che lo studente ha chiesto serve un'AI, e non c'è ancora. then: da dove si riparte, un'interrogazione (cfg) o un'azione {act, id}. */
+function needAI(then) {
+  S.then = then || null;
+  const late = aiChecking();  // premuto mentre la cerco ancora: se c'è già, si va avanti da soli
+  openModal('<h2 id="m-title">Ci siamo quasi</h2><div class="need" data-need></div><div class="row end"><button class="btn" type="button" data-act="close">Più tardi</button></div>');
+  S.rerenderSettings = () => {
+    const el = $('#m-body [data-need]'), st = aiStep(); if (!el) return;
+    if (late && aiReady()) { S.then = null; closeModal(true); if (then) then.act ? ACT[then.act](null, then.id) : startSession(then); return; }
+    fill(el, `<p>${st.text}</p>${st.bar || ''}${cmdHTML(st)}`);
+  };
+  S.rerenderSettings(); $('#m-body .big')?.focus();
+}
+/* Un'AI è appena stata collegata: la finestra aperta per questo si chiude, e si torna da soli a quello che si stava facendo. */
+function aiDone(k) {
+  const cfg = S.then; S.then = null;
+  if (S.quickAI || $('#m-body [data-need]')) closeModal(true);
+  S.quickAI = false;
+  if (cfg?.act) { ACT[cfg.act](null, cfg.id); return; }
+  if (!S.subjects.has(cfg?.subjectId)) { if (!onStep() || !(S.job || queueOf()[0] || listed())) note(`${AI_NAMES[k]}: collegata.`); return; }
+  openModal(`<h2 id="m-title">Collegata. Cominciamo?</h2><p>${esc(S.subjects.get(cfg.subjectId).name)}, ${(MODES[cfg.mode] || MODES.esame).name.toLowerCase()}.</p><div class="row end"><button class="btn" type="button" data-act="close">Non ora</button><button class="btn pri" type="button" id="r-go">Inizia l'interrogazione</button></div>`);
+  $('#r-go').onclick = () => { closeModal(true); startSession(cfg); }; $('#r-go').focus();
+}
+
+/* ================================================================ la prossima cosa da fare */
+const link = (label, act, data = '') => `<button class="linkbtn" type="button" data-act="${act}"${data}>${label}</button>`;
+const big = (label, sub, act, data = '') => `<button class="btn pri big" type="button" data-act="${act}"${data}><span>${label}</span>${sub ? ` <small>${sub}</small>` : ''}</button>`;
+const item = (label, sub, act, data = '', ok) => `<button class="item" type="button" data-act="${act}"${data}><span><b>${label}</b>${sub ? ` <small${ok ? ' class="ok-t"' : ''}>${sub}</small>` : ''}</span></button>`;
+const backTo = (label, act, data = '') => `<button class="back" type="button" data-act="${act}"${data}>← ${esc(label)}</button>`;
+const idOf = sid => ` data-id="${esc(sid)}"`, dot = t => /[.!?…]$/.test(t) ? t : t + '.';
+const progBar = (label, pct) => pct == null ? `<div class="busybar" role="progressbar" aria-label="${label}"></div>`
+  : `<div class="pbar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span style="width:${Math.round(pct)}%"></span></div>`;
+const partPct = j => j.i > 0 && j.n > 1 ? j.i * 100 / j.n : null;
+const timeTxt = min => { min = Math.max(1, Math.round(min)); return min < 60 ? plural(min, 'minuto', 'minuti') : `${plural(Math.floor(min / 60), 'ora', 'ore')}${min % 60 >= 5 ? ` e ${min % 60} minuti` : ''}`; };
+const QUICK_SUB = `${MODES.esame.n} domande, circa ${timeTxt(MODES.esame.n * MODES.esame.min)}`, TRIAL = 2;
+/* Una cosa per volta: a che punto è la materia sid. {k, say: che cosa dice il docente, text, bar, html, go: il solo pulsante corallo [nome, sotto, azione, dati],
+   more: altri modi di fare la stessa cosa, links: [[nome, azione, dati]], need: aspetta lo studente}. Riempie la schermata (stepHTML) finché non ci sono
+   argomenti; dopo è una riga sopra l'elenco (lineHTML). «Più tardi» toglie dalla home quel passo, non i seguenti. */
+function stepOf(sid) {
+  const s = S.subjects.get(sid); if (!s) return fileStep('');
+  const id = idOf(sid), n = topicsOf(sid).length, mats = [...S.materials.values()].filter(m => m.subjectId === sid), run = S.reading, job = jobSid() === sid && S.job;
+  const later = ['Più tardi', 'later', id], wait = mats.some(m => m.queued) || !!s.todo?.length, left = mats.some(m => toRead(m) && !m.queued), open = SITE ? ' Tieni aperta questa pagina.' : '';
+  const read = !mats.length ? 'Ho i suoi argomenti.' : mats.every(m => m.kind === 'testo') ? 'Ho letto il suo testo.' : 'Ho letto le sue slide.';
+  if (run?.sid === sid) return {k: 'read', say: 'Un attimo, sto leggendo.', text: dot(esc(run.text)) + open, bar: progBar('Leggo i file', run.pct), links: [['Annulla', 'readStop']]};
+  if (n && !S.sessions.size && !S.current && !S.sess && S.later.get(sid) !== 'first') return {k: 'first', say: 'Sono pronto. Cominciamo?',
+    text: job ? 'Le prime domande ci sono. Le altre le preparo mentre rispondi.' : 'Le domande ci sono.', bar: job && progBar('Preparo le altre domande', partPct(job)),
+    go: ['Cominciamo', `${TRIAL} domande di prova, senza voto`, 'first', id], links: [["Voglio l'esame vero", 'quick', id], later]};
+  if (job) return {k: 'prep', say: 'Preparo le domande.', text: dot(esc(job.message || '')) + open, bar: progBar('Preparo le domande', partPct(job)), links: [['Ferma', 'cancelJob']]};
+  if (S.jobErr?.sid === sid) {
+    const e = S.jobErr, other = e.day || NEEDS_SETUP.includes(e.code), again = ['Riprova', 'prepare', id];
+    return {k: 'stop', need: true, say: e.code === 'offline' ? 'Manca la rete.' : 'Mi sono fermato.', text: dot(esc(e.text)) + (e.day ? ' Domani, quando riapri, continuo da qui.' : ''),
+      go: other ? [e.day ? "Collega un'altra AI" : 'Collega di nuovo', '', 'freeAI', ''] : ['Riprova', '', 'prepare', id], links: other ? [again, later] : [later]};
+  }
+  if (FULL.has('job') && S.jobAt === sid) return {k: 'full', need: true, say: "Un po' di pazienza.", html: `<div class="full" data-full="job">${fullHTML('job')}</div>`, links: [later]};
+  if (!n && !wait && !left) return fileStep(sid);
+  if (wait && aiChecking()) return {k: 'check', say: read, ...aiStep()};
+  if (wait && !aiReady()) { const a = aiStep(); return {k: 'ai', need: true, say: read, ...a, links: [...a.links, later]}; }
+  if (wait && (S.job || S.reading)) return {k: 'turn', say: read, text: `Finisco con «${esc(S.subjects.get(jobSid() || S.reading?.sid)?.name || "un'altra materia")}», poi preparo le domande.`, bar: progBar('In coda')};
+  if (n && mats.some(m => m.partial)) return {k: 'go', need: true, say: 'Mi sono fermato a metà.', text: 'Preparo le altre domande?', go: ['Riprendi', '', 'prepare', id], links: [later]};
+  if (wait || left) return {k: 'go', need: true, say: read, text: 'Preparo le domande?', go: ['Prepara le domande', 'Circa un minuto', 'prepare', id], links: [later]};
+  return null;
+}
+const fileStep = sid => ({k: 'empty', drop: true, sid, say: 'Su cosa la interrogo?', text: 'Scegli le tue slide: il docente fa le domande e tu rispondi a voce.',
+  more: `<label class="btn pri big"><input type="file" id="h-files" multiple accept="${ACCEPT}"><span>Scegli slide e sbobine</span> <small>PDF, Word, foto o testo</small></label>`, links: [['Non ho i file', 'noFiles', idOf(sid)]]});
+const cmdHTML = st => `${st.go ? big(...st.go) : ''}${st.more || ''}${st.links?.length ? `<p class="links">${st.links.map(x => link(...x)).join('')}</p>` : ''}`;
+/* top: quello che sta sopra (indietro, «Altro»); foot: una riga piccola in fondo; small: nella home, con le materie sotto */
+const stepHTML = (st, {top = '', foot = '', small = false} = {}) => `<section class="band wine step${small ? ' small' : ''}"${st.drop ? ` id="h-drop"${idOf(st.sid)}` : ''} data-step="${st.k}"><div class="wrap">${top}
+  <div class="say"><h1 tabindex="-1">${st.say}</h1>${small ? '' : WAVE}${st.drop && !S.subjects.size ? STAMP : ''}</div>
+  <div class="st">${st.text ? `<p>${st.text}</p>` : ''}${st.html || ''}${st.bar || ''}</div>
+  <div class="sf">${cmdHTML(st)}${foot}</div></div></section>`;
+/* Con gli argomenti già pronti: una riga, senza un secondo pulsante corallo. */
+const lineHTML = st => !st || ['first', 'empty'].includes(st.k) ? '' : `<div class="line" data-step="${st.k}">${st.html || `<p><b>${st.k === 'ai' ? 'Un file aspetta.' : st.say}</b> ${st.text || ''}</p>${st.bar || ''}<div class="row">${st.go ? `<button class="btn sm" type="button" data-act="${st.go[2]}"${st.go[3] || ''}>${st.go[0]}</button>` : ''}${(st.links || []).filter(x => x[1] !== 'later').map(x => link(...x)).join('')}</div>`}</div>`;
+/* Il campo dei file sta in un pezzo che si può ridisegnare mentre si sceglie: l'evento sta sul campo, non sul documento. */
+function wireFiles(el) { const f = $('#h-files', el); if (f) f.onchange = e => { const fs = [...e.target.files], id = f.closest('[data-id]').dataset.id; e.target.value = ''; if (fs.length) startFiles(fs, id); }; }
+const whole = (sid, st) => !!st && (st.k === 'first' || !topicsOf(sid).length);
+const onStep = () => !!$(`#v-${S.view} .step:not(.small)`);  // la schermata dice già quello che succede: niente avvisi in più
 
 /* ================================================================ viste */
 let raf = 0;
@@ -2499,15 +2638,21 @@ const updNav = () => {
   $$('.top nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === NAV[S.view] ? 'page' : 'false'));
   $('#sess-chip').hidden = !S.sess || S.view === 'session';  // da qualsiasi pagina si torna all'interrogazione in corso
 };
-function busyField(v) { const a = document.activeElement; return !!(a && $('#v-' + v)?.contains(a) && a.matches('select,input,textarea')) || !!$(`#v-${v} details.more[open]`); }
+/* Si sta scrivendo o scegliendo qui dentro: non si ridisegna. Il campo dei file no: dopo aver scelto il cursore resta lì, e la pagina starebbe ferma. */
+const typingIn = el => { const a = document.activeElement; return !!a && !!el?.contains(a) && a.matches('select,textarea,input:not([type=file])'); };
+const busyField = v => typingIn($('#v-' + v)) || !!$(`#v-${v} details.more[open]`);
 /* Riscrive un pezzo di pagina solo se è cambiato, e mai mentre ci si scrive dentro o con «Altro» aperto. */
 function fill(el, html) {
-  const a = document.activeElement;
-  if (el.drawn === html || el.contains(a) && a.matches('select,input,textarea') || el.querySelector('details.more[open]')) return;
+  if (el.drawn === html || typingIn(el) || el.querySelector('details.more[open]')) return;
   el.innerHTML = el.drawn = html;
 }
 /* Lo stesso comando dopo un nuovo disegno. */
 const sameSel = x => x.id ? '#' + CSS.escape(x.id) : ['act', 'id', 'k'].filter(k => x.dataset[k]).map(k => `[data-${k}="${CSS.escape(x.dataset[k])}"]`).join('') || x.localName;
+/* Chiusa una finestra, la tastiera torna dov'era: anche se la pagina è stata ridisegnata, o al suo menu se si è richiuso. */
+function focusBack(x) {
+  if (x && !x.isConnected) x = x.dataset.act ? $(sameSel(x)) : null;
+  (x?.closest('details:not([open])')?.querySelector('summary') || x)?.focus?.();
+}
 /* Ridisegna senza far perdere il punto: quello che si sta usando, o la prima cosa che si vede, resta alla stessa altezza, e il cursore torna dov'era. */
 function steady(el, draw) {
   const top = x => x.getBoundingClientRect().top, a = el.contains(document.activeElement) ? document.activeElement : null;
@@ -2532,7 +2677,8 @@ function go(v, arg) {
   if (v === 'setup' && S.sess) v = 'session';
   const y = S.subjY, back = v === 'subject' && S.view === 'explain' && y != null && (!arg || arg === S.subj);  // dalla spiegazione aperta qui si torna dove si era
   if (v !== 'explain') S.subjY = null; else if (S.view !== 'explain') S.subjY = S.view === 'subject' ? scrollY : null;
-  if (v === 'subject' && !back) { refold(); S.find = ''; S.matsOpen = null; $('#v-subject').dataset.sid = ''; }
+  if (v === 'home') S.adding = arg === 'new';
+  if (v === 'subject' && !back) { refold(); S.find = ''; S.tf = 'all'; S.pane = ''; S.matsOpen = S.allSecs = null; $('#v-subject').dataset.sid = ''; }
   // si lascia questo punto: la voce si ferma (non se si ridisegna la stessa schermata, né quando il verbale arriva da solo)
   if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (SITE) micCut(); else if (listening) micStop(false); }
   if (v === 'subject' && arg) S.subj = arg;
@@ -2548,86 +2694,52 @@ function ring(p, size) {
   const r = 26, c = 2 * Math.PI * r, v = clamp(Math.round(p || 0), 0, 100);
   return `<svg class="ring" viewBox="0 0 64 64" width="${size || 64}" height="${size || 64}" aria-label="Padronanza ${v}%"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--line)" stroke-width="7"/>${v ? `<circle cx="32" cy="32" r="${r}" fill="none" stroke="${colorFor(v)}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c * v / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}<text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor">${v}%</text></svg>`;
 }
-/* Una versione nuova (vv/novita.py): una riga nella pagina delle materie, mai con un'interrogazione aperta. */
-async function newsLoad() {
+/* Le proposte: una per volta, dopo la prima interrogazione finita, in fondo alla pagina delle materie. */
+async function newsLoad() {  // una versione nuova (vv/novita.py)
   if (S.sess) return;
   try { const n = await api('GET', '/api/novita'); S.news = n.v ? n : null; schedule(); } catch {}
 }
-const newsBand = () => !S.news || S.sess ? '' : `<section class="band resume" id="news"><div class="wrap"><p>${S.newsGot ? `<b>Quando è scaricato, apri il file.</b> ${NAME} si aggiorna: materie e progressi restano.`
-  : `<b>È uscita la versione ${esc(S.news.v)}</b>${S.news.what ? ': ' + esc(S.news.what) : ''}`}</p><div class="row"><a class="btn pri" data-act="newsGet" href="${esc(S.news.url)}" target="_blank" rel="noopener">Scarica</a><button class="btn" type="button" data-act="newsLater">${S.newsGot ? 'Chiudi' : 'Più tardi'}</button></div></div></section>`;
+const newsBand = () => !S.news ? '' : `<section class="tip" id="news"><p>${S.newsGot ? `<b>Quando è scaricato, apri il file.</b> ${NAME} si aggiorna: materie e progressi restano.`
+  : `<b>È uscita la versione ${esc(S.news.v)}</b>${S.news.what ? ': ' + esc(S.news.what) : ''}`}</p><div class="row"><a class="btn sm" data-act="newsGet" href="${esc(S.news.url)}" target="_blank" rel="noopener">Scarica</a>${link(S.newsGot ? 'Chiudi' : 'Più tardi', 'newsLater')}</div></section>`;
 const barHTML = v => `<span class="bar"><i style="width:${clamp(v || 0, 0, 100)}%;background:${colorFor(v || 0)}"></i></span>`;
-function setupAIBand() {
-  if (!S.prov || aiReady()) return '';
-  if (SITE) return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>Gratis, con OpenRouter</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Torni qui da solo, già collegato.</li></ol><p class="small mute">Basta per circa quattro interrogazioni brevi al giorno.</p><div class="row"><button class="btn pri" type="button" data-act="connectOr">Collega OpenRouter</button><button class="linkbtn" type="button" data-act="freeAI">Altre AI</button></div></div>
-  </div>${ONLY_PC}</div></section>`;
-  return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="head"><h2>Collega un'AI per farti interrogare</h2></div><div class="setupai">
-    <div class="card"><h3>Non ho abbonamenti</h3><ol><li>Premi «Collega OpenRouter»: accedi e autorizza, senza chiavi da copiare.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Gratis: basta per circa quattro interrogazioni brevi al giorno.</p><button class="btn" type="button" data-act="connectOr">Collega OpenRouter</button></div>
-    <div class="card"><h3>Hai ChatGPT Plus o Pro?</h3><ol><li>Premi «${GPT_BTN}».</li><li>Nella pagina di OpenAI accedi e conferma l'uso del tuo piano.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Usa il tuo piano ChatGPT, senza costi in più. ${GPT_NEED}: con l'account gratuito OpenAI non lo permette.</p><button class="btn pri" type="button" data-act="connectGpt">${GPT_BTN}</button></div>
-    <div class="card"><h3>Hai Claude?</h3><ol><li>Premi «Collega Claude Code»: ${NAME} lo installa da solo.</li><li>Nella pagina che si apre, accedi con il tuo account Claude.</li><li>Fatto: torna qui e fatti interrogare.</li></ol><p class="small mute">Serve Claude Pro o superiore. Usa il tuo piano, senza costi in più.</p><button class="btn" type="button" data-act="connectClaude">Collega Claude Code</button></div>
-  </div></div></section>`;
+const NTOP = ['argomento', 'argomenti'];
+/* «14 argomenti, 2 da ripassare». Passato l'esame i ripassi sono in pausa: li riaccende una data nuova. */
+function countLine(ts, s) {
+  const n = ts.length, due = examPast(s) ? 0 : ts.filter(isDue).length, fresh = ts.filter(t => !t.attempts).length;
+  if (due) return `${plural(n, ...NTOP)}, ${due} da ripassare`;
+  return fresh === n ? plural(n, 'argomento nuovo', 'argomenti nuovi') : plural(n, ...NTOP) + (fresh ? `, ${plural(fresh, 'nuovo', 'nuovi')}` : '');
+}
+const examLine = s => { const e = subjStats(s.id).exam; return !e ? '' : !e.days ? "L'esame è oggi: in bocca al lupo!" : `Esame tra ${plural(e.days, 'giorno', 'giorni')}${e.todo ? `: ${plural(e.perDay, ...NTOP)} al giorno per arrivare pronto` : ''}.`; };
+const SUB_NOW = {read: 'Leggo i file…', prep: 'Preparo le domande…', turn: 'In coda', check: 'Un attimo…', stop: 'Mi sono fermato', full: 'Aspetta un posto libero', ai: "Manca l'AI che fa le domande", go: 'Domande da preparare', empty: 'Ancora vuota'};
+function subCard(s) {
+  const ts = topicsOf(s.id), st = ts.length ? null : stepOf(s.id), e = subjStats(s.id).exam;
+  return item(esc(s.name), st ? SUB_NOW[st.k] : countLine(ts, s) + (e ? e.days ? `. Esame tra ${plural(e.days, 'giorno', 'giorni')}` : '. Esame oggi' : ''), 'open', idOf(s.id));
+}
+/* In alto nella home: la prossima cosa da fare, una sola. Prima quello che è rimasto a metà, poi quello che aspetta lo studente, poi i ripassi. */
+function nextStep(subs) {
+  const o = S.sess || S.current;
+  if (o) return {k: 'half', say: S.sess ? 'La sto aspettando.' : 'Riprendiamo da dove eravamo?', text: `${esc(o.subjectName)}, ${(MODES[o.cfg?.mode]?.name || '').toLowerCase()}: ${given(o)}.`,
+    go: S.sess ? ["Torna all'interrogazione", '', 'back', ''] : ['Riprendi', '', 'resume', ''], links: S.sess ? [] : [['Valuta così', 'resumeEnd'], ['Scarta', 'resumeDrop']]};
+  const at = subs.map(s => [s, stepOf(s.id)]).filter(([s, x]) => x && S.later.get(s.id) !== x.k), [who, st] = at.find(([, x]) => x.need) || [];
+  if (st) return {...st, text: subs.length > 1 ? `<b>${esc(who.name)}.</b> ${st.text || ''}` : st.text};
+  const ready = subs.filter(s => topicsOf(s.id).length), last = s => Math.max(0, ...[...S.sessions.values()].filter(x => x.subjectId === s.id).map(x => x.at));
+  if (!ready.length) { const x = at[0]?.[1] || stepOf(subs[subs.length - 1].id); return at.length ? x : {...x, links: (x.links || []).filter(l => l[1] !== 'later')}; }
+  const rank = s => { const x = subjStats(s.id), due = examPast(s) ? 0 : x.due; return [due ? 0 : 1, x.exam ? x.exam.days : 1e4, -due, -last(s)]; };
+  const [s] = ready.map(s => [s, rank(s)]).sort(([, a], [, b]) => a.map((v, i) => v - b[i]).find(Boolean) || 0)[0], ts = topicsOf(s.id), due = !examPast(s) && ts.some(isDue), more = examLine(s);
+  return {k: 'next', say: `${due ? 'Ripassiamo' : ts.some(t => t.attempts) ? 'Continuiamo con' : 'Cominciamo con'} ${esc(s.name)}?`, text: `${countLine(ts, s)}${due ? ' oggi' : ''}.${more ? ' ' + more : ''}`,
+    go: ['Interrogami', QUICK_SUB, 'quick', idOf(s.id)], links: [['Scegli tu le domande', 'custom', idOf(s.id)]]};
 }
 function renderHome() {
   const el = $('#v-home');
   if (busyField('home')) return;
-  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico le tue materie…</p></div></div>'; return; }
-  const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
-  const resumeBand = S.sess ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione in corso</b> · ${esc(S.sess.subjectName)} · ${esc(MODES[S.sess.cfg.mode]?.name || '')}</p><div class="row"><button class="btn pri" type="button" data-go="setup">Torna all'interrogazione</button></div></div></section>`
-    : S.current ? `<section class="band resume"><div class="wrap"><p><b>Interrogazione interrotta</b> · ${esc(S.current.subjectName)} · ${esc(MODES[S.current.cfg?.mode]?.name || '')} · ${plural(answersOf(S.current), 'risposta data', 'risposte date')}</p><div class="row"><button class="btn pri" type="button" data-act="resume">Riprendi</button><button class="btn" type="button" data-act="resumeEnd">Valuta così</button><button class="btn" type="button" data-act="resumeDrop">Scarta</button></div></div></section>` : '';
-  if (!subs.length) {
-    el.innerHTML = `${resumeBand}${readBand()}${fullBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero"><div>
-      <h1>Fatti interrogare sulle tue lezioni</h1>
-      <p class="lead">Dai a ${NAME} le slide o le sbobine: un docente ti interroga a voce, ti mostra i grafici, incalza sui punti mancanti e alla fine, all'esame, ti dà una fascia di voto in trentesimi.</p>
-      <label class="drop big" id="h-drop"><input type="file" id="h-files" multiple accept="${ACCEPT}">${PHONE ? '<b>Scegli slide e sbobine</b><span>PDF, Word, immagini o testo</span>' : '<b>Trascina qui slide e sbobine</b><span>PDF, Word, immagini o testo · oppure clicca per sceglierli</span>'}</label>
-      <div class="quick"><button class="btn line" type="button" data-act="startList">Non ho i file: scrivo gli argomenti</button><button class="btn line" type="button" data-act="importPack">Importa una materia o una copia</button></div>
-    </div><div class="art">${ART}</div></div></section>
-    ${setupAIBand()}
-    <section class="band"><div class="wrap steps">
-      <div><b>1</b><h2>Carica il materiale</h2><p>PDF di slide e sbobine, file Word o testo. I grafici dei PDF vengono ritagliati da soli; in alternativa incolli il programma d'esame.</p></div>
-      <div><b>2</b><h2>Argomenti, punti e grafici</h2><p>L'AI divide il materiale in argomenti da una domanda, con i punti attesi, e descrive ogni grafico: assi, fasi, valori.</p></div>
-      <div><b>3</b><h2>Rispondi a voce</h2><p>Il docente legge le domande, ti mostra i grafici e tu rispondi col microfono. Esame, allenamento, ripasso lacune o domande flash.</p></div>
-    </div></section>`;
-    // sul campo, non sul documento: mentre si sceglie il file la pagina può ridisegnarsi, e il campo non c'è più
-    $('#h-files').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) startFiles(fs); };
-    return;
-  }
-  const t0 = today(), allT = subs.flatMap(s => topicsOf(s.id));
-  // passato l'esame i ripassi di quella materia vanno in pausa: li riaccende una data nuova
-  const dueT = allT.filter(t => t.attempts && t.due && t.due <= t0 && !examPast(S.subjects.get(t.subjectId))).sort((a, b) => (a.mastery || 0) - (b.mastery || 0));
-  const fresh = allT.filter(t => !t.attempts).length;
-  const avg = allT.length ? Math.round(allT.reduce((a, t) => a + (t.attempts ? t.mastery || 0 : 0), 0) / allT.length) : 0;
-  const sid = S.homeQ.sid && S.subjects.has(S.homeQ.sid) ? S.homeQ.sid : subs[0].id;
-  const recent = [...S.sessions.values()].sort((a, b) => b.at - a.at).slice(0, 5), lastGraded = [...S.sessions.values()].filter(graded).sort((a, b) => b.at - a.at)[0];
-  const title = dueT.length ? `${plural(dueT.length, 'argomento', 'argomenti')} da ripassare oggi` : fresh ? `${plural(fresh, 'argomento mai interrogato', 'argomenti mai interrogati')}` : allT.length ? 'Sei in pari con i ripassi' : 'Aggiungi materiale per iniziare';
-  const worst = dueT.length ? dueT : allT.filter(t => !t.attempts || (t.mastery || 0) < 60).sort((a, b) => (a.attempts ? a.mastery : -1) - (b.attempts ? b.mastery : -1));
-  el.innerHTML = `${resumeBand}${readBand()}${fullBand()}${newsBand()}${edBand()}<section class="band wine"><div class="wrap hero again"><div>
-    <h1>${esc(title)}</h1>
-    <p class="lead">Padronanza media ${avg}% su ${plural(allT.length, 'argomento', 'argomenti')} in ${plural(subs.length, 'materia', 'materie')}. Scegli la materia e fatti interrogare.</p>
-    <div class="quick">
-      <label class="sr" for="h-subj">Materia</label>
-      <select id="h-subj">${subs.map(s => `<option value="${esc(s.id)}"${s.id === sid ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
-      <div class="seg" role="group" aria-label="Modalità">${Object.entries(MODES).map(([k, m]) => `<button type="button" data-act="hmode" data-k="${k}" aria-pressed="${S.homeQ.mode === k}">${esc(m.name)}</button>`).join('')}</div>
-    </div>
-    <div class="quick"><button class="btn light" type="button" data-act="hstart"${aiReady() ? '' : ' disabled'}>Inizia l'interrogazione</button><button class="btn line" type="button" data-act="hcustom">Scegli le domande</button></div>
-    ${daysHTML()}
-    <div class="stats"><div><b>${avg}%</b><span>padronanza media</span></div><div><b>${allT.length}</b><span>argomenti</span></div><div><b>${dueT.length + fresh}</b><span>da fare</span></div><div><b>${lastGraded ? esc(gradeTxt(lastGraded)) : '—'}</b><span>ultimo voto</span></div></div>
-  </div><div class="art">${ART}</div></div></section>
-  ${setupAIBand()}
-  <section class="band"><div class="wrap">
-    <div class="head"><h2>Materie</h2><div class="row"><button class="btn" type="button" data-act="importPack">Importa materia</button><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div></div>
-    <div class="grid">${subs.map(s => { const st = subjStats(s.id); return `<article class="card">
-      <div class="card-top">${ring(st.mastery)}<div><h3>${esc(s.name)}</h3><p class="small mute">${plural(st.n, 'argomento', 'argomenti')} · ${st.due + st.fresh} da fare${st.figs ? ` · ${plural(st.figs, 'grafico', 'grafici')}` : ''}${st.gaps ? ` · ${st.gaps} con lacune` : ''}${st.last ? ` · ultimo voto ${esc(gradeTxt(st.last))}` : ''}</p></div></div>
-      ${st.n ? '' : '<p class="small mute">Aggiungi materiale o argomenti per iniziare.</p>'}
-      ${st.exam ? `<p class="small exam">${st.exam.days === 0 ? "L'esame è oggi: in bocca al lupo!" : `Esame tra ${plural(st.exam.days, 'giorno', 'giorni')}${st.exam.todo ? `: ${plural(st.exam.perDay, 'argomento', 'argomenti')} al giorno per arrivare pronto` : st.n ? ': sei pronto su tutto' : ''}`}</p>` : ''}
-      ${examPast(s) ? `<p class="small exam">L'esame era il ${fdate(new Date(s.exam + 'T12:00').getTime())}: i ripassi sono in pausa.</p><button class="linkb" type="button" data-act="examAgain" data-id="${esc(s.id)}">Hai un altro appello? Cambia la data</button>` : ''}
-      ${st.gaps && st.n ? `<button class="linkb" type="button" data-act="gapsQuick" data-id="${esc(s.id)}"${aiReady() ? '' : ' disabled title="Collega prima un\'AI"'}>${plural(st.gaps, 'argomento con lacune aperte', 'argomenti con lacune aperte')}: ripassali</button>` : ''}
-      <div class="row"><button class="btn pri" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn" type="button" data-act="open" data-id="${esc(s.id)}">Apri</button></div>
-    </article>`; }).join('')}</div>
-  </div></section>
-  <section class="band" style="padding-top:0"><div class="wrap cols">
-    <div><h2>Da ripassare</h2>${worst.length ? `<ul class="list">${worst.slice(0, 8).map(t => `<li class="li"><div><b>${esc(t.title)}</b><span class="small mute">${esc(S.subjects.get(t.subjectId)?.name || '')} · ${esc(status(t))}</span></div><button class="btn sm" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami</button>${t.attempts ? barHTML(t.mastery) : ''}</li>`).join('')}</ul>` : "<p class=\"mute\">Niente in scadenza: ottimo momento per una simulazione d'esame.</p>"}</div>
-    <div><h2>Ultime interrogazioni</h2>${recent.length ? `<ul class="list">${recent.map(s => `<li class="li"><div><b>${esc(s.subjectName)}</b><span class="small mute">${esc(MODES[s.mode]?.name || '')} · ${fdate(s.at)}</span></div><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}"><span class="${gradeCls(s)}">${esc(gradeTxt(s))}</span></button></li>`).join('')}</ul>` : '<p class="mute">I verbali delle interrogazioni compariranno qui.</p>'}</div>
-  </div></section>`;
+  if (!S.loaded) { fill(el, `<section class="band wine step"><div class="wrap"><p role="status">${SITE?.riga() || 'Un momento…'}</p></div></section>`); return; }
+  const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0)), first = subs.length < 2 && !S.sessions.size && !S.current && !S.sess;
+  // all'inizio, e con «Nuova materia», una schermata con un passo solo
+  const st = first && subs.length ? stepOf(subs[0].id) : null, only = S.adding || !subs.length ? fileStep('') : whole(subs[0].id, st) && st.k !== 'empty' && S.later.get(subs[0].id) !== st.k ? st : null;
+  const html = only ? stepHTML(only, {top: S.adding && subs.length ? backTo('Materie', 'home') : '', foot: subs.length || !SITE ? '' : SITE.riga()})
+    : `${stepHTML(nextStep(subs), {small: true})}<section class="band"><div class="wrap"><h2>Le tue materie</h2><div class="items two">${subs.map(subCard).join('')}</div>
+    <div class="row"><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div>${S.sessions.size && !S.sess ? kvBand() || (SITE ? SITE.tip() : newsBand() || edBand()) : ''}</div></section>`;
+  steady(el, () => fill(el, html)); wireFiles(el);
 }
 /* giorni di studio: gentile, senza serie che si azzera; si nasconde con un clic */
 function studyDays() {
@@ -2773,17 +2885,17 @@ function realCount() {
   $('#rp-room').className = 'small' + (over > 0 ? ' err-t' : '');
 }
 function realBox(s) {
-  const n = realOf(s).length, tops = topicsOf(s.id), st = realState(s), busy = S.realSyncing.has(s.id);
-  const sum = !n ? 'Le domande che il docente ha fatto davvero agli esami passati: da un file, da un link Google o scritte a mano.'
-    : `<b>${plural(n, 'domanda vera', 'domande vere')}</b>: ${st.linked.length} ${st.linked.length === 1 ? 'collegata' : 'collegate'} agli argomenti${st.loose.length ? `, ${st.loose.length} in attesa della ${st.loose.length === 1 ? 'sua lezione' : 'loro lezione'}` : ''}.`;
+  const n = realOf(s).length, tops = topicsOf(s.id), st = realState(s), busy = S.realSyncing.has(s.id), on = st.linked.length, off = st.loose.length;
+  const sum = !n ? 'Le domande che il docente ha fatto davvero agli esami passati: da un file, da un link Google o scritte a mano. In Esame e in Allenamento le ritrovi.'
+    : `<b>${plural(n, "domanda d'esame", "domande d'esame")}</b>${!on ? `: ${n === 1 ? 'aspetta la sua lezione' : 'aspettano la loro lezione'}` : !off ? `, ${n === 1 ? 'collegata al suo argomento' : 'collegate agli argomenti'}`
+      : `: ${on} ${on === 1 ? 'collegata' : 'collegate'} agli argomenti, ${off} in attesa della ${off === 1 ? 'sua lezione' : 'loro lezione'}`}.`;
   const why = !n ? '' : !tops.length ? ' Le collego agli argomenti da solo, man mano che carichi le lezioni.'
-    : busy ? '' : st.todo && !aiReady() ? " Per collegarle da solo mi serve un'AI collegata; intanto puoi farlo tu qui sotto." : '';
-  return `<section class="real" aria-labelledby="rq-h"><div class="head"><h2 id="rq-h">Domande d'esame</h2></div>
-    <p class="small">${sum}${why} In Esame e in Allenamento il docente le usa sugli argomenti a cui sono collegate.</p>
+    : busy || aiChecking() ? '' : st.todo && !aiReady() ? ` Per collegarle da solo mi serve un'AI: ${link('collegala', 'freeAI')}. Intanto puoi farlo tu qui sotto.` : on ? ' Il docente le usa sugli argomenti a cui sono collegate.' : '';
+  return `<section class="real"><p>${sum}${why}</p>
     ${busy ? '<div class="prog"><p class="small" role="status">Collego le domande agli argomenti…</p><div class="busybar" role="progressbar" aria-label="Collego le domande agli argomenti"></div></div>' : ''}
     ${st.loose.length && !busy ? `<details class="rq-loose"${S.looseOpen ? ' open' : ''}><summary>In attesa di una lezione (${st.loose.length})</summary><p class="small mute">Nessun argomento caricato finora ne parla. Quando aggiungi la lezione giusta si collegano da sole; fino ad allora non escono in Esame. Se un argomento c'è già, collegale tu.</p><ul>${st.loose.map((q, k) => `<li><span>${esc(q)}</span>${tops.length ? `<button class="btn sm" type="button" data-act="looseHand" data-n="${k}" data-k="${esc(realKey(q))}" aria-label="Collega a mano «${esc(q)}»">Collega a mano</button>` : ''}</li>`).join('')}</ul>
-      <p class="small">${tops.length ? 'Hai già caricato tutte le lezioni?' : 'Vuoi iniziare prima delle lezioni?'} <button class="linkbtn" type="button" data-act="looseSheets"${aiReady() ? '' : ' disabled'}>Prepara le schede dai manuali per queste domande</button></p></details>` : ''}
-    <div class="row"><button class="btn sm pri" type="button" data-act="realOpen">Aggiungi</button>${n ? `<button class="btn sm" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn sm" type="button" data-act="realCopy">Copia le domande (${n})</button>` : ''}</div></section>`;
+      <p class="small">${tops.length ? 'Hai già caricato tutte le lezioni?' : 'Vuoi iniziare prima delle lezioni?'} <button class="linkbtn" type="button" data-act="looseSheets">Prepara questi argomenti dai manuali</button></p></details>` : ''}
+    <div class="row"><button class="btn pri" type="button" data-act="realOpen">Aggiungi domande</button>${n ? `<button class="btn" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn" type="button" data-act="realCopy">Copia (${n})</button>` : ''}</div></section>`;
 }
 function modalRealAdd() {
   const s = S.subjects.get(S.subj); if (!s) return;
@@ -2807,84 +2919,88 @@ function modalRealEdit() {
   const saved = realOf(s), v = saved.join('\n');
   openModal(`<h2 id="m-title">Domande d'esame di «${esc(s.name)}»</h2>
     <p class="small mute" id="rq-d">Una per riga (fino a ${REAL_MAX}). Puoi correggerle, toglierle o aggiungerne. Puoi condividerle senza le slide con «Copia le domande».</p>
-    <label class="sr" for="rq">Domande vere, una per riga</label>
+    <label class="sr" for="rq">Domande d'esame, una per riga</label>
     <textarea id="rq" rows="12" aria-describedby="rq-d">${esc(v)}</textarea>
     <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button>${saved.length ? `<button class="btn" type="button" data-act="realCopy">Copia le domande (${saved.length})</button>` : ''}<button class="btn pri" type="button" data-act="realSave">Salva le domande</button></div>`);
   const same = t => realLines(t).real.join('\n') === realLines(v).real.join('\n');
   S.guard = () => $('#rq') && !same($('#rq').value) ? {title: 'Hai modifiche non salvate', text: 'Vuoi salvarle prima di chiudere?',
     actions: [{label: 'Salva le domande', act: 'realSave', pri: true}, {label: 'Chiudi senza salvare', act: 'drop'}]} : null;
 }
-const FEW_TOPS = 14, MANY_MATS = 4;  // fino a qui le sezioni partono aperte e si vedono tutti i file
-const TF = {all: ['Tutti', () => true], due: ['Da ripassare', isDue], fresh: ['Mai interrogati', t => !t.attempts], gaps: ['Con lacune', t => t.gaps?.length], figs: ['Con grafici', t => topicFigs(t).length]};
+const FEW_TOPS = 14, MANY_MATS = 4, FEW_LIST = 5, FEW_SECS = 6;  // fino a qui: sezioni già aperte, tutti i file in vista, argomenti senza sezioni, tutte le sezioni
+const TF = {all: ['Tutti', () => true], due: ['Da ripassare', isDue], fresh: ['Nuovi', t => !t.attempts], gaps: ['Con lacune', t => t.gaps?.length], figs: ['Con grafici', t => topicFigs(t).length]};
 const plain = x => x.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();  // «attivita» trova «Attività»
-const sheetWord = s => Object.keys(s.groups || {}).length ? ['sottoargomento', 'sottoargomenti'] : ['argomento', 'argomenti'];
+/* Tre pagine della materia, da «Altro»: i file, le domande d'esame, tutti gli argomenti con ricerca, filtri e progressi. */
+const PANES = {files: 'File e lezioni', real: "Domande d'esame", find: 'Argomenti e progressi'};
+const paneOf = k => { S.pane = k; S.find = ''; S.tf = 'all'; refold(); renderSubject(); window.scrollTo(0, 0); $('#v-subject h1')?.focus({preventScroll: true}); };
 function renderSubject() {
   const el = $('#v-subject'), s = S.subjects.get(S.subj);
   queueMicrotask(async () => { const id = S.subj; await groupSync(id); realSync(id); });
-  if (!s) { el.dataset.sid = ''; el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Carico…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
-  if (el.dataset.sid !== s.id) {
-    el.dataset.sid = s.id;
-    el.innerHTML = `<section class="band wine" id="sj-top"></section><div id="sj-full"></div><section class="band"><div class="wrap" id="sj-mats"></div></section>
-    <section class="band" style="padding-top:0"><div class="wrap"><div id="sj-real"></div><div id="sj-bar"></div><div id="sj-tf"></div><div id="sj-list"></div>
-    <p style="margin-top:28px"><button class="btn sm" type="button" data-act="delSubj">Elimina la materia</button></p></div></section>`;
+  if (!s) { el.dataset.sid = ''; el.innerHTML = `<div class="band"><div class="wrap"><p>${S.loaded ? 'Materia non trovata.' : 'Un momento…'}</p><button class="btn" type="button" data-go="home">Torna alle materie</button></div></div>`; return; }
+  const all = topicsOf(s.id), st = stepOf(s.id), step = !S.pane && whole(s.id, st), kind = step ? 'step' : S.pane || 'day', key = `${s.id} ${kind}`;
+  if (el.dataset.sid !== key) {
+    el.dataset.sid = key;
+    el.innerHTML = step ? '<div id="sj-step"></div>'
+      : S.pane ? `<section class="band pane"><div class="wrap">${backTo(s.name, 'pane')}<h1 tabindex="-1">${PANES[S.pane]}</h1>${{files: '<div id="sj-mats"></div>', real: '<div id="sj-real"></div>', find: '<div id="sj-bar"></div><div id="sj-tf"></div><div id="sj-list"></div>'}[S.pane]}</div></section>`
+      : '<section class="band wine day"><div class="wrap"><div id="sj-top"></div><div id="sj-main"><div id="sj-line"></div><div id="sj-list"></div><div id="sj-foot"></div></div></div></section>';
   }
-  const all = topicsOf(s.id);
-  steady(el, () => { fill($('#sj-top'), topHTML(s, all)); fill($('#sj-full'), fullBand()); fill($('#sj-mats'), matsHTML(s, all)); fill($('#sj-real'), realBox(s)); fill($('#sj-bar'), barsHTML(s, all)); fill($('#sj-tf'), tfHTML(all)); fill($('#sj-list'), listHTML(s, all)); });
+  const put = (id, html) => { const x = $('#' + id, el); if (x) fill(x, html); };
+  steady(el, () => {
+    put('sj-step', step ? stepHTML(st, {top: `<div class="tops">${backTo('Materie', 'home')}${moreHTML(s)}</div>`}) : '');
+    put('sj-top', topHTML(s, all)); put('sj-line', lineHTML(st)); put('sj-foot', `<button class="btn line" type="button" data-act="addMat">Aggiungi lezioni</button>${moreHTML(s, true)}`);
+    put('sj-mats', matsHTML(s, all)); put('sj-real', realBox(s)); put('sj-bar', barsHTML(s, all)); put('sj-tf', tfHTML(all)); put('sj-list', S.pane ? listHTML(s, all) : dayHTML(s, all));
+  });
+  wireFiles(el);
+}
+/* Quello che non serve tutti i giorni. btn: in fondo alla pagina, accanto a un altro pulsante. */
+function moreHTML(s, btn) {
+  const nr = realOf(s).length, has = topicsOf(s.id).length, b = (act, label, data = '') => `<button type="button" data-act="${act}"${data}>${label}</button>`;
+  return `<details class="more"><summary${btn ? ' class="btn line"' : ''}>Altro</summary><div class="menu">
+    ${b('pane', 'File e lezioni', ' data-k="files"')}${b('pane', `Domande d'esame${nr ? ` (${nr})` : ''}`, ' data-k="real"')}${has ? b('pane', 'Argomenti e progressi', ' data-k="find"') : ''}
+    ${b('addTop', 'Argomenti dal programma')}${b('editSubj', 'Nome, esame e docente')}${has ? b('exportPack', 'Esporta per gli amici') : ''}${b('delSubj', 'Elimina la materia')}</div></details>`;
 }
 function topHTML(s, all) {
-  const st = subjStats(s.id), ng = grouped(all).length;
-  return `<div class="wrap sh"><div>
-    <button class="back" type="button" data-go="home">← Materie</button>
-    <h1>${esc(s.name)}</h1>
-    ${s.notes ? `<p class="notes">${esc(s.notes)}</p>` : ''}
-    <div class="row"><button class="btn light" type="button" data-act="quick" data-id="${esc(s.id)}"${st.n && aiReady() ? '' : ' disabled'}>Interrogami</button><button class="btn line" type="button" data-act="custom"${st.n ? '' : ' disabled'}>Scegli le domande</button><button class="btn line" type="button" data-act="addMat">Aggiungi materiale</button><button class="btn line" type="button" data-act="realOpen" id="rq-head">Domande d'esame${realOf(s).length ? ` (${realOf(s).length})` : ''}</button>
-      <details class="more"><summary class="btn line">Altro</summary><div class="menu">
-        <button type="button" data-act="addTop">Argomenti dal programma</button>
-        <button type="button" data-act="editSubj">Modifica la materia</button>
-        <button type="button" data-act="exportPack">Esporta per gli amici</button>
-      </div></details></div>
-    ${st.n ? `<p class="small hint">«Interrogami» parte subito con ${MODES.esame.n} domande consigliate. Con «Scegli le domande» decidi tu quali e quante.</p>` : ''}
-  </div><div class="kpi">${ring(st.mastery, 112)}<p>${sheetWord(s)[0] === 'sottoargomento' ? `<b>${ng}</b> ${ng === 1 ? 'argomento' : 'argomenti'}<br>` : ''}<b>${st.n}</b> ${sheetWord(s)[st.n === 1 ? 0 : 1]}<br><b>${st.figs}</b> ${st.figs === 1 ? 'grafico descritto' : 'grafici descritti'}<br><b>${st.due}</b> da ripassare oggi<br><b>${st.fresh}</b> mai ${st.fresh === 1 ? 'interrogato' : 'interrogati'}<br><b>${st.gaps}</b> con lacune</p></div></div>`;
+  const due = !examPast(s) && all.some(isDue), exam = examPast(s) ? `L'esame era il ${fdate(new Date(s.exam + 'T12:00').getTime())}: i ripassi sono in pausa. ${link('Nuova data', 'examAgain', idOf(s.id))}` : examLine(s);
+  return `${backTo('Materie', 'home')}<h1 tabindex="-1">${esc(s.name)}</h1>
+    <p class="cnt">${countLine(all, s)}${due ? ' oggi' : ''}</p>${exam ? `<p class="small exam">${exam}</p>` : ''}
+    ${all.length ? big('Interrogami', QUICK_SUB, 'quick', idOf(s.id)) + `<button class="btn line wide" type="button" data-act="custom"${idOf(s.id)}>Scegli tu le domande</button>` : ''}`;
 }
-/* Il materiale. Con tanti file si vedono solo quello in analisi e quelli che aspettano te: gli altri sono raccolti in una riga. */
+/* Il materiale. Con tanti file si vedono solo quello che si prepara e quelli che aspettano te: gli altri sono raccolti in una riga. */
 function matsHTML(s, all) {
   const pos = new Map((S.sections[s.id] || []).map((x, i) => [x.mat, i])), at = m => pos.get(m.id) ?? 1e9;  // lo stesso ordine delle sezioni
   const mats = [...S.materials.values()].filter(m => m.subjectId === s.id).sort((a, b) => at(a) - at(b) || a.at - b.at);
-  const head = '<div class="head"><h2>Materiale</h2><button class="btn" type="button" data-act="addMat">Aggiungi materiale</button></div>';
-  if (!mats.length) return head + '<div class="empty"><p>Carica le sbobine e le slide in PDF: il docente ti chiederà quello che c\'è scritto e ti mostrerà i grafici delle slide.</p><button class="btn pri" type="button" data-act="addMat">Aggiungi materiale</button></div>';
-  const now = mats.filter(m => m.id === S.job?.materialId), todo = mats.filter(m => !now.includes(m) && toRead(m)), line = todo.filter(m => m.queued && S.job), left = todo.filter(m => !line.includes(m));
+  const add = '<div class="row"><button class="btn" type="button" data-act="addMat">Aggiungi lezioni</button></div>';
+  if (!mats.length) return `<p>Nessun file. Con le slide e le sbobine il docente chiede quello che c'è scritto e ti mostra i grafici.</p>${add}`;
+  const now = mats.filter(m => m.id === S.job?.materialId), todo = mats.filter(m => !now.includes(m) && toRead(m)), line = todo.filter(m => m.queued), left = todo.filter(m => !m.queued);
   const many = mats.length > MANY_MATS, open = !many || S.matsOpen === s.id, ready = mats.length - now.length - todo.length;
-  const sum = [ready && `${ready} ${ready === 1 ? 'pronto' : 'pronti'}`, now.length && '1 in analisi', line.length && `${line.length} in coda`, left.length && `${left.length} da analizzare`].filter(Boolean).join(', ');
+  const sum = [ready && `${ready} ${ready === 1 ? 'pronto' : 'pronti'}`, now.length && '1 in lavorazione', line.length && `${line.length} in coda`, left.length && `${left.length} da preparare`].filter(Boolean).join(', ');
   const rows = open ? mats : [...now, ...left.slice(0, 2)];
-  return `${head}${many || left.length > 1 ? `<div class="row msum">${many ? `<p><b>${mats.length} file</b>: ${ready === mats.length ? 'tutti pronti' : sum}.</p><button class="linkbtn" type="button" data-act="matsAll" aria-expanded="${open}">${open ? 'Nascondi i file' : 'Vedi tutti i file'}</button>` : ''}
-    ${left.length > 1 ? `<button class="btn sm pri" type="button" data-act="analyzeAll"${aiReady() ? '' : ' disabled'}>Ricava gli argomenti da tutti (${left.length})</button>` : ''}</div>` : ''}
-  ${rows.length ? `<ul class="mats">${rows.map(m => matRow(m, all)).join('')}</ul>` : ''}`;
+  return `${many || left.length > 1 ? `<div class="row msum">${many ? `<p><b>${mats.length} file</b>: ${ready === mats.length ? 'tutti pronti' : sum}.</p>${link(open ? 'Nascondi i file' : 'Vedi tutti i file', 'matsAll', ` aria-expanded="${open}"`)}` : ''}
+    ${left.length > 1 ? `<button class="btn sm" type="button" data-act="prepare"${idOf(s.id)}>Prepara le domande di tutti (${left.length})</button>` : ''}</div>` : ''}
+  ${rows.length ? `<ul class="mats">${rows.map(m => matRow(m, all)).join('')}</ul>` : ''}${add}`;
 }
 const toRead = m => m.kind !== 'pacchetto' && (m.partial || !m.analyzedAt);
 function matRow(m, all) {
-  const job = S.job?.materialId === m.id, nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length, nl = lessonsOf(m).length;
-  const cut = nl ? ` · ${plural(nl, 'lezione', 'lezioni')}` : '';
-  if (m.kind === 'pacchetto') return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">materia pronta importata${cut} · ${plural(m.topicCount || 0, 'argomento', 'argomenti')}${nf ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''}</span></div>
-      <div class="row">${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button></div></li>`;
-  const ready = job ? S.job.topics || 0 : 0, mine = all.filter(t => t.materialId === m.id).length, wait = !job && m.queued;  // contati adesso: eliminandone uno il numero resta giusto
-  const stat = job ? esc(S.job.message || 'Analisi in corso…') + (ready ? ` · ${plural(ready, 'argomento pronto', 'argomenti pronti')}` : '')
-    : wait ? (S.job ? "in coda: parte da sola quando finisce l'analisi in corso" : FULL.has('job') ? 'aspetta che si liberi un posto' : "in attesa: premi «Ricava argomenti e grafici»")
-    : m.partial ? `analisi interrotta · ${plural(mine, 'argomento pronto', 'argomenti pronti')}`
-    : m.analyzedAt ? `${plural(mine, 'argomento ricavato', 'argomenti ricavati')}${m.linked ? `, ${plural(m.linked, 'arricchito', 'arricchiti')}` : ''}` : 'argomenti non ancora ricavati';
-  const again = m.partial
-    ? `<button class="btn sm pri" type="button" data-act="analyzeResume" data-id="${esc(m.id)}"${aiReady() && !S.job ? '' : ' disabled'}>Riprendi l'analisi</button>`
-    : `<button class="btn sm${m.analyzedAt ? '' : ' pri'}" type="button" data-act="analyze" data-id="${esc(m.id)}"${aiReady() && (!S.job || !m.analyzedAt) ? '' : ' disabled'}>${m.analyzedAt ? 'Rianalizza' : 'Ricava argomenti e grafici'}</button>`;
-  return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'circa ' + plural(Math.max(1, Math.round(m.chars / 1800)), 'pagina', 'pagine')}${cut}${nf && m.kind !== 'immagini' ? ` · ${plural(nf, 'grafico', 'grafici')}` : ''} · ${stat}</span></div>
-      <div class="row">${canCut(m) ? `<button class="btn sm" type="button" data-act="lessons" data-id="${esc(m.id)}">Lezioni</button>` : ''}${job ? `${ready && aiReady() ? `<button class="btn sm pri" type="button" data-act="quick" data-id="${esc(m.subjectId)}">Interrogami già</button>` : ''}<button class="btn sm" type="button" data-act="cancelJob">Ferma</button>` : `${nf ? `<button class="btn sm" type="button" data-act="figs" data-id="${esc(m.id)}">Grafici</button>` : ''}${wait && S.job ? `<button class="btn sm" type="button" data-act="unqueue" data-id="${esc(m.id)}">Togli dalla coda</button>` : again}<button class="btn sm" type="button" data-act="delMat" data-id="${esc(m.id)}">Elimina</button>`}</div>
-      ${job ? '<div class="busybar" role="progressbar" aria-label="Analisi in corso"></div>' : ''}</li>`;
+  const job = S.job?.materialId === m.id, nf = [...S.figures.values()].filter(f => f.materialId === m.id && f.useful !== false).length, nl = lessonsOf(m).length, id = idOf(m.id);
+  const act = (a, label) => `<button type="button" data-act="${a}"${id}>${label}</button>`, mine = all.filter(t => t.materialId === m.id).length, wait = !job && m.queued;  // contati adesso: eliminandone uno il numero resta giusto
+  const size = m.kind === 'pacchetto' ? 'Materia pronta' : m.kind === 'immagini' ? plural(m.figures || 0, 'immagine', 'immagini') : m.pages ? plural(m.pages, 'pagina', 'pagine') : 'Circa ' + plural(Math.max(1, Math.round(m.chars / 1800)), 'pagina', 'pagine');
+  const stat = job ? esc(S.job.message || 'Preparo le domande') + (S.job.topics ? `, ${plural(S.job.topics, 'argomento pronto', 'argomenti pronti')}` : '')
+    : m.kind === 'pacchetto' ? m.topicCount && plural(m.topicCount, ...NTOP) : wait ? (S.job ? 'in coda: parte da solo' : FULL.has('job') ? 'aspetta che si liberi un posto' : aiReady() ? 'in coda' : "aspetta l'AI")
+    : m.partial ? `interrotto, ${plural(mine, 'argomento pronto', 'argomenti pronti')}` : m.analyzedAt ? [mine && plural(mine, ...NTOP), m.linked && plural(m.linked, 'arricchito', 'arricchiti')].filter(Boolean).join(', ') || 'letto' : 'domande da preparare';
+  const main = job ? '<button class="btn sm" type="button" data-act="cancelJob">Ferma</button>' : wait && S.job ? `<button class="btn sm" type="button" data-act="unqueue"${id}>Togli dalla coda</button>`
+    : toRead(m) ? `<button class="btn sm" type="button" data-act="${m.partial ? 'analyzeResume' : 'analyze'}"${id}>${m.partial ? 'Riprendi' : 'Prepara le domande'}</button>` : '';
+  const menu = [canCut(m) && act('lessons', 'Lezioni'), nf && act('figs', 'Grafici'), !job && !toRead(m) && m.kind !== 'pacchetto' && act('analyze', 'Prepara di nuovo'), !job && act('delMat', 'Elimina')].filter(Boolean).join('');
+  return `<li class="mat"><div><b>${esc(m.name)}</b><span class="small mute">${[size, nl && plural(nl, 'lezione', 'lezioni'), nf && m.kind !== 'immagini' && plural(nf, 'grafico', 'grafici'), stat].filter(Boolean).join(', ')}</span></div>
+      <div class="row">${main}${menu ? `<details class="more"><summary class="btn sm" aria-label="Altro per ${esc(m.name)}">Altro</summary><div class="menu">${menu}</div></details>` : ''}</div>
+      ${job ? progBar('Preparo le domande', partPct(S.job)) : ''}</li>`;
 }
-/* L'elenco: come dividerlo, ricerca e filtri; poi le sezioni con le loro schede. */
+/* Tutti gli argomenti: progressi, come dividerli, ricerca e filtri; poi le sezioni con i loro argomenti. */
 function barsHTML(s, all) {
-  const v = byLesson(s.id), find = all.length > 10 || !!S.find;  // una ricerca in corso si deve poter togliere
-  return `<div class="head"><h2>Argomenti</h2><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>
+  const v = byLesson(s.id), find = all.length > 10 || !!S.find, st = subjStats(s.id);  // una ricerca in corso si deve poter togliere
+  const facts = [st.due && `${st.due} da ripassare oggi`, st.fresh && plural(st.fresh, 'nuovo', 'nuovi'), st.gaps && `${st.gaps} con lacune`, st.figs && plural(st.figs, 'grafico', 'grafici'), st.last && `ultimo voto ${esc(gradeTxt(st.last))}`].filter(Boolean);
+  return `<div class="kpi">${ring(st.mastery, 84)}<p><b>${plural(st.n, ...NTOP)}</b>${facts.length ? '<br>' + facts.join(', ') : ''}</p></div>
     ${all.length && (v.can || find) ? `<div class="tools">${viewSeg(v)}${find ? `<label class="sr" for="sj-find">Cerca tra gli argomenti</label><input type="text" id="sj-find" class="find" autocomplete="off" placeholder="Cerca un argomento…" value="${esc(S.find)}">` : ''}</div>` : ''}`;
 }
-const tfHTML = all => all.length ? `<div class="tf" role="group" aria-label="Filtro">${Object.entries(TF).map(([k, x]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${x[0]} (${all.filter(x[1]).length})</button>`).join('')}</div>` : '';
+const tfHTML = all => { const xs = Object.entries(TF).map(([k, x]) => [k, x[0], all.filter(x[1]).length]).filter(([k, , n]) => n || k === S.tf); return xs.length > 1 ? `<div class="tf" role="group" aria-label="Filtro">${xs.map(([k, name, n]) => `<button type="button" data-act="tf" data-k="${k}" aria-pressed="${S.tf === k}">${name} (${n})</button>`).join('')}</div>` : ''; };
 function sections(s, all) {  // le sezioni da mostrare, con le schede che passano filtro e ricerca, e se sono aperte
   const f = plain(S.find.trim()), hit = (t, name) => !f || plain([t.title, name, groupOf(t), ...(t.points || [])].join(' ')).includes(f);
   const gs = divided(s.id, all).map(g => ({...g, all: g.ts, ts: g.ts.filter((TF[S.tf] || TF.all)[1]).filter(t => hit(t, g.name))})).filter(g => g.ts.length);
@@ -2895,54 +3011,67 @@ function sections(s, all) {  // le sezioni da mostrare, con le schede che passan
 const refold = () => { S.found = {}; S.auto = {}; };
 const folds = () => S.view === 'setup' ? S.cfg.find.trim() ? S.found : S.tree[S.cfg.subjectId].g : S.find.trim() ? S.found : S.secs[S.subj] ||= {};  // aperte o chiuse a mano; mentre si cerca, fino alla prossima lettera
 const foldBtn = gs => gs.length > 1 ? `<button class="linkbtn fold" type="button" id="fold-${S.view}" data-act="fold" data-k="${gs.some(g => g.open) ? 0 : 1}">${gs.some(g => g.open) ? 'Chiudi tutte' : 'Apri tutte'}</button>` : '';
+const topRows = (ts, all, les) => `<ul class="topics">${ts.map(t => sheetHTML(t, all, les)).join('')}</ul>`;
+/* Una sezione: una lezione o un capitolo. Aperta mostra i suoi argomenti e come interrogarsi solo su quelli. */
+function secHTML(s, g, i, all, les, full) {  // full: con quanti ne sono rimasti dopo i filtri, e la padronanza
+  const k = esc(g.key), n = g.ts.length, own = !les && s.groups?.[g.all[0].id], {mastery} = tally(g.all);
+  return `<section class="sec"><h2><button class="gt" type="button" data-act="sec" data-k="${k}" aria-expanded="${g.open}"><span><b>${esc(g.name)}</b>${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}
+      <small>${full && n < g.all.length ? `${n} di ` : ''}${countLine(g.all, s)}</small></span>${full && g.all.some(t => t.attempts) ? `${barHTML(mastery)}<span class="pc">${mastery}%</span>` : ''}</button></h2>
+    ${g.open ? `<div class="gb"><div class="row"><button class="btn sm" type="button" data-act="quickSec" data-k="${k}">Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>${own ? `<button class="linkbtn" type="button" id="gn-${i}" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>${topRows(g.ts, all, les)}</div>` : ''}</section>`;
+}
+/* Di tutti i giorni: le sezioni chiuse; se gli argomenti sono pochi, direttamente loro. */
+function dayHTML(s, all) {
+  const les = byLesson(s.id).on; if (all.length <= FEW_LIST) return topRows(all, all, les);
+  const hand = S.secs[s.id] ||= {}, gs = divided(s.id, all).map(g => ({...g, all: g.ts, open: !!hand[g.key]})), some = gs.length > FEW_SECS && S.allSecs !== s.id ? gs.slice(0, FEW_SECS - 1) : gs;
+  return `${les ? '' : groupNote(s.id)}<div class="secs">${some.map((g, i) => secHTML(s, g, i, all, les)).join('')}</div>${some.length < gs.length ? link(`Vedi tutte (${gs.length})`, 'secsAll') : ''}`;
+}
 function listHTML(s, all) {
-  if (!all.length) return `<div class="empty"><p>Ancora nessun argomento. Ricavali dal materiale caricato oppure incolla l'elenco del programma d'esame.</p><button class="btn" type="button" data-act="addTop">Argomenti dal programma</button></div>`;
-  const les = byLesson(s.id).on, gs = sections(s, all), word = sheetWord(s);
-  const own = g => !les && s.groups?.[g.all[0].id], bare = gs.length === 1 && !les && !own(gs[0]);  // una sezione sola senza un nome suo: niente titolo
+  const les = byLesson(s.id).on, gs = sections(s, all), bare = gs.length === 1 && !les && !s.groups?.[gs[0].all[0].id];  // una sezione sola senza un nome suo: niente titolo
   return `${les ? '' : groupNote(s.id)}${foldBtn(gs) ? `<p class="folds">${foldBtn(gs)}</p>` : ''}
-  <div class="secs">${gs.map((g, i) => {
-    const {mastery, due} = tally(g.all), n = g.ts.length, k = esc(g.key), rows = `<ul class="topics">${g.ts.map(t => sheetHTML(t, all, les)).join('')}</ul>`;
-    if (bare) return rows;
-    return `<section class="sec"><div class="gh"><h3><button class="gt" type="button" data-act="sec" data-k="${k}" aria-expanded="${g.open}"><span><b>${esc(g.name)}</b>${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}
-      <small>${n < g.all.length ? `${n} di ` : ''}${plural(g.all.length, ...word)}${due ? ` · ${due} da ripassare` : ''}</small></span>${barHTML(mastery)}<span class="pc">${g.all.some(t => t.attempts) ? mastery + '%' : '—'}</span></button></h3>
-      ${les ? `<button class="btn sm line" type="button" data-act="quickSec" data-k="${k}"${aiReady() ? '' : ' disabled'}>Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>` : own(g) ? `<button class="linkbtn" type="button" id="gn-${i}" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>
-      ${g.open ? rows : ''}</section>`;
-  }).join('')}</div>
+  <div class="secs">${bare ? topRows(gs[0].ts, all, les) : gs.map((g, i) => secHTML(s, g, i, all, les, true)).join('')}</div>
   ${gs.length ? '' : `<p class="mute">Nessun argomento ${S.find.trim() ? 'con queste parole' : 'in questo filtro'}.</p>`}`;
 }
 function sheetHTML(t, all, les) {
-  const open = S.open.has(t.id), figs = topicFigs(t), matName = id => S.materials.get(id)?.name, also = les ? alsoIn(t) : '';
+  const open = S.open.has(t.id), figs = topicFigs(t), matName = id => S.materials.get(id)?.name, also = les ? alsoIn(t) : '', id = idOf(t.id);
   return `<li>
-      <button class="th" type="button" data-act="toggle" data-id="${esc(t.id)}" aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${esc(status(t))}${t.last != null ? ` · ultima volta ${t.last}/100` : ''}${figs.length ? ` · ${plural(figs.length, 'grafico', 'grafici')}` : ''}${t.gaps?.length ? ` · ${t.gaps.length} lacune` : ''}${also ? ` · ${esc(also)}` : ''}</small></span>${barHTML(t.attempts ? t.mastery : 0)}<span class="pc">${t.attempts ? (t.mastery || 0) + '%' : '—'}</span></button>
+      <button class="th" type="button" data-act="toggle"${id} aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${[esc(status(t)), t.last != null && `ultima volta ${t.last}/100`, figs.length && plural(figs.length, 'grafico', 'grafici'), t.gaps?.length && plural(t.gaps.length, 'lacuna', 'lacune'), esc(also)].filter(Boolean).join(', ')}</small></span>${t.attempts ? `${barHTML(t.mastery)}<span class="pc">${t.mastery || 0}%</span>` : ''}</button>
       ${open ? `<div class="tb">
+        <div class="row"><button class="btn sm" type="button" data-act="one"${id}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain"${id}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button>
+          <details class="more"><summary class="btn sm" aria-label="Altro per ${esc(t.title)}">Altro</summary><div class="menu">${!les && all.length >= GROUP_MIN ? `<button type="button" data-act="grpMove"${id}>Sposta in un altro capitolo</button>` : ''}<button type="button" data-act="delTop"${id}>Elimina l'argomento</button></div></details></div>
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
-        ${figs.length ? `<div><h4>Grafici</h4>${figGrid(figs)}</div>` : ''}
-        ${t.gaps?.length ? `<div><h4>Lacune dall'ultima interrogazione</h4><ul class="gaps">${t.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
-        ${t.points?.length ? `<div><h4>Punti attesi</h4><ul class="pts">${t.points.map(p => `<li>${esc(p)}${t.newPoints?.includes(p) ? ' <span class="pill warn">nuovo</span>' : ''}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>${t.points.some(p => t.sources?.[p] && !t.sources[p].found) ? '<p class="small mute">«Fonte non trovata»: la frase indicata dall\'AI non è nel testo del materiale. Il punto può essere giusto, ma controllalo sulle slide o sul libro.</p>' : ''}</div>` : ''}
+        ${figs.length ? `<div><h3>Grafici</h3>${figGrid(figs)}</div>` : ''}
+        ${t.gaps?.length ? `<div><h3>Lacune dall'ultima interrogazione</h3><ul class="gaps">${t.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
+        ${t.points?.length ? `<div><h3>Punti attesi</h3><ul class="pts">${t.points.map(p => `<li>${esc(p)}${t.newPoints?.includes(p) ? ' <span class="pill warn">nuovo</span>' : ''}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>${t.points.some(p => t.sources?.[p] && !t.sources[p].found) ? '<p class="small mute">«Fonte non trovata»: la frase indicata dall\'AI non è nel testo del materiale. Il punto può essere giusto, ma controllalo sulle slide o sul libro.</p>' : ''}</div>` : ''}
         ${topicReal(t)}
-        ${t.questions?.length ? `<div><h4>Domande tipo</h4><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
-        <p class="small mute">${t.src === 'programma' ? (t.materials || []).some(matName) ? `Scheda costruita dai manuali e arricchita da «${esc(matName(t.materials.find(matName)))}».` : 'Scheda costruita dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
-        <div class="row"><button class="btn sm pri" type="button" data-act="one" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain" data-id="${esc(t.id)}"${aiReady() ? '' : ' disabled'}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button><button class="btn sm" type="button" data-act="delTop" data-id="${esc(t.id)}">Elimina argomento</button>${!les && all.length >= GROUP_MIN ? `<button class="btn sm" type="button" data-act="grpMove" data-id="${esc(t.id)}">Sposta in un altro argomento</button>` : ''}</div>
+        ${t.questions?.length ? `<div><h3>Domande tipo</h3><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+        <p class="small mute">${t.src === 'programma' ? (t.materials || []).some(matName) ? `Costruito dai manuali e arricchito da «${esc(matName(t.materials.find(matName)))}».` : 'Costruito dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
       </div>` : ''}</li>`;
 }
 /* ================================================================ preparazione: quali domande */
-const MANY_TOPS = 20, REC_TOPS = 8, QTYS = ['gruppo', 'una', 'tutte', 'mie'];  // con più schede si parte da una domanda per argomento: sessanta al primo clic sarebbero troppe
+const QTYS = ['rec', 'gruppo', 'una', 'tutte', 'mie'];
 function setupCfg() {
   const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0)), p = S.cfg || {};
   const sid = p.subjectId && S.subjects.has(p.subjectId) ? p.subjectId : S.subj && S.subjects.has(S.subj) ? S.subj : subs[0]?.id;
-  const mode = MODES[p.mode] ? p.mode : 'esame', key = sid + '|' + (mode === 'lacune');
-  const c = S.cfg = {subjectId: sid, mode, qty: QTYS.includes(p.qty) ? p.qty : 'una', auto: p.auto ?? !QTYS.includes(p.qty), only: !!p.only, n: p.n || MODES.flash.n, items: p.items || [], tops: p.tops ?? null, find: p.find || '', key,
+  const mode = MODES[p.mode] && (p.mode !== 'lacune' || gapsOf(sid)) ? p.mode : 'esame', key = sid + '|' + (mode === 'lacune');
+  const c = S.cfg = {subjectId: sid, mode, qty: QTYS.includes(p.qty) ? p.qty : 'rec', only: !!p.only, n: p.n || MODES.flash.n, items: p.items || [], tops: p.tops ?? null, find: p.find || '', key, picks: p.picks || {},
     style: p.style || S.subjects.get(sid)?.style || 'equilibrato', tier: p.tierSet ? p.tier : S.settings.tier, tierSet: !!p.tierSet, free: !!p.free};
-  if (p.key !== key) { c.items = []; c.tops = null; c.find = ''; if (c.qty === 'mie') c.auto = true; }  // altra materia, o dalle domande alle lacune: si riparte con tutto spuntato
+  if (p.key !== key) { c.items = []; c.tops = null; c.find = ''; if (c.qty === 'mie') c.qty = 'rec'; }  // altra materia, o dalle domande alle lacune: si riparte con tutto spuntato
   return c;
 }
-const setCfg = fields => { refold(); S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, auto: undefined, find: '', ...fields}; };
+const gapsOf = sid => topicsOf(sid).filter(t => t.gaps?.length).length;
+const setCfg = fields => { refold(); S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, find: '', picks: {}, ...fields}; };
+/* «Consigliate»: le stesse domande di «Interrogami», prese tra gli argomenti spuntati. */
+function realCfg(c, b = bank(c.subjectId, c.mode)) {
+  if (c.qty !== 'rec' || c.mode === 'flash') return c;
+  const q = quickCfg(c.subjectId, c.mode, null, c.tops || c.only ? chosenRows(c, b).map(r => r.t.id) : undefined);
+  return {...q, style: c.style, tier: c.tier, free: c.free, ...(c.only ? {only: true, qty: 'tutte', cap: MODES[c.mode].n, fill: 0} : {})};
+}
 /* dalla scelta automatica a quella a mano: si parte dalle domande che sarebbero uscite adesso */
-function toHand(c, b) { if (c.qty === 'mie') return; c.items = planOf(c, b).map(x => x.id + '|' + x.item); c.qty = 'mie'; c.auto = false; }
+function toHand(c, b) { if (c.qty === 'mie') return; const r = realCfg(c, b); c.items = planOf(r, b).slice(0, r.cap || undefined).map(x => x.id + '|' + x.item); c.qty = 'mie'; }
 const named = (r, g, f) => plain([r.t.title, g.name, groupOf(r.t)].join(' ')).includes(f);
 const shown = (c, b) => {
   const f = plain(c.find.trim()), st = S.tree[c.subjectId] ||= {g: {}, t: {}}, hand = f ? S.found : st.g;
-  return b.groups.map(g => ({...g, open: hand[g.key] ?? (S.auto[g.key] ??= !!f || b.rows.length <= FEW_TOPS), rows: g.rows.filter(r => !f || named(r, g, f) || r.items.some(x => plain(x.q).includes(f)))})).filter(g => g.rows.length);
+  return b.groups.map(g => ({...g, open: hand[g.key] ?? !!f, rows: g.rows.filter(r => !f || named(r, g, f) || r.items.some(x => plain(x.q).includes(f)))})).filter(g => g.rows.length);
 };
 function rowState(r, c, on) {  // [scelte, disponibili] di una scheda
   const xs = c.mode === 'flash' ? [1] : usable(r, c), n = xs.length;
@@ -2959,9 +3088,9 @@ function treeHTML(c, b) {
   const row = (r, g) => {
     const s = rowState(r, c, on), id = esc(r.t.id), open = c.mode !== 'flash' && r.items.length > 0 && (st.t[r.t.id] ?? !!(f && !named(r, g, f)));
     const xs = c.only ? r.items.filter(x => x.k === 'vera') : r.items, nv = r.items.filter(x => x.k === 'vera').length;
-    const sub = c.mode === 'flash' ? '' : !r.items.length ? 'la domanda la sceglie il docente' : c.only && !nv ? "nessuna domanda d'esame" : (hand && s[0] ? `<b>${s[0]} di ${xs.length} ${s[0] === 1 ? 'scelta' : 'scelte'}</b>` : plural(xs.length, ...what)) + (nv && !c.only ? ` · ${nv} d'esame` : '');
-    return `<li><div class="tr"><label for="t-${id}">${box('t-' + id, `data-top="${id}"`, s)}<span>${esc(r.t.title)}<small>${[sub, r.t.attempts ? (r.t.mastery || 0) + '%' : 'mai interrogato', les && esc(alsoIn(r.t))].filter(Boolean).join(' · ')}</small></span></label>
-      ${s[1] ? `<button class="linkbtn" type="button" id="so-${id}" data-act="soloT" data-id="${id}" aria-label="Solo questo: ${esc(r.t.title)}">Solo questo</button>` : ''}
+    const sub = c.mode === 'flash' ? '' : !r.items.length ? 'la domanda la sceglie il docente' : c.only && !nv ? "nessuna domanda d'esame" : (hand && s[0] ? `<b>${s[0]} di ${xs.length} ${s[0] === 1 ? 'scelta' : 'scelte'}</b>` : plural(xs.length, ...what)) + (nv && !c.only ? `, ${nv} d'esame` : '');
+    return `<li><div class="tr"><label for="t-${id}">${box('t-' + id, `data-top="${id}"`, s)}<span>${esc(r.t.title)}<small>${[sub, r.t.attempts ? (r.t.mastery || 0) + '%' : 'nuovo', les && esc(alsoIn(r.t))].filter(Boolean).join(', ')}</small></span></label>
+      ${s[1] && open ? `<button class="linkbtn" type="button" id="so-${id}" data-act="soloT" data-id="${id}" aria-label="Solo questo: ${esc(r.t.title)}">Solo questo</button>` : ''}
       ${c.mode !== 'flash' && xs.length ? `<button class="exp" type="button" id="ex-${id}" data-act="expT" data-id="${id}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Vedi'} le domande di ${esc(r.t.title)}"></button>` : ''}</div>
       ${open && xs.length ? `<ul class="tq">${xs.map((x, i) => {
         const k = pickKey(r, x), qid = `q-${id}-${i}`, text = `<span>${esc(x.q)}${QTAG[x.k] ? ` <em class="pill${x.k === 'vera' ? ' vera' : ''}">${QTAG[x.k]}</em>` : ''}${x.asked ? ' <em class="mute">già fatta</em>' : ''}</span>`;
@@ -2970,79 +3099,79 @@ function treeHTML(c, b) {
       }).join('')}</ul>` : ''}</li>`;
   };
   const every = gs.flatMap(g => g.rows), sumAll = total(every);
-  return `<div class="tr all"><label for="su-all">${box('su-all', '', sumAll)}<span>${f ? 'Tutti quelli trovati' : 'Tutti'}<small>${hand ? `${sumAll[0]} di ${plural(sumAll[1], ...what)}` : `${nOn(every)} di ${plural(every.length, 'sottoargomento', 'sottoargomenti')}`}</small></span></label>${foldBtn(gs)}</div>
+  return `<div class="tr all"><label for="su-all">${box('su-all', '', sumAll)}<span>${f ? 'Tutti quelli trovati' : 'Tutti'}<small>${hand ? `${sumAll[0]} di ${plural(sumAll[1], ...what)}` : `${nOn(every)} di ${plural(every.length, ...NTOP)}`}</small></span></label>${foldBtn(gs)}</div>
   <ul class="tree">${gs.map((g, i) => {
     const rows = `<ul>${g.rows.map(r => row(r, g)).join('')}</ul>`; if (flat) return `<li class="flat">${rows}</li>`;
     const sum = total(g.rows), {open} = g, k = esc(g.key), nq = g.rows.reduce((a, r) => a + (c.only ? r.items.filter(x => x.k === 'vera') : r.items).length, 0);
     const on1 = nOn(g.rows);
-    return `<li class="tg"><div class="tr"><label for="g-${i}">${box('g-' + i, `data-grp="${k}"`, sum)}<span>${les ? '' : '<em class="lv">Argomento</em>'}<b>${esc(g.name)}${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}</b><small>${plural(g.rows.length, 'sottoargomento', 'sottoargomenti')}${c.mode === 'flash' ? '' : ' · ' + plural(nq, ...what)}${sum[0] && sum[0] < sum[1] ? ` · ${hand ? plural(sum[0], 'scelta', 'scelte') : `${on1} ${on1 === 1 ? 'spuntato' : 'spuntati'}`}` : ''}</small></span></label>
-      ${hand ? `<button class="linkbtn" type="button" id="u1-${i}" data-act="oneG" data-k="${k}" aria-label="Una a caso per ogni sottoargomento di ${esc(g.name)}">Una per ognuno</button>` : ''}
-      <button class="linkbtn" type="button" id="sg-${i}" data-act="soloG" data-k="${k}" aria-label="Solo questo: ${esc(g.name)}">Solo questo</button>
+    return `<li class="tg"><div class="tr"><label for="g-${i}">${box('g-' + i, `data-grp="${k}"`, sum)}<span><b>${esc(g.name)}${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}</b><small>${[plural(g.rows.length, ...NTOP), c.mode !== 'flash' && plural(nq, ...what), sum[0] && sum[0] < sum[1] && (hand ? plural(sum[0], 'scelta', 'scelte') : `${on1} ${on1 === 1 ? 'spuntato' : 'spuntati'}`)].filter(Boolean).join(', ')}</small></span></label>
+      ${hand && open ? `<button class="linkbtn" type="button" id="u1-${i}" data-act="oneG" data-k="${k}" aria-label="Una a caso per ogni argomento di ${esc(g.name)}">Una per ognuno</button>` : ''}
+      ${open ? `<button class="linkbtn" type="button" id="sg-${i}" data-act="soloG" data-k="${k}" aria-label="Solo questo: ${esc(g.name)}">Solo questo</button>` : ''}
       <button class="exp" type="button" id="eg-${i}" data-act="expG" data-k="${k}" aria-expanded="${open}" aria-label="${open ? 'Chiudi' : 'Apri'} ${esc(g.name)}"></button></div>${open ? rows : ''}</li>`;
   }).join('')}</ul>`;
 }
+/* La barra in fondo: quante domande, quanto dura, «Inizia». */
 function sumHTML(c, b) {
-  const m = MODES[c.mode], subj = S.subjects.get(c.subjectId), flash = c.mode === 'flash', rows = chosenRows(c, b), plan = flash ? [] : planOf(c, b);
-  const base = flash ? (rows.length ? c.n : 0) : plan.length, n = base + (base && c.mode === 'esame' && c.free ? 1 : 0), min = Math.max(1, Math.round(n * m.min));
-  const tops = flash ? rows.map(r => r.t) : [...new Set(plan.map(x => x.id))].map(id => S.topics.get(id)), nv = plan.filter(x => x.k === 'vera').length, nfig = tops.reduce((a, t) => a + topicFigs(t).length, 0);
-  const time = min < 60 ? plural(min, 'minuto', 'minuti') : `${plural(Math.floor(min / 60), 'ora', 'ore')}${min % 60 >= 5 ? ` e ${min % 60} minuti` : ''}`;
-  const tip = !base ? 'Spunta almeno una domanda.' : c.mode === 'esame' && n < MIN_GRADED ? `Con meno di ${MIN_GRADED} domande l'esame non dà la fascia di voto.`
-    : min > 75 ? 'È lunga: puoi chiudere quando vuoi e riprenderla dalla pagina Materie, oppure terminare prima e avere il verbale.' : '';
-  return `<h2>${esc(subj?.name || '')}</h2>
-    <p class="su-big"><b id="su-n">${n}</b><span>${n === 1 ? 'domanda' : 'domande'}<small>${n ? 'circa ' + time : ''}</small></span></p>
-    <button class="btn light go" type="button" id="su-go" data-act="start"${base && aiReady() ? '' : ' disabled'}><span>Inizia<span class="wide"> l'interrogazione</span></span></button>
-    ${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}${aiReady() ? '' : '<p class="small">Collega prima un\'AI dalle Impostazioni.</p>'}
-    <dl><dt>Modalità</dt><dd>${esc(m.name)}</dd>${flash || b.gaps ? '' : `<dt>Domande d'esame</dt><dd id="su-real">${nv ? `${nv} su ${plan.length}` : 'nessuna'}</dd>`}<dt>Sottoargomenti</dt><dd id="su-tops">${tops.length}${nfig ? ` (${plural(nfig, 'grafico', 'grafici')})` : ''}</dd><dt>Docente</dt><dd>${esc((STYLES[c.style] || STYLES.equilibrato)[0])}</dd><dt>AI</dt><dd>${aiReady() ? esc(aiName()) : 'non collegata'}</dd><dt>Voce</dt><dd>${S.settings.tts && (synth || voiceChain().length) ? (voiceChain().length ? esc(nowVoice()) : 'quella del browser <button class="linkbtn" type="button" data-act="voiceHelp">Metti una voce naturale</button>') : 'solo testo'}</dd><dt>Risposte</dt><dd>${SR ? 'a voce o scritte' : 'scritte (dettatura: usa Chrome)'}</dd></dl>`;
+  const base = c.mode === 'flash' ? chosenRows(c, b).length && c.n : c.qty === 'rec' ? makePlan(realCfg(c, b)).length : planOf(c, b).length, n = base + (base && c.mode === 'esame' && c.free ? 1 : 0), min = n * MODES[c.mode].min;
+  const tip = !base ? 'Spunta almeno una domanda.' : c.mode === 'esame' && n < MIN_GRADED ? `Con meno di ${MIN_GRADED} domande l'esame non dà il voto.`
+    : min > 75 ? 'È lunga: puoi fermarti quando vuoi e riprenderla, oppure finire prima e avere il verbale.' : '';
+  return `${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}<p class="su-big"><b id="su-n">${n}</b> ${n === 1 ? 'domanda' : 'domande'}${n ? `<small>circa ${timeTxt(min)}</small>` : ''}</p>
+    <button class="btn pri go" type="button" id="su-go" data-act="start"${base ? '' : ' disabled aria-describedby="su-tip"'}>Inizia</button>`;
+}
+/* Che cosa c'è adesso, scritto accanto al nome di ogni voce. */
+function topsVal(c, b) {
+  const all = b.rows.length, on = chosenRows(c, b).length, v = c.qty === 'mie' && c.mode !== 'flash' ? 'Domande scelte da te' : on === all ? 'Tutti' : `${on} di ${all}`;
+  return c.mode === 'esame' && c.free ? `A piacere, poi ${v[0].toLowerCase()}${v.slice(1)}` : v;
 }
 const drawSetup = () => steady($('#v-setup'), fillSetup);
 function fillSetup() {  // elenco e riepilogo: si ridisegnano da soli mentre si cerca, senza perdere il cursore
   const c = S.cfg, b = bank(c.subjectId, c.mode);
-  $('#su-tree').innerHTML = b.rows.length ? (b.view.on ? '' : groupNote(c.subjectId)) + treeHTML(c, b) : '<p class="mute">Questa materia non ha ancora argomenti: aggiungi materiale o il programma.</p>';
+  $('#su-tree').innerHTML = b.rows.length ? (b.view.on ? '' : groupNote(c.subjectId)) + treeHTML(c, b) : '';
   $$('#su-tree [data-ind]').forEach(x => { x.indeterminate = true; });
-  $('#su-sum').innerHTML = sumHTML(c, b);
+  $('#su-sum').innerHTML = sumHTML(c, b); $('#pv-tops').textContent = topsVal(c, b);
 }
 function renderSetup(force) {
   const el = $('#v-setup');
   if (!force && busyField('setup')) return;
-  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico…</p></div></div>'; return; }
-  const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
-  if (!subs.length) { el.innerHTML = '<div class="band"><div class="wrap"><h1>Nuova interrogazione</h1><p style="margin:12px 0 18px">Prima crea una materia e aggiungi il materiale.</p><button class="btn pri" type="button" data-go="home">Vai alle materie</button></div></div>'; return; }
-  const c = setupCfg(), b = bank(c.subjectId, c.mode), many = b.groups.length > 1, grp = b.view.on ? 'lezione' : 'argomento';
+  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Un momento…</p></div></div>'; return; }
+  const c = setupCfg(), s = S.subjects.get(c.subjectId), b = s && bank(c.subjectId, c.mode);
+  if (!b?.rows.length) {  // niente da chiedere: si torna dove si caricano i file
+    el.innerHTML = `<section class="band"><div class="wrap">${s ? backTo(s.name, 'open', idOf(s.id)) : backTo('Materie', 'home')}<h1 tabindex="-1">Prima servono le lezioni</h1><p class="lead">Le domande vengono dalle tue slide.</p><div class="row"><button class="btn pri" type="button" data-act="${s ? 'open' : 'home'}"${s ? idOf(s.id) : ''}>Aggiungi lezioni</button></div></div></section>`; return;
+  }
+  const many = b.groups.length > 1, grp = b.view.on ? 'lezione' : 'capitolo', flash = c.mode === 'flash', gaps = gapsOf(c.subjectId);
   queueMicrotask(() => groupSync(c.subjectId));
-  if (c.auto) c.qty = many && b.rows.length > MANY_TOPS ? 'gruppo' : 'una'; else if (c.qty === 'gruppo' && !many) c.qty = 'una';
+  if (c.qty === 'gruppo' && !many) c.qty = 'rec';
   if (!b.nReal) c.only = false;  // qui la casella «Solo domande d'esame» non c'è: accesa da prima lascerebbe l'elenco vuoto
-  const flash = c.mode === 'flash', nAll = planOf({...c, qty: 'tutte', tops: null}, b).length;
-  const noGaps = c.mode === 'lacune' && !b.gaps, one = `Una ${b.gaps ? 'lacuna' : 'domanda'} a caso per ogni ${c.qty === 'gruppo' ? grp : 'sottoargomento'}`;
-  // le regole di pickOne, planOf, planFlash e mix: se cambiano quelle, cambia anche qui
-  const rule = flash ? ['Domande brevi a caso, dai punti e dai grafici dei sottoargomenti spuntati.', '']
-    : c.qty === 'tutte' ? [`Tutte le ${b.gaps ? 'lacune' : 'domande'} dei sottoargomenti spuntati, una volta sola.`, c.mode === 'esame' ? 'In Esame arrivano in ordine sparso.' : '']
-    : c.qty === 'mie' ? [`Solo le ${b.gaps ? 'lacune' : 'domande'} che spunti tu.`, `Apri un sottoargomento per vederle.`]
-    : b.gaps ? [one + '.', ''] : [one + ', prima quelle mai fatte.', `${b.nReal && !c.only ? "Tra le mai fatte, per prime quelle d'esame. " : ''}Se le hai già fatte tutte, torna quella fatta da più tempo.`];
+  const nAll = planOf({...c, qty: 'tutte', tops: null}, b).length, nRec = makePlan(realCfg({...c, qty: 'rec'}, b)).length, thing = b.gaps ? 'lacuna' : 'domanda', things = b.gaps ? 'lacune' : 'domande';
+  // le regole di recommend, pickOne, planOf, planFlash e mix: se cambiano quelle, cambia anche qui
+  const rule = flash ? 'Domande brevi, dai punti e dai grafici degli argomenti spuntati.' : c.qty === 'rec' ? (b.gaps ? 'Le lacune degli argomenti che sai meno.' : 'Prima quello che sai meno e i ripassi di oggi.')
+    : c.qty === 'tutte' ? `Tutte le ${things} degli argomenti spuntati, una volta sola.` : c.qty === 'mie' ? `Solo le ${things} che spunti tu. Apri un argomento per vederle.`
+    : `Una ${thing} a caso per ogni ${c.qty === 'gruppo' ? grp : 'argomento'}${b.gaps ? '' : ', prima quelle mai fatte'}.`;
   const seg = (label, act, cur, xs) => `<div class="seg2" role="group" aria-label="${label}">${xs.map(([k, v, id]) => `<button type="button" id="${id}" data-act="${act}" data-k="${k}" aria-pressed="${String(cur) === String(k)}">${v}</button>`).join('')}</div>`;
+  const pick = (k, name, val, body) => `<details class="pick" data-pick="${k}"${c.picks[k] ? ' open' : ''}><summary><b>${name}</b> <span id="pv-${k}">${val}</span></summary><div class="pb">${body}</div></details>`;
+  const sub = k => k !== 'lacune' ? esc(MODES[k].sub) : gaps ? `${plural(gaps, ...NTOP)} da riprendere` : "Niente da riprendere: prima fai un'interrogazione";
   steady(el, () => { el.innerHTML = `<section class="band"><div class="wrap setup"><div>
-    <h1>Nuova interrogazione</h1>
-    <label class="lbl" for="su-subj">Materia</label>
-    <select id="su-subj">${subs.map(s => `<option value="${esc(s.id)}"${s.id === c.subjectId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
-    <p class="lbl">Modalità</p>
-    <div class="modes">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="mode" id="md-${k}" data-act="mode" data-k="${k}" aria-pressed="${c.mode === k}"><b>${esc(v.name)}</b><span>${esc(v.sub)}</span></button>`).join('')}</div>
-    ${noGaps ? "<p class=\"small mute\" style=\"margin-top:8px\">Nessuna lacuna registrata in questa materia: prima fai un'interrogazione. Intanto scegli tra le domande normali.</p>" : ''}
-    <h2 class="lbl qh">${b.gaps ? 'Lacune da riprendere' : 'Domande'}</h2>
-    ${flash ? seg('Numero di domande', 'nq', c.n, [8, 12, 16, 20, 30, 40].map(n => [n, n, 'nn-' + n]))
-      : seg('Quali domande', 'qty', c.qty, [...(many ? [['gruppo', 'Una per ' + grp, 'qt-gruppo']] : []), ['una', 'Una per sottoargomento', 'qt-una'], ['tutte', `Tutte (${nAll})`, 'qt-tutte'], ['mie', 'Le scelgo io', 'qt-mie']])}
-    <p class="rule" id="su-why"><b>${rule[0]}</b> ${rule[1]}</p>
-    ${b.rows.length ? `<div class="tools">${viewSeg(b.view)}${b.gaps ? '' : `<button class="btn sm" type="button" id="tl-rec" data-act="topsRec">Consigliati oggi</button>`}
+    ${backTo(s.name, 'open', idOf(s.id))}<h1 tabindex="-1">Come vuoi farla?</h1>
+    <div class="modes" role="group" aria-label="Modalità">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="mode" id="md-${k}" data-act="mode" data-k="${k}" aria-pressed="${c.mode === k}"${k === 'lacune' && !gaps ? ' disabled' : ''}><b>${esc(v.name)}</b> <span>${sub(k)}</span></button>`).join('')}</div>
+    <div class="picks">${pick('tops', b.gaps ? 'Lacune' : 'Argomenti', '', `
+      ${flash ? seg('Numero di domande', 'nq', c.n, [8, 12, 16, 20, 30, 40].map(n => [n, n, 'nn-' + n]))
+      : seg('Quali domande', 'qty', c.qty, [['rec', `${nRec} consigliate`, 'qt-rec'], ...(many ? [['gruppo', 'Una per ' + grp, 'qt-gruppo']] : []), ['una', 'Una per argomento', 'qt-una'], ['tutte', `Tutte (${nAll})`, 'qt-tutte'], ['mie', 'Le scelgo io', 'qt-mie']])}
+      <p class="rule small" id="su-why">${rule}</p>
+      <div class="tools">${viewSeg(b.view)}
       ${!flash && b.nReal ? `<label class="check"><input type="checkbox" id="su-only"${c.only ? ' checked' : ''}> Solo domande d'esame (${b.nReal})</label>` : ''}
-      ${b.rows.length > 10 || c.find ? `<label class="sr" for="su-find">Cerca tra argomenti e domande</label><input type="text" id="su-find" class="find" autocomplete="off" placeholder="Cerca…" value="${esc(c.find)}">` : ''}</div>` : ''}
-    <div id="su-tree"></div>
-    ${c.mode === 'esame' ? `<p class="lbl">Prima domanda</p>${seg('Prima domanda', 'free', c.free ? 1 : 0, [[0, 'Una di queste', 'fr-0'], [1, 'Argomento a piacere, poi queste', 'fr-1']])}` : ''}
-    <p class="lbl">Docente</p>${seg('Docente', 'style', c.style, Object.entries(STYLES).map(([k, v]) => [k, v[0], 'sy-' + k]))}
-    <p class="lbl">Ritmo</p>${seg('Ritmo', 'tier', c.tier === 'default' ? 'default' : 'quick', [['quick', 'Rapido', 'ti-quick'], ['default', 'Accurato', 'ti-default']])}
-    <p class="small mute" style="margin-top:8px">Rapido risponde subito, come una conversazione. Accurato ragiona prima di ogni battuta: più lento, giudizi più fini.</p>
+      ${b.rows.length > 10 || c.find ? `<label class="sr" for="su-find">Cerca tra argomenti e domande</label><input type="text" id="su-find" class="find" autocomplete="off" placeholder="Cerca…" value="${esc(c.find)}">` : ''}
+      ${c.mode === 'esame' ? `<label class="check"><input type="checkbox" id="su-free"${c.free ? ' checked' : ''}> Comincio io, con un argomento a piacere</label>` : ''}</div>
+      <div id="su-tree"></div>`)}
+    ${pick('prof', 'Docente', esc((STYLES[c.style] || STYLES.equilibrato)[0]) + (c.tier === 'default' ? ', accurato' : ''), `
+      ${seg('Docente', 'style', c.style, Object.entries(STYLES).map(([k, v]) => [k, v[0], 'sy-' + k]))}
+      ${seg('Ritmo', 'tier', c.tier === 'default' ? 'default' : 'quick', [['quick', 'Rapido', 'ti-quick'], ['default', 'Accurato', 'ti-default']])}
+      <p class="small mute">Rapido risponde subito. Accurato ragiona prima di ogni battuta: più lento, giudizi più fini.</p>
+      <p class="small">${S.settings.tts ? `Parla ${esc(nowVoice())}.` : 'La voce è spenta.'} ${link('Cambia voce', 'voiceHelp')}</p>`)}</div>
   </div><aside class="ssum wine" id="su-sum" aria-label="Riepilogo"></aside></div></section>`; fillSetup(); });
 }
 /* spunta o toglie una scheda, una lezione, un argomento o una domanda */
 function tick(rows, on) {
-  const c = S.cfg, b = bank(c.subjectId, c.mode), ids = new Set(rows.map(r => r.t.id)); c.auto = false;
+  const c = S.cfg, b = bank(c.subjectId, c.mode), ids = new Set(rows.map(r => r.t.id));
   if (c.qty === 'mie' && c.mode !== 'flash') { const keys = b.rows.filter(r => ids.has(r.t.id)).flatMap(r => usable(r, c).map(x => pickKey(r, x))), has = new Set(c.items); keys.forEach(k => on ? has.add(k) : has.delete(k)); c.items = [...has]; }
   else { const has = new Set(c.tops || b.rows.map(r => r.t.id)); ids.forEach(id => on ? has.add(id) : has.delete(id)); c.tops = b.rows.every(r => has.has(r.t.id)) ? null : [...has]; }
   renderSetup(true);
@@ -3081,12 +3210,12 @@ function updSession() {
   $('#ss-wait').textContent = s.slow && !s.streaming && (st === 'thinking' || st === 'report') ? `Ci mette più del solito. Se non risponde, ${readyAIs().length > 1 ? "passo da solo a un'altra AI" : 'te lo dico tra poco'}.` : '';
   if (st !== 'error' && st !== 'repfail') fullStop('session');
   fullDraw();
-  $('#ss-err').hidden = !(st === 'error' || st === 'repfail') || FULL.has('session');
-  $('#ss-err span').textContent = s.err || '';
-  $('#ss-retry').textContent = st === 'repfail' ? 'Riprova la valutazione' : 'Riprova';
+  const bad = st === 'error' || st === 'repfail', other = bad ? otherAI() : null, spent = s.day && !!other;  // finite per oggi: riprovare non serve, serve un'altra AI
+  $('#ss-err').hidden = !bad || FULL.has('session');
+  $('#ss-err span').textContent = (s.err || '') + (s.day && s.items.length ? ' Quando riapri, riprendi da qui.' : '');
+  $('#ss-retry').textContent = st === 'repfail' ? 'Riprova la valutazione' : 'Riprova'; $('#ss-retry').hidden = spent;
   $('#ss-quit').hidden = st !== 'repfail';
-  const other = st === 'error' || st === 'repfail' ? otherAI() : null;
-  $('#ss-other').hidden = !other; $('#ss-other').textContent = other?.label || ''; $('#ss-other').dataset.go2 = other?.go || '';
+  $('#ss-other').hidden = !other; $('#ss-other').textContent = other?.label || ''; $('#ss-other').dataset.go2 = other?.go || ''; $('#ss-other').className = spent ? 'btn sm pri' : 'linkbtn';
   $('#ss-end').disabled = st === 'report';
   $('#ss-voice').hidden = $('#ss-vc').hidden = !synth && !voiceChain().length;
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
@@ -3125,24 +3254,26 @@ function renderReport() {
   const title = hasGrade ? (r.lode ? 'Trenta e lode' : pass ? 'Esame superato' : 'Esame non superato')
     : d.mode === 'esame' ? 'Esame senza voto' : `${m.name}: fatto`;
   const why = !hasGrade && d.mode === 'esame' ? `<p class="small">Per una fascia di voto servono almeno ${MIN_GRADED} risposte: ne hai date ${answers}.</p>` : '';
-  const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length} · ` : '';
+  const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length}, ` : '';
   const lac = r.args.filter(a => a.gaps.length && S.topics.has(a.topicId));
   const L = xs => xs.map(x => `<li>${esc(x)}</li>`).join('');
   // cosa succede dopo: il prossimo ripasso degli argomenti di questa interrogazione (lo ricorda la home).
   // Solo nel verbale appena scritto: in un verbale vecchio le date sarebbero quelle di interrogazioni successive.
   const dues = S.repFresh === d.id ? r.args.map(a => S.topics.get(a.topicId)?.due).filter(Boolean).sort() : [];
   const nd = dues.length ? dues.filter(x => x === dues[0]).length : 0, dd = dues.length ? dayDiff(today(), dues[0]) : 0;
-  const nextLine = dues.length ? `<p class="small next">Prossimo ripasso: ${plural(nd, 'argomento', 'argomenti')} ${dd <= 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} giorni`}. Te lo ricorda la home.</p>` : '';
+  const nextLine = dues.length ? `<p class="small next">Prossimo ripasso: ${plural(nd, 'argomento', 'argomenti')} ${dd <= 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} giorni`}. Te lo ricordo io.</p>` : '';
   el.innerHTML = `<section class="band wine"><div class="wrap rh">
     ${hasGrade ? `<div class="stamp${pass ? '' : ' fail'}"><b class="${r.lode ? '' : 'band'}">${r.lode ? '30' : pass ? esc(bandOf(r)) : '&lt;18'}</b><span>${r.lode ? 'e lode' : pass ? 'fascia di voto' : 'non superato'}</span></div>` : ''}
-    <div><p class="small">${esc(d.subjectName)} · ${esc(m.name)} · ${fdate(d.at)} · ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')} · ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
-    <h1>${title}</h1>
+    <div>${S.subjects.has(d.subjectId) ? backTo(d.subjectName, 'open', idOf(d.subjectId)) : backTo('Materie', 'home')}
+    <h1 tabindex="-1">${title}</h1>
+    <p class="small">${esc(d.subjectName)}, ${esc(m.name.toLowerCase())}, ${fdate(d.at)}, ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')}, ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
     ${why}${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
     ${hasGrade && d.report2 ? (farApart(r, d.report2)
       ? `<p class="appeal" tabindex="-1" role="status"><b>Due correzioni diverse.</b> Prima correzione: ${esc(bandOf(r))}. Seconda correzione, fatta da capo: ${esc(bandOf(d.report2))}. Tienile presenti entrambe; la padronanza degli argomenti resta quella della prima.</p>${d.report2.giudizio ? `<p class="small">Seconda correzione: ${esc(d.report2.giudizio)}</p>` : ''}`
       : `<p class="appeal" tabindex="-1" role="status">Seconda correzione, fatta da capo: ${esc(bandOf(d.report2))}, in linea con la prima.</p>`) : ''}
     ${nextLine}
-    <div class="row">${lac.length ? `<button class="btn light" type="button" data-act="repGaps"${aiReady() ? '' : ' disabled'}>Ripassa subito le lacune</button>` : ''}<button class="btn line" type="button" data-act="repNew">Nuova interrogazione</button><button class="btn line" type="button" data-act="repCopy">Copia il verbale</button>${appealable(d) && !d.report2 ? `<button class="btn line" type="button" data-act="repAppeal"${aiReady() && !S.appealing ? '' : ' disabled'}>${S.appealing === d.id ? 'Seconda correzione in corso…' : "Non sono d'accordo"}</button>` : ''}</div></div>
+    <div class="sf">${lac.length ? big('Ripassa subito le lacune', plural(Math.min(lac.length, 5), ...NTOP), 'repGaps') : S.subjects.has(d.subjectId) ? big("Un'altra interrogazione", QUICK_SUB, 'quick', idOf(d.subjectId)) : ''}
+    <p class="links">${S.subjects.has(d.subjectId) ? link(lac.length ? 'Nuova interrogazione' : 'Scegli tu le domande', 'repNew') : ''}${link('Copia il verbale', 'repCopy')}${S.appealing === d.id ? '<span role="status">Seconda correzione in corso…</span>' : appealable(d) && !d.report2 ? link("Non sono d'accordo", 'repAppeal') : ''}</p></div></div>
   </div></section>
   ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${esc(a.score)}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
   ${r.forza.length || r.ripasso.length ? `<section class="band pinkband"><div class="wrap cols">${r.forza.length ? `<div><h2>Punti di forza</h2><ul>${L(r.forza)}</ul></div>` : ''}${r.ripasso.length ? `<div><h2>Da ripassare</h2><ol>${L(r.ripasso)}</ol></div>` : ''}</div></section>` : ''}
@@ -3152,13 +3283,19 @@ function renderReport() {
 }
 function renderHistory() {
   const el = $('#v-history');
-  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Carico…</p></div></div>'; return; }
-  const ss = [...S.sessions.values()].sort((a, b) => b.at - a.at);
-  const tr = ss.filter(graded).slice(0, 14).reverse();
+  if (!S.loaded) { el.innerHTML = '<div class="band"><div class="wrap"><p class="mute">Un momento…</p></div></div>'; return; }
+  const ss = [...S.sessions.values()].sort((a, b) => b.at - a.at), tr = ss.filter(graded).slice(0, 14).reverse();
+  const all = [...S.topics.values()].filter(t => S.subjects.has(t.subjectId)), done = all.filter(t => t.attempts), avg = done.length ? Math.round(done.reduce((a, t) => a + (t.mastery || 0), 0) / all.length) : 0;
+  // passato l'esame i ripassi di quella materia vanno in pausa
+  const worst = done.filter(t => !examPast(S.subjects.get(t.subjectId)) && (isDue(t) || (t.mastery || 0) < 60)).sort((a, b) => isDue(b) - isDue(a) || (a.mastery || 0) - (b.mastery || 0)).slice(0, 8);
   el.innerHTML = `<section class="band"><div class="wrap">
-    <h1 style="font-size:clamp(30px,4vw,44px)">Storico</h1>
+    <h1 tabindex="-1">Storico e progressi</h1>
+    ${!ss.length && !done.length ? '<p>Qui trovi i verbali con voto, lacune e trascrizione, e quello che conviene ripassare. Il primo arriva dopo la prima interrogazione.</p>' : `
+    ${daysHTML()}
+    ${done.length ? `<p class="kpi">${ring(avg, 84)}<span><b>Padronanza media</b><br>${done.length} di ${plural(all.length, ...NTOP)} già provati</span></p>` : ''}
     ${tr.length > 1 ? `<div class="trend" role="img" aria-label="Andamento degli ultimi voti">${tr.map(s => { const v = s.report?.voto || 0; return `<div style="height:${Math.max(4, v / 30 * 100)}%;background:${v >= 18 ? 'var(--wine)' : 'var(--hot)'}" title="${esc(s.subjectName)}, ${fdate(s.at)}"><span>${esc(s.report.lode ? '30L' : s.report.voto < 18 ? '<18' : bandOf(s.report))}</span></div>`; }).join('')}</div>` : ''}
-    ${ss.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Materia</th><th>Modalità</th><th>Voto</th><th>Durata</th><th><span class="sr">Verbale</span></th></tr></thead><tbody>${ss.map(s => `<tr><td>${fdate(s.at)}</td><td>${esc(s.subjectName)}</td><td>${esc(MODES[s.mode]?.name || '')}</td><td><b class="${gradeCls(s)}">${esc(gradeTxt(s))}</b></td><td>${Math.max(1, Math.round(((s.end || s.at) - s.at) / 60000))} min</td><td><button class="btn sm" type="button" data-act="openRep" data-id="${esc(s.id)}">Apri il verbale</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="mute" style="margin-top:14px">Nessuna interrogazione ancora. Qui compariranno i verbali con voto, lacune e trascrizione.</p>'}
+    ${ss.length ? `<h2>Interrogazioni</h2><div class="items">${ss.map(s => item(`${esc(s.subjectName)} <em class="${gradeCls(s)}">${esc(gradeTxt(s))}</em>`, `${esc(MODES[s.mode]?.name || '')}, ${fdate(s.at)}, ${Math.max(1, Math.round(((s.end || s.at) - s.at) / 60000))} min`, 'openRep', idOf(s.id))).join('')}</div>` : ''}
+    ${worst.length ? `<h2>Da ripassare</h2><div class="items">${worst.map(t => item(esc(t.title), `${esc(S.subjects.get(t.subjectId).name)}, ${esc(status(t)[0].toLowerCase() + status(t).slice(1))}`, 'one', idOf(t.id))).join('')}</div>` : ''}`}
   </div></section>`;
 }
 /* spiegazione con i grafici */
@@ -3198,7 +3335,7 @@ async function openExplain(tid, regenerate) {
   S.explain = {tid}; stopVoice(); edWarm(true);
   go('explain');
   $('#v-explain').innerHTML = `<section class="band"><div class="wrap ex">
-    <button class="btn sm" type="button" data-act="open" data-id="${esc(subj.id)}">← ${esc(subj.name)}</button>
+    ${backTo(subj.name, 'open', idOf(subj.id))}
     <h1>${esc(t.title)}</h1>
     <p class="small mute" id="ex-state">${t.explain && !regenerate ? 'Spiegazione salvata il ' + fdate(t.explain.at) + '.' : 'Il docente prepara la spiegazione' + (figs.length ? ' guardando i grafici' : '') + '…'}</p>
     <div class="ex-body" id="ex-body"></div>
@@ -3232,18 +3369,24 @@ async function copyReport(d) {
 }
 
 /* ================================================================ azioni */
-function quick(sid, mode, ids, only) {
-  const subj = S.subjects.get(sid); if (!subj) return;
-  const m = MODES[mode] ? mode : 'esame', c = {subjectId: sid, mode: m, qty: 'una', only: false, items: [], n: MODES[m].n, style: subj.style || 'equilibrato', tier: S.settings.tier};
-  c.tops = ids || recommend(sid, m, m === 'flash' ? 6 : MODES[m].n, only);
+/* L'interrogazione consigliata: su queste schede (ids), su una parte della materia (only), o su tutta. n: quante domande. */
+function quickCfg(sid, mode, ids, only, n) {
+  const m = MODES[mode] ? mode : 'esame', k = n || MODES[m].n, c = {subjectId: sid, mode: m, qty: 'una', only: false, items: [], n: k, style: S.subjects.get(sid)?.style || 'equilibrato', tier: S.settings.tier};
+  c.tops = ids || recommend(sid, m, m === 'flash' ? 6 : k, only);
   if (m === 'lacune') { c.qty = 'tutte'; if (c.tops.length > 1) c.cap = 8; }
   else if (ids && m !== 'flash') { c.qty = 'tutte'; c.only = bank(sid, m).rows.some(r => ids.includes(r.t.id) && r.items.filter(x => x.k === 'vera').length > 1); c.fill = 2; }  // su una scheda sola: tutte le vere, o quelle pronte
-  else if (m !== 'flash') { c.fill = MODES[m].n; if (c.tops.length < c.fill) { c.qty = 'tutte'; c.cap = c.fill; } }
-  if (!c.tops.length) { note('Aggiungi prima materiale o argomenti a questa materia.', true); return; }
+  else if (m !== 'flash') { c.fill = k; if (c.tops.length < k) { c.qty = 'tutte'; c.cap = k; } }
+  return c;
+}
+function quick(sid, mode, ids, only, n) {
+  if (!S.subjects.has(sid)) return;
+  const c = quickCfg(sid, mode, ids, only, n); if (!c.tops.length) { go('subject', sid); return; }  // senza argomenti: lì c'è il passo che manca
   startSession(c);
 }
 const ACT = {
-  settings: () => modalSettings(true),
+  settings: () => modalSettings(),
+  setPane: b => { const from = S.set; S.set = b.dataset.k || ''; S.rerenderSettings?.(true); (S.set ? $('#m-title') : $(`#m-body [data-act=setPane][data-k="${from}"]`))?.focus({preventScroll: true}); },
+  micTry: () => micCheck(),
   tell: () => openTell(),
   tellClose: () => closeTell(),
   tellSave: async () => { saveFile(`segnalazione-${today()}.txt`, new Blob([await tellDraw()], {type: 'text/plain;charset=utf-8'})); $('#tl-msg').textContent = 'Salvato nella cartella Download: ora mandalo a chi vuoi.'; },
@@ -3260,8 +3403,13 @@ const ACT = {
   newsGet: () => { S.newsGot = true; schedule(); },
   // abbonamenti: un clic installa il programma ufficiale e apre l'accesso nel terminale dell'utente
   connectClaude: () => ACT.connectCli({dataset: {k: 'claude'}}),
-  connectGpt: async () => { await modalSettings(true); $('.prov[data-prov=chatgpt]')?.scrollIntoView({block: 'nearest'}); if (!S.prov?.providers?.find(p => p.name === 'chatgpt')?.ready) ACT.gptLogin(); },
-  freeAI: async () => { await modalSettings(true, true); $(SITE ? '[data-prov=openrouter]' : '#free-ai')?.scrollIntoView({block: 'start'}); },
+  connectGpt: async () => { await ACT.freeAI(); $('.prov[data-prov=chatgpt]')?.scrollIntoView({block: 'nearest'}); if (!S.prov?.providers?.find(p => p.name === 'chatgpt')?.ready) ACT.gptLogin(); },
+  // le AI da collegare, aperte dal punto in cui serve: appena una è pronta la finestra si chiude da sola (aiDone)
+  freeAI: b => {
+    const then = S.then, done = modalSettings('ai', !!b?.dataset); S.then = then; S.quickAI = true;
+    modalEnd = () => { S.quickAI = false; S.then = null; };
+    return done;
+  },
   gptLogin: async () => {
     try { await api('POST', '/api/chatgpt/login'); } catch (e) { note(e.message, true); return; }
     ACT.gptWatch();
@@ -3275,15 +3423,15 @@ const ACT = {
     while (Date.now() < until && (!S.prov || card()?.login === 'waiting')) { await sleep(2000); await refreshProviders(); S.rerenderSettings?.(); }
     S.gptWait = false; await refreshProviders(); S.rerenderSettings?.(); schedule();
     if (!card()?.ready) return;
-    note('ChatGPT collegato: puoi farti interrogare.');
+    aiDone('chatgpt');
     // l'avviso del primo uso non copre un'altra finestra aperta: in quel caso compare alla prossima apertura delle Impostazioni
-    if (card().firstUse && ($('#modal').hidden || $('#m-title')?.textContent === 'Impostazioni')) modalGptFirst();
+    if (card().firstUse && ($('#modal').hidden || inSettings())) modalGptFirst();
   },
   gptSeen: async () => { try { await api('POST', '/api/chatgpt/seen'); } catch {} closeModal(); refreshProviders(); },
   gptLogout: async () => { try { await api('POST', '/api/chatgpt/logout'); } catch (e) { note(e.message, true); } await refreshProviders(true); S.rerenderSettings?.(); schedule(); },
   connectCli: async b => {
     const k = b.dataset.k;
-    await modalSettings(true);
+    await ACT.freeAI();
     $(`.prov[data-prov="${k}"]`)?.scrollIntoView({block: 'nearest'});
     const c = S.prov?.providers?.find(p => p.name === k);
     if (c && !c.installed) ACT.cliInstall(b); else if (c && !c.ready) ACT.cliLogin(b);
@@ -3318,10 +3466,8 @@ const ACT = {
       if (S.prov?.providers?.find(p => p.name === k)?.ready) break;
     }
     S.loginWait[k] = false; S.rerenderSettings?.(); schedule();
-    if (S.prov?.providers?.find(p => p.name === k)?.ready) note(`${AI_NAMES[k]} collegato: puoi farti interrogare.`);
+    if (S.prov?.providers?.find(p => p.name === k)?.ready) aiDone(k);
   },
-  ccInstall: () => ACT.cliInstall({dataset: {k: 'claude'}}),
-  ccLogin: () => ACT.cliLogin({dataset: {k: 'claude'}}),
   // AI gratuite: la chiave si incolla, si salva e si prova subito
   keyPage: async b => {
     try {
@@ -3330,7 +3476,7 @@ const ACT = {
     } catch (e) { note(e.message, true); }
   },
   keySave: async b => {  // la chiave scritta nella casella, oppure quella appena copiata
-    const k = b.dataset.k, inp = $(`#key-${k}`), alone = !!inp && $('#m-title')?.textContent !== 'Impostazioni'; let v = inp?.value.trim();
+    const k = b.dataset.k, inp = $(`#key-${k}`), alone = !!inp && !inSettings(); let v = inp?.value.trim();
     const told = (ready, detail) => { S.provTest = {...S.provTest, [k]: {ready, detail}}; S.rerenderSettings?.(); if (alone) msg(detail); };
     if (!v) {
       try { v = (await navigator.clipboard.readText()).trim(); } catch { inp?.focus(); note('Incolla la chiave nella casella (Ctrl+V) e premi di nuovo.'); return; }
@@ -3340,8 +3486,9 @@ const ACT = {
     catch (e) { told(false, e.message); return; }
     if (alone) msg('La provo con una domanda piccola…');
     await ACT.provTest(b);
-    if (!alone || !inp.isConnected) return;
-    if (S.provTest[k].ready) { closeModal(true); note(`${AI_NAMES[k]} collegato: puoi farti interrogare.`); } else msg(S.provTest[k].detail);
+    if (!S.provTest[k].ready) { if (alone && inp.isConnected) msg(S.provTest[k].detail); return; }
+    if (alone && inp.isConnected) closeModal(true);
+    if (alone || S.quickAI) aiDone(k);
   },
   keyDel: async b => {
     const k = b.dataset.k;
@@ -3367,7 +3514,10 @@ const ACT = {
   provTestAll: async () => { for (const p of (S.prov?.providers || []).filter(x => x.ready)) await ACT.provTest({dataset: {k: p.name}}); },
   orLogin: async () => {
     let url; try { ({url} = await api('POST', '/api/openrouter/login')); } catch (e) { note(e.message, true); return; }
-    if (SITE) { location.assign(url); return; }  // si torna in questa pagina, con SITE.ritorno
+    if (SITE) {  // si torna in questa pagina, con SITE.ritorno, e nello stesso punto
+      try { sessionStorage.setItem('vv-qui', JSON.stringify({view: S.view, subj: S.subj, rep: S.rep?.id, cfg: S.cfg, then: S.then})); } catch {}
+      location.assign(url); return;
+    }
     const card = orCard, until = Date.now() + 11 * 60000;  // il server smette di aspettare dopo 10 minuti
     await refreshProviders(); S.rerenderSettings?.();
     if (S.orWait) return;  // già in attesa: è solo un nuovo tentativo
@@ -3380,7 +3530,7 @@ const ACT = {
   orAgain: () => orBack({again: true}),
   orCheck: async () => { await refreshProviders(true); S.rerenderSettings?.(); orDone({ready: true}); },
   orKey: () => modalKey('openrouter'),
-  connectOr: async () => { if (SITE) { ACT.orLogin(); return; } await modalSettings(false, true); $('[data-prov=openrouter]')?.scrollIntoView({block: 'center'}); ACT.orLogin(); },
+  connectOr: () => ACT.orLogin(),
   /* Una materia pronta o una copia di tutto: il file si riconosce da solo, da qualunque pulsante si arrivi. */
   importPack: () => {
     const inp = document.createElement('input');
@@ -3394,7 +3544,7 @@ const ACT = {
         if (c.kind === 'copia') { copyAsk(f, c); return; }
         const r = await api('POST', '/api/import', f, true);
         await loadState(); go('subject', r.subject); realSyncAll();
-        note(`Importata «${r.name}»: ${plural(r.topics, 'argomento', 'argomenti')}, ${plural(r.figures, 'grafico', 'grafici')}. Puoi farti interrogare subito.`);
+        note(`Importata «${r.name}»: ${plural(r.topics, 'argomento', 'argomenti')}${r.figures ? `, ${plural(r.figures, 'grafico', 'grafici')}` : ''}. Puoi farti interrogare subito.`);
       } catch (e) { note(e.message, true); }
     };
     inp.click();
@@ -3429,7 +3579,7 @@ const ACT = {
     const s = S.subjects.get(S.subj); if (!s) return;
     const nf = [...S.figures.values()].filter(f => f.subjectId === s.id).length;
     openModal(`<h2 id="m-title">Esporta per gli amici</h2>
-      <p>Il file contiene gli argomenti, i punti attesi, le domande tipo e le domande vere che hai scritto. I tuoi progressi e i tuoi voti no.</p>
+      <p>Il file contiene gli argomenti, i punti attesi, le domande tipo e le domande d'esame che hai aggiunto. I tuoi progressi e i tuoi voti no.</p>
       ${nf ? `<label class="check"><input type="checkbox" id="ex-figs"> Includi anche i grafici (${nf})</label>
       <p class="small mute">I grafici sono ritagliati dalle slide del tuo corso: includili solo se hai il permesso di condividerle.</p>` : ''}
       <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="exportGo">Esporta</button></div>`);
@@ -3444,7 +3594,7 @@ const ACT = {
       const m = (r.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/);
       const name = m ? decodeURIComponent(m[1]) : 'materia.vivavoce';
       saveFile(name, await r.blob());
-      note(`Salvato «${name}» nella cartella Download: mandalo a chi vuoi, lo apre con «Importa materia». Gli argomenti ci sono${figs ? ', e anche i grafici' : ', i grafici no'}; i tuoi progressi no.`);
+      note(`Salvato «${name}» nella cartella Download: mandalo a chi vuoi, lo apre dal Menu con «Carica una copia o una materia». Gli argomenti ci sono${figs ? ', e anche i grafici' : ', i grafici no'}; i tuoi progressi no.`);
     } catch { note('Esportazione non riuscita.', true); }
   },
   quitApp: async () => {
@@ -3456,17 +3606,37 @@ const ACT = {
   },
   close: () => closeModal(),
   drop: () => { S.realPrev = null; closeModal(true); },  // chiude senza salvare: chi lo preme l'ha scelto
-  newSubject: () => modalSubject(),
-  startList: () => startList(),
+  // la prossima cosa da fare (stepOf) e la home
+  home: () => go('home'),
+  newSubject: () => go('home', 'new'),
+  noFiles: (b, id) => noFiles(id),
+  startList: (b, id) => startList(id),
+  startText: (b, id) => startText(id),
+  emptySubj: () => modalSubject(),
+  pickFiles: () => { const f = $('#h-files'); f ? f.click() : modalMaterial(S.subj); },
+  readStop: async () => {
+    const r = S.reading; if (!r) return;
+    r.stop = true; S.reading = null; schedule();
+    if (r.isNew) { await del('subjects', r.sid); if (S.view === 'subject') go('home', 'new'); }
+  },
+  prepare: async (b, id) => {  // tutto quello che aspetta in questa materia, nell'ordine delle lezioni
+    const pos = (S.sections[id] || []).map(x => x.mat), todo = [...S.materials.values()].filter(m => m.subjectId === id && toRead(m) && !m.queued && m.id !== S.job?.materialId);
+    S.jobErr = null; fullStop('job'); schedule();
+    for (const [k, m] of todo.sort((x, y) => pos.indexOf(x.id) - pos.indexOf(y.id)).entries()) await patch('materials', m.id, {queued: Date.now() + k});
+    if (!S.job) runQueue();
+  },
+  later: (b, id) => { S.later.set(id, stepOf(id)?.k); toast(''); go('home'); },  // solo questo passo: quello dopo si vede
+  first: (b, id) => quick(id, 'allenamento', null, null, TRIAL),
+  back: () => go('session'),
+  jobSee: () => { toast(''); go('subject', S.jobErr?.sid || S.jobAt); },
+  pane: b => paneOf(b.dataset.k || ''),
+  secsAll: () => { S.allSecs = S.subj; renderSubject(); },
   presetFill: b => { const p = PRESETS[+b.dataset.i]; if (!$('#f-name').value.trim()) $('#f-name').value = p.name; $('#f-notes').value = p.notes; },
   open: (b, id) => go('subject', id),
-  quick: (b, id) => quick(id, S.view === 'home' ? S.homeQ.mode : 'esame'),
+  quick: (b, id) => quick(id, 'esame'),
   one: (b, id) => { const t = S.topics.get(id); if (t) quick(t.subjectId, t.gaps?.length ? 'lacune' : 'allenamento', [id]); },
-  hmode: b => { S.homeQ.mode = b.dataset.k; $$('[data-act=hmode]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); },
-  hstart: () => { const sid = $('#h-subj')?.value; if (sid) { S.homeQ.sid = sid; quick(sid, S.homeQ.mode); } },
-  // chi entra nella preparazione riparte da «Consigliati»: «Li scelgo io» senza argomenti spegnerebbe «Inizia»
-  hcustom: () => { const sid = $('#h-subj')?.value; setCfg({subjectId: sid, mode: S.homeQ.mode}); go('setup'); },
-  custom: () => { setCfg({subjectId: S.subj, style: S.subjects.get(S.subj)?.style}); go('setup'); },
+  // chi entra nella preparazione riparte dalle domande consigliate
+  custom: (b, id) => { setCfg({subjectId: id || S.subj, style: S.subjects.get(id || S.subj)?.style, mode: 'esame', free: false}); go('setup'); },
   addMat: () => modalMaterial(S.subj),
   addTop: () => modalTopics(S.subj),
   editSubj: () => modalSubject(null, S.subjects.get(S.subj)),
@@ -3491,11 +3661,12 @@ const ACT = {
   },
   analyze: async (b, id) => {
     const m = S.materials.get(id); if (!m) return;
-    if (m.analyzedAt && !await ask('Rianalizzare aggiorna gli argomenti ricavati da questo materiale. Restano la padronanza e quello che hanno aggiunto le altre lezioni.', 'Rianalizza')) return;
+    if (m.analyzedAt && !await ask('Preparo di nuovo le domande di questo file. Restano i tuoi progressi e quello che hanno aggiunto le altre lezioni.', 'Prepara di nuovo')) return;
+    if (!aiReady()) { await enqueue(id); needAI(); return; }  // resta in coda: appena l'AI c'è parte da solo
     if (await analyze(id)) runQueue();
   },
-  analyzeResume: async (b, id) => { if (await analyze(id, true)) runQueue(); },
-  cancelJob: () => { if (S.job?.id) api('POST', `/api/jobs/${S.job.id}/cancel`).catch(() => {}); },
+  analyzeResume: async (b, id) => { if (!aiReady()) { await enqueue(id); needAI(); return; } if (await analyze(id, true)) runQueue(); },
+  cancelJob: () => { S.job?.ctl?.abort(); if (S.job?.id) api('POST', `/api/jobs/${S.job.id}/cancel`).catch(() => {}); },
   delMat: async (b, id) => {
     const m = S.materials.get(id); if (!m) return;
     const own = [...S.topics.values()].filter(t => t.materialId === id), shared = own.filter(t => (t.materials || []).some(x => x !== id && S.materials.has(x)));
@@ -3514,11 +3685,6 @@ const ACT = {
   quickSec: b => quick(S.subj, 'esame', null, divided(S.subj, topicsOf(S.subj)).find(g => g.key === b.dataset.k)?.ts.map(t => t.id) || []),
   view: b => { const setup = S.view === 'setup'; b.focus(); refold(); patch('subjects', setup ? S.cfg.subjectId : S.subj, {view: b.dataset.k}); setup ? renderSetup(true) : renderSubject(); },
   matsAll: b => { S.matsOpen = S.matsOpen === S.subj ? null : S.subj; b.focus(); renderSubject(); },
-  analyzeAll: async () => {
-    const todo = [...S.materials.values()].filter(m => m.subjectId === S.subj && m.id !== S.job?.materialId && toRead(m) && !(m.queued && S.job)), pos = (S.sections[S.subj] || []).map(x => x.mat);
-    for (const [k, m] of todo.sort((a, b) => pos.indexOf(a.id) - pos.indexOf(b.id)).entries()) await patch('materials', m.id, {queued: Date.now() + k});
-    if (!S.job) runQueue();
-  },
   lessons: (b, id) => modalLessons([id]),
   lessonsNew: () => { toast(''); modalLessons(S.fresh); },
   lsMerge: async (b, id) => {
@@ -3543,8 +3709,8 @@ const ACT = {
   grpName: b => modalGroup(`Rinomina «${b.dataset.k}»`, b.dataset.k, topicsOf(S.subj).filter(t => groupOf(t) === b.dataset.k), false),
   grpMove: (b, id) => { const t = S.topics.get(id); if (t) modalGroup(`In quale argomento va «${t.title}»?`, groupOf(t), [t], true); },
   delTop: async (b, id) => { const t = S.topics.get(id); if (t && await ask(`Eliminare l'argomento «${t.title}»?`, 'Elimina')) { S.open.delete(id); await del('topics', id); } },
-  explain: (b, id) => openExplain(id, false),
-  exRegen: (b, id) => openExplain(id, true),
+  explain: (b, id) => aiReady() || S.topics.get(id)?.explain ? openExplain(id, false) : needAI({act: 'explain', id}),
+  exRegen: (b, id) => aiReady() ? openExplain(id, true) : needAI({act: 'exRegen', id}),
   vPlay: b => {
     const own = b.closest('.vctl').dataset.own;
     if (V.active && V.own === own) { if (V.paused) resumeVoice(); else pauseVoice(); return; }
@@ -3552,20 +3718,18 @@ const ACT = {
   },
   vStop: b => { const play = b.previousElementSibling; stopVoice(); play?.focus(); },
   mode: b => { S.cfg.mode = b.dataset.k; renderSetup(true); },
-  // «Una per…» e «Tutte» ripartono sempre da tutto spuntato: lo studente toglie quello che non vuole
-  qty: b => { const c = S.cfg, k = b.dataset.k; if (k === 'mie') toHand(c, bank(c.subjectId, c.mode)); else Object.assign(c, {qty: k, auto: false, tops: null, find: ''}); renderSetup(true); },
+  // le scelte automatiche ripartono sempre da tutto spuntato: lo studente toglie quello che non vuole
+  qty: b => { const c = S.cfg, k = b.dataset.k; if (k === 'mie') toHand(c, bank(c.subjectId, c.mode)); else Object.assign(c, {qty: k, tops: null, find: ''}); renderSetup(true); },
   grpRetry: (b, id) => { delete S.groupFail[id]; groupSync(id); },
-  topsRec: () => { const c = S.cfg; if (c.qty === 'mie') c.qty = 'una'; c.auto = false; c.tops = recommend(c.subjectId, c.mode, REC_TOPS); renderSetup(true); },
   soloT: (b, id) => { const r = bank(S.cfg.subjectId, S.cfg.mode).rows.find(x => x.t.id === id); if (r) solo([r]); },
   soloG: b => solo(grpRows(b.dataset.k)),
   oneG: b => { const c = S.cfg, rows = grpRows(b.dataset.k), ids = new Set(rows.map(r => r.t.id)); c.items = c.items.filter(k => !ids.has(k.split('|')[0])).concat(rows.filter(r => usable(r, c).length).map(r => pickKey(r, pickOne(usable(r, c))))); renderSetup(true); },
   expT: (b, id) => { S.tree[S.cfg.subjectId].t[id] = b.getAttribute('aria-expanded') !== 'true'; b.focus(); drawSetup(); },
   expG: b => { folds()[b.dataset.k] = b.getAttribute('aria-expanded') !== 'true'; b.focus(); drawSetup(); },
   nq: b => { S.cfg.n = +b.dataset.k; renderSetup(true); },
-  free: b => { S.cfg.free = b.dataset.k === '1'; renderSetup(true); },
   style: b => { S.cfg.style = b.dataset.k; renderSetup(true); },
   tier: b => { S.cfg.tier = b.dataset.k; S.cfg.tierSet = true; renderSetup(true); },
-  start: () => startSession({...S.cfg}),
+  start: () => startSession({...realCfg(S.cfg)}),
   resume: () => resume(false),
   resumeEnd: () => resume(true),
   resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
@@ -3576,7 +3740,7 @@ const ACT = {
     if (voiceChain()[0]?.v === k || k === 'browser') { kvWarm(); speak(PREVIEW, true); }
     else if (EDV[k]) $('#ed-get button, #ed-get a')?.focus();
   },
-  voiceHelp: async () => { await modalSettings(); ($('#ed-get') || $('#st-tts'))?.scrollIntoView({block: 'center'}); },
+  voiceHelp: () => modalSettings('voce'),
   edGet: async () => {
     ed.err = '';
     saveSettings({edgeGet: ''}, true);
@@ -3623,11 +3787,10 @@ const ACT = {
   kvGet: () => kvInstall(),
   kvCancel: () => { if (kv.job) api('POST', `/api/jobs/${kv.job}/cancel`).catch(() => {}); },
   kvDrop: async () => { stopVoice(); await api('POST', '/api/voce/togli').catch(() => {}); await kvLoad(); S.rerenderSettings?.(); },
-  hideDays: () => { saveSettings({hideDays: true}, true); renderHome(); },
+  hideDays: () => { saveSettings({hideDays: true}, true); schedule(); },
   openRep: (b, id) => { const d = S.sessions.get(id); if (d) go('report', d); },
-  gapsQuick: (b, id) => { const ids = topicsOf(id).filter(t => t.gaps?.length).sort((x, y) => (x.mastery || 0) - (y.mastery || 0)).map(t => t.id).slice(0, 5); if (ids.length) quick(id, 'lacune', ids); },
   repGaps: () => { const d = S.rep; const ids = d.report.args.filter(a => a.gaps.length && S.topics.has(a.topicId)).map(a => a.topicId).slice(0, 5); if (ids.length) quick(d.subjectId, 'lacune', ids); },
-  repNew: () => { setCfg({subjectId: S.rep?.subjectId}); go('setup'); },
+  repNew: () => ACT.custom(null, S.rep?.subjectId),
   repCopy: () => S.rep && copyReport(S.rep),
   realSave: async () => {
     const s = S.subjects.get(S.subj); if (!s) return;
@@ -3635,18 +3798,19 @@ const ACT = {
     if (!await patch('subjects', s.id, {real, realLinks: linksFor(s, real)})) return;  // salvataggio non riuscito: la bozza resta e l'avviso pure
     closeModal(true); renderSubject();
     const extra = [cut ? `${plural(cut, 'domanda accorciata', 'domande accorciate')} a ${REAL_LEN} caratteri` : '', dropped ? `${dropped} oltre le ${REAL_MAX} non salvate` : ''].filter(Boolean).join(', ');
-    note((real.length ? `${plural(real.length, 'domanda vera salvata', 'domande vere salvate')}.` : 'Domande vere tolte.') + (extra ? ` Attenzione: ${extra}.` : ''));
+    note((real.length ? `${plural(real.length, 'domanda salvata', 'domande salvate')}.` : 'Domande tolte.') + (extra ? ` Attenzione: ${extra}.` : ''));
   },
   realOpen: b => {
-    const id = b?.dataset?.id;
-    if (id && id !== S.subj) go('subject', id);
+    const id = b?.dataset?.id || S.subj;
+    if (S.view !== 'subject' || id !== S.subj) go('subject', id);
+    if (S.pane !== 'real') paneOf('real');  // dietro la finestra, le domande che ci sono già
     modalRealAdd();
   },
   realEdit: () => modalRealEdit(),
   realPick: () => $('#rq-files')?.click(),
   realText: () => {
     const t = $('#rq-text').value.trim();
-    if (!t) { note('Scrivi o incolla prima le domande, una per riga.', true); $('#rq-text').focus(); return; }
+    if (!t) { note('Scrivi o incolla prima le domande, una per riga.'); $('#rq-text').focus(); return; }
     const sid = encodeURIComponent(S.subj);
     realRead([['Testo scritto', set => realJob(`/api/real/file?subject=${sid}&name=testo.txt&typed=1`, new Blob([t], {type: 'text/plain'}), true, set)]], 'rq-p3');
   },
@@ -3666,7 +3830,7 @@ const ACT = {
   realLink: () => {
     if (!$('#rq-url')) return;
     const url = $('#rq-url').value.trim();
-    if (!url) { note('Incolla prima il link del documento o del foglio Google.', true); $('#rq-url').focus(); return; }
+    if (!url) { note('Incolla prima il link del documento o del foglio Google.'); $('#rq-url').focus(); return; }
     realRead([['Link Google', set => realJob(`/api/real/google?subject=${encodeURIComponent(S.subj)}`, {url}, false, set)]], 'rq-p2');
   },
   realAdd: async () => {
@@ -3680,13 +3844,14 @@ const ACT = {
   },
   realCopy: async () => {
     const s = S.subjects.get(S.subj), real = realOf(s);
-    try { await navigator.clipboard.writeText(`Domande vere dell'esame di ${s.name}\n\n` + real.map(q => '- ' + q).join('\n')); note('Domande copiate: incollale dove vuoi.'); }
+    try { await navigator.clipboard.writeText(`Domande dell'esame di ${s.name}\n\n` + real.map(q => '- ' + q).join('\n')); note('Domande copiate: incollale dove vuoi.'); }
     catch { fail({title: 'Non riesco a copiare le domande', text: 'Il browser non mi lascia usare gli appunti. Apri «Vedi e modifica», seleziona il testo e copialo a mano.', actions: [{label: 'Vedi e modifica', act: 'realEdit', pri: true}]}); }
   },
   // «Non sono d'accordo»: una correzione nuova e separata, una volta sola. Chi corregge riceve la stessa richiesta della
   // prima volta, senza sapere del ricorso né del primo voto, e senza le valutazioni parziali date durante l'interrogazione.
   repAppeal: async b => {
     const d = S.rep; if (!d || d.report2 || !appealable(d) || S.appealing) return;
+    if (!aiReady()) { needAI({act: 'repAppeal'}); return; }
     if (!b?.sure && !await ask("Il verbale viene corretto di nuovo, da capo: chi corregge non sa che non sei d'accordo e non vede il primo voto. Si può fare una volta sola per interrogazione.", 'Correggi di nuovo')) return;
     S.appealing = d.id; renderReport();
     const subj = S.subjects.get(d.subjectId) || {name: d.subjectName, notes: ''};
@@ -3724,15 +3889,21 @@ document.addEventListener('click', e => {
   if (b.dataset.go) { go(b.dataset.go); return; }
   ACT[b.dataset.act]?.(b, b.dataset.id);
 });
-document.addEventListener('toggle', e => { if (e.target.classList?.contains('rq-loose')) S.looseOpen = e.target.open; }, true);  // resta aperto quando la pagina si ridisegna
+document.addEventListener('toggle', e => {  // restano aperti quando la pagina si ridisegna
+  const d = e.target; if (!d.isConnected) return;
+  if (d.classList.contains('rq-loose')) S.looseOpen = d.open; else if (d.dataset.pick) S.cfg.picks[d.dataset.pick] = d.open;
+  else if (d.open && d.matches('.more')) {  // in basso il menu si apre verso l'alto, se sopra c'è posto
+    d.classList.remove('up'); const m = $('.menu', d).getBoundingClientRect();
+    d.classList.toggle('up', m.bottom > innerHeight && d.getBoundingClientRect().top > m.height);
+  }
+}, true);
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'su-subj') { setCfg({subjectId: t.value, style: S.subjects.get(t.value)?.style || 'equilibrato'}); renderSetup(true); }
-  else if (t.id === 'h-subj') S.homeQ.sid = t.value;
-  else if (t.id === 'rq-files') { const fs = [...t.files]; t.value = ''; if (fs.length) realFiles(fs); }
+  if (t.id === 'rq-files') { const fs = [...t.files]; t.value = ''; if (fs.length) realFiles(fs); }
   else if (t.dataset.rp !== undefined && t.type === 'checkbox') realCount();
   else if (t.dataset.ls) { const x = lessonsOf(S.materials.get(t.dataset.ls)).find(x => x.k === t.dataset.k), name = t.value.trim(); if (x && !name) t.value = x.name; else if (x && name !== x.name) lessonOp(t.dataset.ls, {op: 'rename', k: x.k, name}); }
   else if (t.id === 'su-only') { S.cfg.only = t.checked; renderSetup(true); }
+  else if (t.id === 'su-free') { S.cfg.free = t.checked; renderSetup(true); }
   else if (t.id === 'su-all') tick(shown(S.cfg, bank(S.cfg.subjectId, S.cfg.mode)).flatMap(g => g.rows), t.checked);
   else if (t.dataset.top) { const r = bank(S.cfg.subjectId, S.cfg.mode).rows.find(x => x.t.id === t.dataset.top); if (r) tick([r], t.checked); }
   else if (t.dataset.grp) tick(grpRows(t.dataset.grp), t.checked);
@@ -3750,14 +3921,13 @@ for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev
   e.preventDefault();
   if (ev === 'dragleave' && z.contains(e.relatedTarget)) return;
   z.classList.toggle('over', ev === 'dragover');
-  if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) (z.id === 'rq-drop' ? realFiles : startFiles)(fs); }
+  if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) z.id === 'rq-drop' ? realFiles(fs) : startFiles(fs, z.dataset.id); }
 });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 $('#tell').addEventListener('click', e => { if (e.target.id === 'tell') closeTell(); });
 $('#tell').addEventListener('input', e => { if (e.target.id === 'tl-said') { told = e.target.value; clearTimeout(tellT); tellT = setTimeout(tellDraw, 250); } });
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
 $('#ss-fig').addEventListener('click', () => lightbox(S.figures.get($('#ss-fig').dataset.id)));
-$('#ai-chip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modalSettings(true); } });
 // in Safari il pulsante premuto non prende il fuoco (relatedTarget è vuoto): chiudere qui il menu gli toglierebbe il clic
 document.addEventListener('focusout', e => { const d = e.target.closest?.('details.more[open]'); if (d && e.relatedTarget && !d.contains(e.relatedTarget)) d.open = false; });
 document.addEventListener('keydown', e => {
@@ -3799,7 +3969,6 @@ $('#ss-other').addEventListener('click', async e => {
 });
 $('#ss-quit').addEventListener('click', async () => { if (await ask('Uscire senza verbale? Le risposte di questa interrogazione andranno perse.', 'Esci')) quitSession(); });
 setInterval(() => { const s = S.sess; if (s && S.view === 'session' && s.status === 'answer') $('#ss-timer').textContent = mmss((Date.now() - s.qAt) / 1000); }, 500);
-new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document.body, {childList: true, subtree: true});
 
 /* ================================================================ vita del programma */
 // Battito: il programma resta acceso finché la finestra è aperta, e si chiude da solo poco dopo.
@@ -3822,10 +3991,10 @@ async function orBack(back) {
 function orDone(r) {
   if (!r.ready) fail({title: 'OpenRouter non è collegato', text: r.error, detail: r.detail,
     actions: [{label: 'Riprova', act: r.code === 'offline' ? 'orAgain' : 'orLogin', pri: true}, {label: 'Incolla una chiave', act: 'orKey'}]});
-  else if (orCard()?.ready) note('OpenRouter collegato: puoi farti interrogare.');
+  else if (orCard()?.ready) aiDone('openrouter');
   else fail({title: 'OpenRouter non risponde ancora', text: orCard()?.detail || 'La chiave è salvata, ma non riesco a provarla.', actions: [{label: 'Riprova', act: 'orCheck', pri: true}]});
 }
-if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS};  // per gli avvisi di sito/pagina.js
+if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS, draw: schedule};  // per gli avvisi di sito/pagina.js
 (async () => {
   go('home');
   while (!S.loaded) try { await loadState(); }
@@ -3833,15 +4002,21 @@ if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS};  // per gli 
     if (SITE && e.code === 'offline') { await sleep(500); continue; }  // l'aiutante riparte: una pagina vuota farebbe pensare di aver perso tutto
     note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true;
   }
+  let here = null; try { here = JSON.parse(sessionStorage.getItem('vv-qui')); sessionStorage.removeItem('vv-qui'); } catch {}
+  if (here) S.then = here.then;  // di ritorno da OpenRouter: si riparte da quello che si voleva fare, e da dove si era
+  if (S.subjects.has(here?.subj)) {
+    S.cfg = here.cfg; S.subj = here.subj;
+    if (['subject', 'setup'].includes(here.view)) go(here.view, here.subj);
+    else if (here.view === 'report' && S.sessions.has(here.rep)) go('report', S.sessions.get(here.rep));
+  }
   schedule();
   kvLoad();
   if (SITE) trLoad();
   if (SITE?.ritorno) await orBack(SITE.ritorno); else await refreshProviders(false);
   if (SITE && orCard()?.loginCode === 'half') note(orCard().loginError, false, {label: 'Riprova', act: 'orLogin'});
-  schedule();
+  S.rerenderSettings?.(); schedule();
   followRunning();
   if (SITE) readLeft();
   if (!SITE) { newsLoad(); setInterval(newsLoad, 6 * 36e5); }  // il programma chiede a GitHub al massimo una volta al giorno
-  if (!aiReady() && !S.settings.onboarded) { saveSettings({onboarded: true}, true); }
 })();
 }

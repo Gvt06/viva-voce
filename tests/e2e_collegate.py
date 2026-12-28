@@ -15,6 +15,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-collegate-"))
@@ -103,9 +105,15 @@ try:
         page = b.new_context(viewport={"width": 1280, "height": 900}).new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
+
+        def apri(pagina=""):
+            ui.home(page)
+            page.click("#v-home .item[data-act=open]")
+            if pagina:
+                ui.pane(page, pagina)
         page.goto(URL)
-        page.wait_for_selector("#ai-chip:not([hidden]):not(.off)", timeout=30000)  # prima dell'AI la sezione dice «0 collegate» senza barra
-        page.click("#v-home .card [data-act=open]")
+        ui.chip(page, "AI:", 30000)  # prima dell'AI la pagina dice «0 collegate» senza barra
+        apri("real")
 
         print("== collegamento automatico, una volta sola")
         page.wait_for_selector("#v-subject .real:has-text('collegate agli argomenti'):not(:has(.busybar))", timeout=30000)
@@ -113,23 +121,24 @@ try:
         ok("5 collegate agli argomenti, 1 in attesa della sua lezione" in sec, f"linked and waiting counted ({sec[:120]!r})")
         ok(len(links_calls()) == 1, f"one linking call for 6 questions ({len(links_calls())})")
         page.reload()
-        page.click("#v-home .card [data-act=open]")
-        page.wait_for_selector("#v-subject .real")
+        apri("real")
         time.sleep(1)
         ok(len(links_calls()) == 1, "reopening the subject does not link again")
 
         print("== negli argomenti: punti del materiale o «non coperta»")
+        ui.back(page)
         page.click("[data-act=toggle][data-id=t-shig]")
         body = page.inner_text("#v-subject .topics li:has([data-id=t-shig])")
-        ok("Domande vere collegate (3)" in body and SHIG in body and "pagina 3" in body and "Shigella: dissenteria bacillare" in body,
+        ok("Domande d'esame collegate (3)" in body and SHIG in body and "pagina 3" in body and "Shigella: dissenteria bacillare" in body,
            "pertinent question: the answering point with page and sentence")
         page.click("[data-act=toggle][data-id=t-mic]")
         body = page.inner_text("#v-subject .topics li:has([data-id=t-mic])")
-        ok("Domande vere collegate (2)" in body and "Non coperta dal tuo materiale" in body and "Micosi da Candida" in body and "I funghi opportunisti" in body,
+        ok("Domande d'esame collegate (2)" in body and "Non coperta dal tuo materiale" in body and "Micosi da Candida" in body and "I funghi opportunisti" in body,
            "linked but not covered: said, nothing invented")
         page.screenshot(path=str(OUT / "c1-collegate.png"), full_page=True)
 
         print("== correzioni dello studente, da tastiera")
+        ui.pane(page, "real")
         page.click("#v-subject .rq-loose summary")
         page.focus("#v-subject .rq-loose [data-act=looseHand]")
         page.keyboard.press("Enter")
@@ -140,8 +149,9 @@ try:
         page.evaluate("() => { const f = window.vv0 = fetch; window.fetch = async (u, o) => { if (o?.method === 'PUT') await new Promise(r => setTimeout(r, 700)); return f(u, o); }; }")  # salvataggio lento
         page.select_option("#v-subject .rq-loose select", "t-mic")
         page.click("#v-subject .rq-loose [data-act=realLinkTo]")
-        page.wait_for_selector("#v-subject .real:has-text('6 collegate agli argomenti')", timeout=5000)
+        page.wait_for_selector("#v-subject .real:has-text('6 domande d')", timeout=5000)
         ok(page.locator("#v-subject .rq-loose").count() == 0, "«Malaria» linked by hand: nothing left to link")
+        ui.back(page)
         un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last
         un.focus()
         key = un.get_attribute("data-k")
@@ -149,6 +159,7 @@ try:
         ok(page.evaluate("document.activeElement?.dataset?.k") == key == "malaria", "the redraw and a slow save keep the keyboard on the same question")
         page.evaluate("window.fetch = window.vv0")
         page.keyboard.press("Enter")
+        ui.pane(page, "real")
         page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
         ok(True, "«Non c'entra» unlinks it again (keyboard)")
         time.sleep(1)
@@ -162,16 +173,20 @@ try:
         page.wait_for_selector("#v-subject .real [data-act=realOpen]:focus", timeout=5000)
         ok(page.locator("#v-subject .rq-loose").count() == 0, "who does not move finds the cursor on the next thing to do")
         page.wait_for_selector("#v-subject .real:not(:has(.busybar))")
+        ui.back(page)
         page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last.click()
+        ui.pane(page, "real")
         page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
 
-        print("== scelta: tutte le domande d'esame; poi una per sottoargomento, prima quelle mai fatte")
-        page.click(".sh [data-act=custom]")
+        print("== scelta: tutte le domande d'esame; poi una per argomento, prima quelle mai fatte")
+        ui.back(page)
+        page.click("#sj-top [data-act=custom]")
         page.wait_for_selector("#v-setup h1")
         page.click("[data-act=mode][data-k=esame]")
+        ui.picks(page, "tops")
         page.check("#su-only")
         page.click("#qt-tutte")
-        ok(page.inner_text("#su-n") == "5" and page.inner_text("#su-real") == "5 su 5", f"setup counts them ({page.inner_text('#su-n')}, {page.inner_text('#su-real')!r})")
+        ok(page.inner_text("#su-n") == "5" and "Solo domande d'esame (5)" in page.inner_text("#v-setup"), f"setup counts them ({page.inner_text('#su-n')})")
         page.screenshot(path=str(OUT / "c2-prima-di-iniziare.png"))
         start_exam(page, True)
         first = [q for q, _ in given()]
@@ -189,10 +204,11 @@ try:
         ok(asked == set(first[:3]), f"only the questions really asked count as done ({asked})")
         page.click("#v-home [data-act=resumeDrop]")
         page.click("#a-yes")
-        page.click("#v-home .card [data-act=open]")
-        page.click(".sh [data-act=custom]")
+        apri()
+        page.click("#sj-top [data-act=custom]")
+        ui.picks(page, "tops"); page.click("#qt-una")
         page.check("#su-only") if not page.is_checked("#su-only") else None
-        ok(page.inner_text("#su-n") == "2", f"one per sub-topic ({page.inner_text('#su-n')})")
+        ok(page.inner_text("#su-n") == "2", f"one per topic ({page.inner_text('#su-n')})")
         start_exam(page, False)
         second = given()
         for tid in ("t-shig", "t-mic"):
@@ -206,13 +222,13 @@ try:
         ok(state()["settings"].get("tts") == (not tts0), "a setting changed just before leaving is saved anyway (pagehide)")
 
         print("== solo le domande nuove si ricollegano")
-        page.click("#v-home .card [data-act=open]")
+        apri("real")
         page.click("#v-subject .real [data-act=realOpen]")
         page.fill("#rq-text", "Shigella e antibiotici")
         page.click("[data-act=realText]")
         page.wait_for_selector("#rp-add", timeout=20000)
         page.click("#rp-add")
-        page.wait_for_selector("#v-subject .real:has-text('7 domande vere'):not(:has(.busybar))", timeout=30000)
+        page.wait_for_selector("#v-subject .real:has-text('7 domande d'):not(:has(.busybar))", timeout=30000)
         page.wait_for_selector("#v-subject .real:has-text('6 collegate')", timeout=30000)
         calls = links_calls()
         ok(len(calls) == 4 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
@@ -221,14 +237,13 @@ try:
         print("== finestra stretta")
         page.set_viewport_size({"width": 380, "height": 800})
         page.reload()
-        page.click("#v-home .card [data-act=open]")
-        page.wait_for_selector("#rq-head")
-        ok(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "narrow window: no sideways scrolling")
-        hb = page.locator("#rq-head").bounding_box()
-        ok(hb and hb["y"] + hb["height"] <= 800, "narrow window: «Domande d'esame» visible without scrolling")
+        apri()
         page.click("[data-act=toggle][data-id=t-shig]")
+        ok(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "narrow window: no sideways scrolling")
         page.screenshot(path=str(OUT / "c3-stretta.png"), full_page=True)
-        page.click("#rq-head")
+        ui.pane(page, "real")  # due tocchi: «Altro», «Domande d'esame»
+        ok(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "narrow window: nor in «Domande d'esame»")
+        page.click("[data-act=realOpen]")
         page.wait_for_selector("#m-body .rq-modes")
         ok(page.evaluate("document.querySelector('#m-body').scrollWidth <= document.querySelector('#m-body').clientWidth + 1"), "narrow window: the window fits")
         page.screenshot(path=str(OUT / "c4-stretta-finestra.png"))

@@ -14,6 +14,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 if not sys.platform.startswith("linux"):
     print("Collaudo del primo avvio: solo su Linux (simula terminale e installer). Saltato.")
     sys.exit(0)
@@ -59,8 +61,11 @@ try:
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(URL)
-        page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI non collegata'", timeout=15000)
-        ok(page.locator("[data-act=connectClaude]").count() == 1, "senza AI la home propone «Collega Claude Code»")
+        page.click("[data-act=noFiles]", timeout=30000); page.click("[data-act=startText]")
+        page.fill("#f-name", "Fisiologia"); page.fill("#f-mtext", "§L Rene :: il glomerulo filtra; il tubulo riassorbe\n" + "Il rene filtra il sangue. " * 30)
+        page.click("#f-add")
+        page.wait_for_selector("#v-home [data-step=ai]", timeout=20000)
+        ok(page.locator("#v-home [data-act=connectClaude]").count() == 1 and "Ho letto il suo testo" in page.inner_text("#v-home"), "letto il testo, senza AI: la home propone anche «Collega Claude»")
         page.screenshot(path=str(OUT / "s1-primo-avvio.png"), full_page=True)
         page.click("[data-act=connectClaude]")
         page.wait_for_selector(".prov .busybar", timeout=10000)
@@ -69,10 +74,14 @@ try:
         page.wait_for_function("document.querySelector('.prov[data-prov=claude]') && document.querySelector('.prov[data-prov=claude]').textContent.includes('Accedi nella pagina')", timeout=30000)
         ok(True, "installato: si apre l'accesso e Viva voce aspetta")
         page.screenshot(path=str(OUT / "s3-accesso.png"))
-        page.wait_for_function("document.querySelector('#ai-chip').textContent === 'AI: Claude Code'", timeout=40000)
+        ui.chip(page, "AI: Claude Code", 40000)
         ok((home / ".local" / "bin" / "claude").exists(), "Claude Code installato nella cartella dell'utente")
-        ok("Collegato" in page.inner_text(".prov[data-prov=claude]"), "dopo l'accesso: collegato, senza toccare nulla")
+        ui.ready(page)
+        ok(page.is_hidden("#modal") and "Sono pronto" in page.inner_text("#v-home"), "dopo l'accesso, senza toccare nulla: la finestra si chiude e le domande si preparano")
         page.screenshot(path=str(OUT / "s4-collegato.png"))
+        ui.settings(page, "ai")
+        ok("Collegato" in page.inner_text(".prov[data-prov=claude]"), "nelle Impostazioni: collegato")
+        page.click("#m-body .back"); page.click("#m-body [data-k=aiuto]")
         page.click("[data-act=quitApp]")
         page.click("#a-yes")
         page.wait_for_selector(".closed", timeout=5000)

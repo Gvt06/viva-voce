@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import sys
 
-from sito_base import DOWN, LOST, PATHS, attempt, browser, call, end, helped, ok, site, until, watch
+from sito_base import DOWN, LOST, PATHS, attempt, browser, call, end, helped, loaded, ok, site, until, watch
+
+import ui
 
 NAME = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
 PART = next((a for a in sys.argv[1:] if a in ("scarico", "subito", "guasti", "dispositivo")), "")
@@ -36,19 +38,26 @@ SPEECH = """(() => {  // la voce del dispositivo, finta: dice quello che le si c
 })();"""
 
 
+TIP = "#v-home .tip[data-avviso=voce]"
+
+
 def speech(*names: str) -> str:
     return SPEECH.replace("VOICES", "[" + ", ".join(f"{{name: '{n}', lang: 'it-IT', voiceURI: '{n}'}}" for n in names) + "]")
 
 
 def ready(page) -> None:
-    until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded"), "il sito pronto")
+    loaded(page)
     helped(page)
 
 
 def seed(page) -> None:
-    """Una materia con un argomento: la voce si propone solo a chi ha già qualcosa da ripassare."""
+    """Una materia con un argomento, e un'interrogazione finita: la voce si propone solo dopo la prima."""
     call(page, "PUT", "/api/doc/subjects/s1", {"id": "s1", "name": "Fisiologia"})
     call(page, "PUT", "/api/doc/topics/t1", {"id": "t1", "subjectId": "s1", "title": "Ciclo cardiaco", "points": ["sistole", "diastole"], "questions": ["Mi parli del ciclo cardiaco."]})
+    page.reload()
+    ready(page)
+    ok(not page.locator("#v-home .tip").count(), "prima della prima interrogazione non si propone niente")
+    call(page, "PUT", "/api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "report": {"voto": 27}})
     page.reload()
     ready(page)
 
@@ -58,8 +67,7 @@ def voice(page) -> dict:
 
 
 def listen(page) -> None:
-    page.click("#ai-chip")
-    page.wait_for_selector("#st-vc")
+    ui.settings(page, "voce")
     page.click("#st-vc button")
 
 
@@ -71,14 +79,15 @@ def download() -> None:
         page.add_init_script(speech("Alice"))
         page.goto(url)
         ready(page)
-        ok(not page.locator("#avvisi .band").count() and voice(page) == {**voice(page), "supported": True, "ready": False}, "a chi non ha ancora materie non si propone niente")
+        ok(voice(page) == {**voice(page), "supported": True, "ready": False}, "la voce si può scaricare, e non è scaricata")
         seed(page)
-        page.wait_for_selector("#avvisi [data-si]")
-        text = page.inner_text("#avvisi")
-        ok(page.get_attribute("#avvisi a", "href") == "../licenze/#voce", "prima di scaricarla si vedono i limiti d'uso della sua licenza")
+        page.wait_for_selector(TIP)
+        text = page.inner_text(TIP)
+        ok(page.locator("#v-home .tip").count() == 1 and page.evaluate("t => document.querySelector(t).getBoundingClientRect().top > document.querySelector('#v-home .items').getBoundingClientRect().bottom", TIP), "dopo sì: una proposta sola, sotto le materie")
+        ok(page.get_attribute(f"{TIP} a", "href") == "../licenze/#voce", "prima di scaricarla si vedono i limiti d'uso della sua licenza")
         ok("voce più naturale" in text and "15 MB" in text and not [p for p in PATHS if "/voce/" in p or "/ort/" in p], f"si propone, dice quanto pesa e non scarica niente da sola: {text!r}")
         DOWN.set()  # la rete cade subito dopo il sì
-        page.click("#avvisi [data-si]")
+        page.click(f"{TIP} [data-si]")
         page.wait_for_timeout(1200)
         half = voice(page)
         DOWN.clear()
@@ -111,7 +120,8 @@ def early() -> None:
         page = ctx.new_page()
         LOST["icona-piena.png"] = 1  # l'aiutante che tiene la voce nel dispositivo si installa al secondo tentativo
         page.goto(url)
-        until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded") and not LOST["icona-piena.png"], "il sito pronto")
+        loaded(page)
+        until(lambda: not LOST["icona-piena.png"], "l'aiutante comincia a installarsi")
         call(page, "POST", "/api/voce/install")
         got = until(lambda: "pronta" if (s := voice(page))["ready"] else s["err"], "la voce, o perché no")
         ok(got == "pronta", f"chi la scarica appena arrivato non si sente dire che è in incognito: {got}")
@@ -128,7 +138,7 @@ def faults() -> None:
         page.evaluate("VV_SITE.app.ACT.kvGet()")
         until(lambda: voice(page)["ready"], "la voce scaricata")
         until(lambda: page.evaluate("VV_SITE.app.kv.ready"), "la pagina lo sa")
-        page.click("#ai-chip")
+        ui.settings(page, "voce")
         page.wait_for_selector("#st-vc")
         ok(voice(page)["rtf"] > 1.1 and page.get_attribute("[data-k=browser]", "aria-pressed") == "true" and "lento" in page.inner_text("#kv-line"),
            f"dove è lenta non parte da sola, e lo dice (rapporto {voice(page)['rtf']})")
@@ -158,7 +168,7 @@ def device() -> None:
         ready(page)
         seed(page)
         page.wait_for_timeout(3500)
-        ok(not page.locator("#avvisi .band").count(), "con le voci naturali di Edge non si propone di scaricare")
+        ok(not page.locator("#v-home .tip").count(), "con le voci naturali di Edge non si propone di scaricare")
         listen(page)
         until(lambda: page.evaluate("LETTO.some(x => x[1].includes('Buongiorno'))"), "legge")
         ok(page.evaluate("LETTO.find(x => x[1].includes('Buongiorno'))[0]") == natural and "voci naturali di Microsoft" in page.inner_text("#modal"), "legge Isabella, e le Impostazioni lo spiegano")

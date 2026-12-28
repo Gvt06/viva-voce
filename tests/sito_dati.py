@@ -229,13 +229,13 @@ def really_full():
         for k in ("s1", "s2"):
             call(page, "PUT", f"/api/doc/subjects/{k}", {**BASE, "id": k, "name": f"Materia {k}"})
         page.reload()
-        page.wait_for_selector("#v-home .card")
+        page.wait_for_selector("#v-home .item[data-act=open]")
         n = page.evaluate(FILL)
         paste = {"subject": "s1", "name": "Appunti", "text": "Il ciclo cardiaco ha fasi diverse. " * 60000}
         st, got = soon("POST", "/api/paste", paste)
         ok(n < 2e8 and st == 507 and "Salva una copia" in got["error"], f"spazio finito davvero ({n / 1e6:.0f} MB): si dice subito ({st}, {got.get('error', '')[:60]!r})")
         page.reload()
-        until(lambda: page.query_selector("#v-home .card") or page.is_visible("#altrove"), "il sito si riapre")
+        until(lambda: page.query_selector("#v-home .item[data-act=open]") or page.is_visible("#altrove"), "il sito si riapre")
         ok("Materia s1" in page.inner_text("#v-home") and page.is_hidden("#altrove"), "il sito si riapre lo stesso, con le materie")
         size = page.evaluate("Promise.race([VV_NET('/api/copia').then(r => r.ok ? r.blob() : 0).then(b => b.size), new Promise(ok => setTimeout(ok, 30000, 0))])")
         ok(size, f"e si può salvare una copia ({size} byte)")

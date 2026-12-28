@@ -16,6 +16,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-edge-"))
@@ -192,9 +194,9 @@ try:
                     return page.locator(sel).scroll_into_view_if_needed(timeout=2000)
                 except Exception:
                     time.sleep(0.3)
-        page.goto(s.url); page.wait_for_selector("#v-home .card")
+        page.goto(s.url); ui.home(page)
         ok(not log("avvio"), "nothing is opened until it is needed")
-        page.click("nav [data-act=settings]"); page.wait_for_selector("[data-act=kvPick]")
+        ui.settings(page, "voce"); page.wait_for_selector("[data-act=kvPick]")
         ok(page.get_attribute("[data-act=kvPick][data-k=isabella]", "aria-pressed") == "true", "Isabella without choosing anything")
         ok([page.inner_text(f"[data-act=kvPick][data-k={k}] .small") for k in ("isabella", "diego", "elsa", "giuseppe")] == ["✓ naturale"] * 4, "four natural voices ready")
         ok("già pronte" in page.inner_text("#ed-line") and page.locator("#ed-get").count() == 0 and not page.get_attribute("#v-more", "open"), "nothing to set up; the other voices are closed below")
@@ -207,22 +209,22 @@ try:
         page.click("#m-body [data-act=close]")
         ok(until(lambda: voce() == "off" and not cls("speaking")), "closing the window stops the preview")
         time.sleep(0.5)
-        page.goto(s.url); page.wait_for_selector("#v-home .card")
+        page.goto(s.url); ui.home(page)
 
         n0 = len(log("legge"))
-        page.click("#v-home .card [data-act=quick]")
+        page.click("#v-home .step [data-act=quick]")
         until(lambda: page.inner_text("#ss-state") == "Tocca a te", 25)
         ok(until(lambda: len(log("legge")) > n0) and {r["voce"] for r in log("legge")[n0:]} == {"isabella"}, f"the teacher speaks with Isabella: {[r['testo'] for r in log('legge')[n0:]]}")
         ok(len(log("avvio")) == 1, "always the same Edge")
         page.screenshot(path=str(OUT / "ed1-interrogazione.png"))
-        page.click(".top nav >> text=Materie")
+        ui.menu(page, "home")
         until(lambda: voce() == "off")
         s.req("PUT", "api/current", None)
 
         print("== pausa, ripresa e velocità")
-        page.goto(s.url); page.wait_for_selector("#v-home .card")
+        page.goto(s.url); ui.home(page)
         s.req("PUT", "api/settings", {"rate": 1.15})
-        page.goto(s.url); page.wait_for_selector("#v-home .card"); page.click("#v-home .card [data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
+        page.goto(s.url); ui.home(page); page.click("#v-home .item[data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
         page.click("[data-act=explain][data-id=t1]"); page.wait_for_selector("#ex-vc")
         n0 = len(log("legge"))
         page.click("#ex-vc [data-act=vPlay]")
@@ -249,9 +251,9 @@ try:
         MODO.write_text("guasto", "utf-8")
         page.click("#ex-vc [data-act=vPlay]")
         ok(until(lambda: "Continuo con la voce del browser" in page.inner_text("#note")), f"the reading goes on with the next voice: {page.inner_text('#note')[:120]!r}")
-        page.click(".top nav >> text=Materie")
+        ui.menu(page, "home")
         MODO.write_text("", "utf-8")
-        page.click("nav [data-act=settings]"); page.wait_for_selector("[data-act=kvPick]")
+        ui.settings(page, "voce"); page.wait_for_selector("[data-act=kvPick]")
         ok(page.inner_text("[data-act=kvPick][data-k=isabella] .small") == "in pausa" and "Per ora parla la voce del browser" in page.inner_text("#m-body"), "the settings say it is paused and who speaks")
         n0 = len(log("legge"))
         page.click("[data-act=kvPick][data-k=isabella]")
@@ -263,7 +265,7 @@ try:
         print("== senza Edge")
         s = Srv(8834, "senza", None); s.seed()
         page = b.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(s.url); page.wait_for_selector("#v-home .card"); page.click("#v-home .card [data-act=open]"); page.click(".sh [data-act=custom]")
+        page.goto(s.url); ui.home(page); page.click("#v-home .item[data-act=open]"); page.click("#sj-top [data-act=custom]"); ui.picks(page, "prof")
         page.wait_for_selector("[data-act=voiceHelp]")
         page.click("[data-act=voiceHelp]"); page.wait_for_selector("#ed-get")
         ok("Scarica Microsoft Edge" in page.inner_text("#ed-get") and "microsoft.com/edge" in page.get_attribute("#ed-get a", "href"), "without Edge: where to get it, in one click")
@@ -295,13 +297,14 @@ try:
         def text(sel):  # senza bloccare Playwright: le risposte simulate partono da questo stesso thread
             page.wait_for_timeout(50)
             return page.inner_text(sel) if page.locator(sel).count() else ""
+        s.req("PUT", "api/doc/sessions/s0", {"id": "s0", "at": 1, "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "report": {"voto": 27}})  # le proposte arrivano dopo la prima interrogazione
         page.goto(s.url); page.wait_for_selector("#ed-band")
-        ok(until(lambda: "30%" in text("#ed-band")) and "Intanto puoi già usare" in text("#ed-band"), "home: percentage, and one can already start")
+        ok(until(lambda: "30%" in text("#ed-band")) and page.is_visible("#v-home .step"), "home, below the subjects: the percentage")
         page.screenshot(path=str(OUT / "ed3-mac-home.png"))
         page.click("#ed-band [data-act=edCancel]")
         ok(until(lambda: page.locator("#ed-band").count() == 0 or page.wait_for_timeout(50)), "«Annulla» removes the line")
         ok(json.loads(urllib.request.urlopen(urllib.request.Request(s.url + "api/state", headers={"X-VV-Token": s.tok})).read())["settings"].get("edgeGet") == "no", "and it is remembered")
-        page.click("nav [data-act=settings]"); page.wait_for_selector("#ed-get [data-act=edGet]")
+        ui.settings(page, "voce"); page.wait_for_selector("#ed-get [data-act=edGet]")
         page.click("#ed-get [data-act=edGet]")
         ok(until(lambda: "80%" in text("#ed-get")), "the settings can start it again")
         page.screenshot(path=str(OUT / "ed4-mac-impostazioni.png"))

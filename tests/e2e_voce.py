@@ -14,6 +14,8 @@ from pathlib import Path
 from fake_azure import AzureFinto
 from playwright.sync_api import sync_playwright
 
+import ui
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-voce-"))
@@ -65,7 +67,7 @@ try:
         b = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
         page = b.new_page(viewport={"width": 1280, "height": 900})
         page.goto(URL)
-        page.wait_for_selector("#v-home .card")
+        ui.home(page)
 
         # testo letto ad alta voce: niente elenchi né simboli (F3)
         js = (ROOT / "web" / "app.js").read_text("utf-8")  # il codice vero, non una copia
@@ -77,12 +79,13 @@ try:
            "what the AI writes before «DOCENTE:» is never shown nor read")
 
         # giorni di studio (E2): gentili e nascondibili
-        days = page.inner_text("#v-home .days")
-        ok("Negli ultimi 7 giorni hai studiato un giorno" in days and page.locator("#v-home .dots i.on").count() == 1, f"study days: {days[:80]}")
         page.screenshot(path=str(OUT / "v0-home-vivace.png"), full_page=True)
+        ui.menu(page, "history")
+        days = page.inner_text("#v-history .days")
+        ok("Negli ultimi 7 giorni hai studiato un giorno" in days and page.locator("#v-history .dots i.on").count() == 1, f"study days: {days[:80]}")
 
         # Impostazioni: Sara predefinita, anteprima di Nicola con la voce offline
-        page.click("nav [data-act=settings]")
+        ui.settings(page, "voce")
         page.wait_for_selector("[data-act=kvPick]")
         ok(page.get_attribute("[data-act=kvPick][data-k=sara]", "aria-pressed") == "true", "Sara is the default voice")
         ok("già su questo computer" in page.text_content("#kv-line"), f"Kokoro already here: {page.text_content('#kv-line')}")
@@ -129,7 +132,7 @@ try:
         page.wait_for_selector("#az-msg.ok-t")
         ok("Funziona" in page.inner_text("#az-msg") and AZ.seen[-1]["voice"] == "it-IT-IsabellaNeural", "Prova voce: Isabella speaks")
         page.screenshot(path=str(OUT / "v5-azure-funziona.png"))
-        page.click("#m-body [data-act=settings]")
+        page.click("#m-body [data-act=voiceHelp]")
         page.wait_for_selector("#az-used")
         ok(page.get_attribute("[data-act=kvPick][data-k=isabella]", "aria-pressed") == "true", "Isabella becomes the voice")
         ok("su 500.000" in page.inner_text("#az-used"), f"free characters shown: {page.inner_text('#az-used')}")
@@ -148,11 +151,11 @@ try:
             time.sleep(0.1)
         ok(AZ.seen[-1]["voice"] == "it-IT-DiegoNeural", "choosing Diego plays a preview")
         page.click("[data-act=kvPick][data-k=isabella]")
-        page.click("#m-body [data-act=close]")
+        page.click("#m-body [data-act=close]"); ui.menu(page, "home")
 
         # interrogazione: Isabella legge il docente frase per frase
         n0 = len(AZ.seen)
-        page.click("#v-home .card [data-act=quick]")
+        page.click("#v-home .step [data-act=quick]")
         for _ in range(80):  # niente wait_for_function: la CSP della pagina (rimasta attiva) vieta eval
             if page.inner_text("#ss-state") == "Tocca a te":
                 break
@@ -170,8 +173,8 @@ try:
         # Azure guasto: la stessa frase passa a Sara (già scaricata), senza fermarsi
         AZ.fail = 429
         page.goto(URL)
-        page.wait_for_selector("#v-home .card")
-        page.click("nav [data-act=settings]")
+        ui.home(page)
+        ui.settings(page, "voce")
         page.wait_for_selector("#st-vc [data-act=vPlay]")
         k0 = len(spoken())
         page.click("#st-vc [data-act=vPlay]")
@@ -186,13 +189,13 @@ try:
         page.click("#m-body [data-act=close]")
 
         # nascondi i giorni di studio
-        page.goto(URL)
-        page.wait_for_selector("#v-home .days")
-        page.click("#v-home .days [data-act=hideDays]")
-        ok(page.locator("#v-home .days").count() == 0, "study days can be hidden")
-        page.goto(URL)
-        page.wait_for_selector("#v-home .card")
-        ok(page.locator("#v-home .days").count() == 0, "and stay hidden")
+        page.goto(URL); ui.home(page); ui.menu(page, "history")
+        page.click("#v-history .days [data-act=hideDays]")
+        page.wait_for_selector("#v-history .days", state="detached", timeout=5000)
+        ok(True, "study days can be hidden")
+        page.goto(URL); ui.home(page); ui.menu(page, "history")
+        ok(page.is_visible("#v-history h1") and page.locator("#v-history .days").count() == 0, "and stay hidden")
+        ui.menu(page, "home")
         page.emulate_media(color_scheme="dark")
         page.screenshot(path=str(OUT / "v3-home-scuro.png"), full_page=True)
         b.close()

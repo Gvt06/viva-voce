@@ -64,7 +64,7 @@ Alla fine: app e sito aperti sul PC, una pagina con le schermate prima e dopo, e
 | Tappa | Cosa | Stato |
 |---|---|---|
 | 1 | L'AI si collega davvero | fatta (28 dicembre): riuscita con l'account vero di Gaetano |
-| 2 | Tutto semplice | da fare |
+| 2 | Tutto semplice | fatta (28 dicembre) |
 | 3 | Controlli, revisione, prova su GitHub | da fare |
 
 **Richieste vere alle AI in questo lavoro: 12 su 12, finite.** Non farne altre.
@@ -83,6 +83,48 @@ Alla fine: app e sito aperti sul PC, una pagina con le schermate prima e dopo, e
 
    Accesa, i due rifiuti erano le prime due richieste: poi la fila mette davanti chi risponde e hanno risposto tutte. Il contatore del giorno è passato da 29 a 33 con 4 risposte e 8 rifiuti: **chi trova pieno non consuma le 50 richieste**. È una misura piccola, in un pomeriggio solo: dice com'è andata oggi, non una media.
    **Quanto regge uno studente con il solo OpenRouter gratuito:** 50 richieste al giorno. Un'interrogazione da 4 domande ne usa circa 9-13: **circa quattro al giorno**, meno l'analisi delle slide nuove. Da 10 domande (20-30 richieste): una o due. Ogni compagno ha le sue 50. **Basta per il ripasso di ogni giorno, se si accetta anche chi può usare i testi;** con la scelta spenta oggi non bastava, perché non rispondeva nessuno.
+
+### Tappa 2, com'è fatta
+
+**Il primo percorso.** Quattro tocchi dal sito vuoto alla prima domanda: «Scegli slide e sbobine», «Collega gratis», «Cominciamo», «Salta» (la prova del microfono, solo la prima volta). Quello che dice il docente nel fumetto è in «Lei», come all'esame; il resto in «tu».
+
+| Passo | Che cosa si vede |
+|---|---|
+| Prima apertura | «Su cosa la interrogo?», «Scegli slide e sbobine», «Non ho i file». Il resto è nel Menu |
+| File letto, senza AI | «Ho letto le sue slide. Manca un passo.», «Collega gratis», «Altre AI», «Più tardi». Nel programma per PC anche ChatGPT e Claude |
+| AI collegata | riparte da solo: «Preparo le domande», a che punto è, «Ferma» |
+| Domande pronte | «Sono pronto. Cominciamo?»: due domande di prova, senza voto |
+
+**Scelte fatte senza chiedere**
+
+- «Più tardi» rimanda solo quel passo, e resta solo finché la pagina è aperta: alla riapertura si propone di nuovo. Se intanto c'è un'AI, il file che aspetta parte da solo, anche riaprendo la pagina.
+- L'interrogazione non parte mai da sola dopo un cambio di pagina: il browser vuole un tocco per far sentire la voce.
+- Una materia appena creata mostra gli argomenti dopo «Più tardi» o dopo la prima interrogazione; da «Altro» ci si arriva sempre.
+- La materia di tutti i giorni è una schermata: «Interrogami» (4 domande), «Scegli tu le domande», i capitoli chiusi, «Aggiungi lezioni», «Altro». In «Altro» ci sono «File e lezioni», «Domande d'esame» e «Argomenti e progressi», ognuna con la sua pagina.
+- Le parole: «capitolo» e «argomento», al posto di «argomento» e «sottoargomento». I dati salvati non cambiano.
+- «Scegli tu le domande» parte da 4 consigliate: quello che sai meno e i ripassi di oggi. «Argomenti» e «Docente» dicono la scelta di adesso e si aprono con un tocco; ricerca, argomento a piacere e domande singole sono dentro «Argomenti», ritmo e voce dentro «Docente». Sul telefono «Inizia» resta sempre in vista, senza coprire niente.
+- Impostazioni: cinque righe con lo stato (AI, voce, microfono, dati, aiuto). Ognuna si apre.
+- Le proposte (voce da scaricare, versione nuova) compaiono una per volta, in fondo alla home, dopo la prima interrogazione finita. In alto resta solo quello che ferma davvero: spazio finito, pagina aperta nel browser di un'altra app.
+- Sul PC il Menu è lo stesso del telefono: una sola cosa da imparare.
+- Un file che c'è già non è un errore: lo dice e propone di aprirlo.
+
+**Difetti trovati guardando come uno studente** (e corretti): la pagina restava ferma dopo aver scelto il file con un clic vero; tornando da OpenRouter si dimenticava l'interrogazione chiesta dalla home; la barra con «Inizia» copriva l'ultima riga; il menu «Altro» si apriva fuori dallo schermo; il cursore della tastiera si perdeva quando la pagina si ridisegnava.
+
+### Tappa 3, i numeri prima e dopo
+
+Il sito su un iPhone finto, con 14 argomenti. Parole e cose da toccare che si vedono davvero, intestazione compresa; l'altezza è in schermate, a 375×812 e a 360×640. La regola è la stessa per tutte e due le versioni (`COUNT` in `tests/ui.py`), per questo i numeri di prima sono un po' diversi da quelli contati a mano nella richiesta.
+
+| Schermata | Prima: parole, cose | Schermate | Adesso: parole, cose | Schermate |
+|---|---|---|---|---|
+| Prima apertura | 292, 12 | 3,0 e 3,8 | 43, 5 (senza la riga dell'iPhone 37, 4) | 1 e 1 |
+| File letto, senza AI | 122, 20 | 1,9 e 2,4 | 34, 5 | 1 e 1 |
+| Tornato con l'AI collegata | 89, 16 | 1,6 e 2,1 | 22, 5 | 1 e 1 |
+| Materie (tre) | 136, 25 | 2,5 e 3,3 | 39, 8 | 1 e 1,2 |
+| Materia | 239, 43 | 4,1 e 5,3 | 38, 10 | 1 e 1,1 |
+| Scegli le domande | 297, 77 | 4,6 e 5,9 | 43, 10 | 1 e 1,1 |
+| Impostazioni | 428, 24 | 3,7 e 4,9 | 30, 6 | 0,7 e 0,9 |
+
+I limiti stanno in `LIMITS` (`tests/ui.py`) e li controllano `tests/e2e_misure.py` (programma, tutte e due le misure), `tests/sito_nuovo.py` (primo percorso) e `tests/sito_telefono.py` (360×640, 40 argomenti con nomi lunghi).
 
 ## Da vedere con Gaetano
 
