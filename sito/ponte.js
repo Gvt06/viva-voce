@@ -9,20 +9,24 @@
   const back = /[?&]ritorno=([\w-]{20,60})/.exec(location.search), code = /[?&]code=([^&?#]+)/.exec(location.search);
   if (back) history.replaceState(null, '', location.pathname);
 
+  const NET = /^(Type|Network|Abort|Runtime)?Error$/;  // gli errori di un file che non arriva; quelli dell'archivio hanno altri nomi
   function start() {
+    let up = false;
     worker = new Worker('nucleo.js');
-    worker.onmessage = ({data: m}) => {
-      if (m.n) { open.get(m.n)?.(m); return; }
-      if (m.pronto) first(m.pronto);
-      tell(m);
-    };
-    worker.onerror = e => {  // memoria finita o errore grave: i dati sono in archivio, si riparte da lì
-      e.preventDefault();
+    /* Se ne riparte un altro, i dati sono in archivio. Caduto mentre lavorava: subito. Mai partito: la rete ha perso un file, si riprova tra poco. */
+    const fall = m => {
+      console.warn('nucleo', m.guasto, m.why);
       worker.terminate(); worker = null;
       for (const f of [...open.values()]) f({rotto: 'riavvio'});
-      falls = [...falls.filter(t => Date.now() - t < 60000), Date.now()];
-      if (falls.length > 3) tell({guasto: 'caduto', why: e.message || '?'}); else start();
+      falls = [...falls.filter(t => !up || Date.now() - t < 60000), Date.now()];
+      if (falls.length > 3) tell(m); else if (up) start(); else setTimeout(start, 1500 * falls.length);
     };
+    worker.onmessage = ({data: m}) => {
+      if (m.n) { open.get(m.n)?.(m); return; }
+      if (m.pronto) { up = true; first(m.pronto); }
+      if (NET.test(m.guasto)) fall(m); else tell(m);
+    };
+    worker.onerror = e => { e.preventDefault(); fall({guasto: up ? 'caduto' : 'rete', why: e.message || '?'}); };
     worker.postMessage({op: 'avvio', back: here + '?ritorno=', env: window.VV_ENV || {}});
   }
 
@@ -37,6 +41,7 @@
       clearTimeout(late); tell({altrove: false});
     }
     start();
+    await left;  // le richieste partono quando c'è chi risponde
   })();
 
   const ask = (path, {method = 'GET', body, signal, key} = {}) => ready.then(() => new Promise((ok, no) => {

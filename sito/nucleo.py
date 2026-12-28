@@ -330,7 +330,7 @@ class Archive(store.Store):
 
     async def _write(self, rows, late: dict) -> None:
         """late: quello che l'altra volta non è entrato. Se manca spazio si scrive in tre volte, ognuna tutta o niente: via i file già letti, poi
-        quello di adesso (se lo studente elimina qualcosa, si libera davvero), poi quello rimasto indietro."""
+        quello di adesso (se lo studente elimina qualcosa, si libera davvero), poi quello rimasto indietro e l'elenco degli errori."""
         try:
             await sito.salva(to_js(rows))
             return
@@ -338,7 +338,7 @@ class Archive(store.Store):
             if e.name != "QuotaExceededError":
                 raise
         read = [r for r in rows if r[0] == "arrivi"]
-        behind = [r for r in rows if r not in read and (r[0], r[1]) in late and late[r[0], r[1]] == r[2]]
+        behind = [r for r in rows if r not in read and (r[1] == "file/errori.json" or (r[0], r[1]) in late and late[r[0], r[1]] == r[2])]
         for part in (read, [r for r in rows if r not in read and r not in behind], behind):
             if part:
                 await sito.salva(to_js(part))

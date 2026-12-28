@@ -38,22 +38,20 @@ const helper = job => new Promise(done => {
   w.postMessage(job);
 });
 
-/* In Safari l'errore della rete che manca non ha «stack»: Python non lo riconosce come errore e aspetterebbe fino al tempo massimo */
-const vero = p => p.catch(e => { throw 'stack' in Object(e) ? e : Object.assign(new Error(String(e?.message || e)), {name: e?.name || 'Error'}); });
-const sito = {
+const sito = perPython({
   leggi,
   byte: async (key, a, b) => new Uint8Array(await files.get(key).slice(a, b).arrayBuffer()),
   subito: (key, a, b) => new Uint8Array(new FileReaderSync().readAsArrayBuffer(files.get(key).slice(a, b))),
   figure: async names => { const v = await DB.tx('figure', 'readonly', t => names.map(k => t.objectStore('figure').get(k))); return names.map((k, i) => [k, v[i]]).filter(x => x[1]); },
   salva: rows => DB.save(mine, rows),
-  chiama: (url, opts) => vero(fetch(url, opts)),
-  tutto: res => vero(res.arrayBuffer()),
-  tratto: stream => vero(stream.read()),
+  chiama: (url, opts) => fetch(url, opts),
+  tutto: res => res.arrayBuffer(),
+  tratto: stream => stream.read(),
   inizio: (n, status, heads) => say({n, inizio: [status, heads]}),
   pezzo: (n, data) => say({n, pezzo: data}, [data.buffer]),
   rotto: (n, why) => say({n, rotto: why}),
   fine: n => say({n, fine: 1})
-};
+});
 
 async function start({back, env}) {
   const [py, zip] = await Promise.all([loadPyodide({indexURL: 'py/'}), fetch('programma.zip').then(r => r.arrayBuffer()), DB.claim().then(n => { mine = n; })]);

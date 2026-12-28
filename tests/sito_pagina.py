@@ -1,12 +1,12 @@
 """La pagina del sito: si apre anche senza rete, i grafici non passano dalla rete, una versione nuova si propone e non si mescola con la vecchia,
 due schede non lavorano insieme, e gli avvisi per spazio finito, Instagram e iPhone.
-Uso: python tests/sito_pagina.py [chromium|webkit|firefox] [rete|versione|schede|avvisi]"""
+Uso: python tests/sito_pagina.py [chromium|webkit|firefox] [rete|versione|schede|avvisi|muta]"""
 from sito_base import DOWN, LOST, PATHS, ROOT, browser, call, costruisci, end, helped, ok, site, until, upload, watch  # per primo: importa isola
 import json
 import sys
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
-PARTS = [a for a in sys.argv[1:] if a in ("rete", "versione", "schede", "avvisi")]
+PARTS = [a for a in sys.argv[1:] if a in ("rete", "versione", "schede", "avvisi", "muta")]
 BASE = {"id": "s1", "name": "Fisiologia", "notes": "", "style": "equilibrato", "at": 1}
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
 INSTAGRAM = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 390.0.0.28.85"
@@ -17,12 +17,13 @@ home = lambda page: page.wait_for_selector("#v-home .band.wine")
 
 
 def offline(ctx, page, url, out):
-    LOST.add("icona-piena.png")  # la chiede solo l'aiutante, mentre si installa
+    LOST.update({"pyodide.js": 1, "programma.zip": 1, "icona-piena.png": 1})  # due servono a partire, l'ultimo solo all'uso senza rete
     page.goto(url)
     home(page)
-    until(lambda: not LOST, "l'aiutante comincia a installarsi")
+    ok(not any(LOST[f] for f in ("pyodide.js", "programma.zip")) and page.is_hidden("#altrove"), "la prima volta la rete perde due file: il sito riprova da solo e parte")
+    until(lambda: not LOST["icona-piena.png"], "l'aiutante comincia a installarsi")
     helped(page, 25)
-    ok(True, "se un file si perde, l'uso senza rete si prepara lo stesso poco dopo")
+    ok(True, "se ne perde uno dopo, l'uso senza rete si prepara lo stesso")
     until(lambda: any("pyodide.asm.wasm" in k for k in kept(page)), "le librerie restano nel dispositivo")
     ok(not any(".whl" in k for k in kept(page)), "il lettore dei PDF non si scarica finché non serve")
     call(page, "PUT", "/api/doc/subjects/s1", BASE)
@@ -116,6 +117,16 @@ def notices(ctx, page, url, out):
     ok("incognito" in page.inner_text("#altrove"), "se i dati non si possono salvare lo dice, con cosa fare")
 
 
+def silent(ctx, page, url, out):
+    LOST["nucleo.js"] = 4
+    page.goto(url)
+    page.wait_for_selector("#altrove:not([hidden])")
+    ok("connessione" in page.inner_text("#altrove") and not LOST["nucleo.js"], f"se la rete manca proprio, dopo qualche tentativo lo dice ({page.inner_text('#al-p')!r})")
+    page.click("#altrove button")
+    home(page)
+    ok(page.is_hidden("#altrove"), "tornata la rete, «Riprova» lo fa partire")
+
+
 def phone(which, ua, look):
     """Lo stesso sito con il browser di un telefono."""
     with browser(which, user_agent=ua, viewport={"width": 390, "height": 780}) as ctx:
@@ -145,7 +156,7 @@ def inside(name):
 
 with site() as (URL, OUT):
     print(f"pagina del sito, {WHICH}")
-    for name, fn in (("rete", offline), ("versione", version), ("schede", tabs), ("avvisi", notices)):
+    for name, fn in (("rete", offline), ("versione", version), ("schede", tabs), ("avvisi", notices), ("muta", silent)):
         if PARTS and name not in PARTS:
             continue
         with browser(WHICH) as ctx:

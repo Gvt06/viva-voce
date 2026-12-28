@@ -23,6 +23,8 @@ Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le
 - «Usa un'AI gratuita»: la sezione non si riapre più da sola se chiudi la finestra mentre le AI rispondono.
 - Un'AI scelta a mano resta scelta anche se una domanda di prima, ancora in viaggio, scade dopo: in quel caso rispondeva un'altra.
 - Sito: se alla prima visita un file si perde, l'uso senza rete si prepara lo stesso poco dopo, da solo. L'avviso dello spazio finito resta finché un salvataggio non riesce.
+- Sito, spazio del browser finito davvero: lo dice subito, si riapre con le materie, lascia salvare una copia ed eliminare per fare spazio. Prima restava fermo, e dopo una ricarica non si apriva più.
+- Sito, prima apertura con poca rete: se si perde un file riprova da solo, e il messaggio finale parla della connessione, non della memoria.
 - Il programma si apre, e «Continue with ChatGPT» parte, senza chiedere niente alla rete: su certi Mac la risposta arrivava dopo 36 secondi, e l'app sembrava ferma.
 - Verbale: nel timbro la fascia di voto era fuori centro (dalla 1.5.0), perché prendeva i margini delle fasce colorate della pagina.
 - In app e sito: tendine e data dell'esame disegnate da noi (Safari sul Mac ignora altezza e margini), collegamenti nel viola dell'app, testo d'esempio più leggibile.

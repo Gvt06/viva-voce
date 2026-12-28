@@ -27,7 +27,7 @@ PATHS: list[str] = []  # quello che le pagine hanno chiesto al sito
 # il lettore salva ogni mezzo secondo e non ogni quattro: su un computer veloce il PDF di prova finirebbe prima di vedere una pagina
 OFTEN = {"lettore.js": lambda t: t.replace("await py.pyimport('lettore')", "await (py.runPython('import lettore; lettore.EVERY = 0.5'), py.pyimport('lettore'))")}
 DOWN = threading.Event()  # il sito non risponde: come senza rete, ma uguale in tutti i browser
-LOST: set[str] = set()  # file che la prima volta arrivano a metà: la rete è caduta
+LOST: dict[str, int] = {}  # file che arrivano a metà, perché la rete è caduta, e per quante volte
 
 
 # tutto l'elemento è sullo schermo, e niente gli sta sopra
@@ -55,11 +55,12 @@ def attempt(what: str, run) -> None:
 class Seen(servi.Handler):
     def do_GET(self):
         name = self.path.split("?")[0].rsplit("/", 1)[-1]
-        if DOWN.is_set() or name in LOST:
+        if DOWN.is_set() or LOST.get(name):
             self.close_connection = True
-            if name in LOST:
-                LOST.discard(name)
+            if LOST.get(name):
+                LOST[name] -= 1
                 self.send_response(200)
+                self.send_header("Content-Type", self.guess_type(self.path))
                 self.send_header("Content-Length", "99")
                 self.end_headers()
                 self.wfile.write(b"a meta")
@@ -99,9 +100,12 @@ def browser(name: str = "chromium", **opts):
     with sync_playwright() as pw:
         ctx = getattr(pw, name).launch_persistent_context(tmp, **opts)
         ctx.set_default_timeout(90000)
+        said: list[str] = []
+        ctx.on("console", lambda m: said.append(f"{m.type}: {m.text[:300]}") if m.type in ("error", "warning") else None)
         try:
             yield ctx
-        except Exception:  # che cosa si vedeva quando la prova si è fermata
+        except Exception:  # che cosa si vedeva quando la prova si è fermata, e che cosa aveva detto il browser
+            print("  il browser:", *said[-6:], sep="\n    ", flush=True)
             for i, p in enumerate(ctx.pages):
                 f = Path(tempfile.gettempdir()) / f"vv-fermo-{name}-{i}.png"
                 with suppress(PageError):
@@ -117,7 +121,8 @@ def watch(page) -> list[str]:
     """Gli errori della pagina e degli aiutanti: alla fine non ce ne devono essere. In Safari una pagina chiusa mentre carica dà «access control checks»."""
     bad: list[str] = []
     # «juggler» è Playwright dentro Firefox. Safari scrive tra gli errori anche le risposte 401 e 429 delle AI finte, e quelle che non arrivano perché la prova ha tolto la rete
-    fine = re.compile(r"juggler|access control checks|Load failed|Failed to load resource: (the server responded with a status of 4(01|29)|Server returned nothing|The network connection was lost|WebKit encountered an internal error)")
+    # Firefox si lamenta dell'icona, se la pagina se ne va mentre la carica
+    fine = re.compile(r"juggler|icona-180\.png\W+A ServiceWorker intercepted|access control checks|Load failed|Failed to load resource: (the server responded with a status of 4(01|29)|Server returned nothing|The network connection was lost|Transferred a partial file|WebKit encountered an internal error)")
     note = lambda kind, text: None if fine.search(text) else bad.append(f"{kind}: {text[:300]}")
     page.on("pageerror", lambda e: note("errore", str(e)))
     page.on("console", lambda m: note(m.type, m.text) if m.type == "error" or m.text.startswith("lettore") else None)

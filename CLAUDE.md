@@ -137,6 +137,7 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
 - **Sito**:
   - Mai chiedere lì l'accesso a Claude o ChatGPT: solo OpenRouter e Groq. Le chiavi restano nel browser: mai in indirizzi, registri, copie o segnalazioni.
   - Un collaudo che passa sul PC non basta: `vv/` e `web/` girano anche lì. Dopo una modifica lancia anche `--sito chromium`.
+  - Quello che Python chiede al browser passa da `perPython` (`sito/db.js`): certi errori Python non li riconosce e resterebbe in attesa per sempre.
   - Ogni scrittura si conferma alla pagina solo quando è nell'archivio. Nessun file può superare 25 MB.
   - `light-dark()` nello stile solo in `:root` (`old_phones` in `costruisci.py` lo traduce per gli iPhone meno recenti).
 

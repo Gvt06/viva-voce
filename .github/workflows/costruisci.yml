@@ -124,8 +124,8 @@ jobs:
         if: failure() && runner.os == 'macOS'
         shell: python3 {0}
         run: |
-          import glob, json, os
-          for f in [f for d in ("~", "") for f in glob.glob(os.path.expanduser(d) + "/Library/Logs/DiagnosticReports/*.ips")]:
+          import glob, json, os, time
+          for f in [f for d in ("~", "") for f in glob.glob(os.path.expanduser(d) + "/Library/Logs/DiagnosticReports/*.ips") if time.time() - os.path.getmtime(f) < 7200]:  # non quelli già sulla macchina
               r = json.loads(open(f).read().split("\n", 1)[1])
               print(f, r.get("exception"), r.get("termination"), r.get("asi"))
               names = [i.get("name") for i in r.get("usedImages", [])]

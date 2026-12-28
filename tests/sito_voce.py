@@ -109,9 +109,9 @@ def early() -> None:
     print("Scaricarla appena arrivati, con un file del sito che si perde")
     with site(PACKS, {"voce-lavoro.mjs": FAKE.replace("SLOW", "0")}) as (url, _), browser(NAME) as ctx:
         page = ctx.new_page()
-        LOST.add("icona-piena.png")  # l'aiutante che tiene la voce nel dispositivo si installa al secondo tentativo
+        LOST["icona-piena.png"] = 1  # l'aiutante che tiene la voce nel dispositivo si installa al secondo tentativo
         page.goto(url)
-        until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded") and not LOST, "il sito pronto")
+        until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.loaded") and not LOST["icona-piena.png"], "il sito pronto")
         call(page, "POST", "/api/voce/install")
         got = until(lambda: "pronta" if (s := voice(page))["ready"] else s["err"], "la voce, o perché no")
         ok(got == "pronta", f"chi la scarica appena arrivato non si sente dire che è in incognito: {got}")

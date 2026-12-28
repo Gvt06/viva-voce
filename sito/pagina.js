@@ -62,7 +62,7 @@
   }
   const broken = m => /InvalidState|NotFound|Security|Unknown/.test(m.guasto) || typeof WebAssembly === 'undefined'
     ? halt('Questo browser non salva i dati', `Succede in incognito, o con un browser vecchio. Apri ${NAME} in una finestra normale, con Safari, Chrome, Edge o Firefox aggiornati.`, 'Riprova', () => location.reload())
-    : m.guasto === 'caduto' ? halt(`${NAME} si è fermato`, 'Il dispositivo ha finito la memoria. Chiudi le altre schede e riparti: le tue materie sono salvate.', 'Riparti', () => location.reload())
+    : /caduto|RangeError/.test(m.guasto) ? halt(`${NAME} si è fermato`, 'Il dispositivo ha finito la memoria. Chiudi le altre schede e riparti: le tue materie sono salvate.', 'Riparti', () => location.reload())
     : halt(`${NAME} non riesce a partire`, 'Controlla la connessione, poi riprova: la prima volta deve scaricare il programma.', 'Riprova', () => location.reload());
 
   addEventListener('vv', ({detail: m}) => {

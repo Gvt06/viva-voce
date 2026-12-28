@@ -1,5 +1,11 @@
 'use strict';
 /* L'archivio del browser (IndexedDB). dati: un documento o un testo per chiave; figure: i grafici; arrivi: file non ancora letti; meta: chi ha la penna. */
+/* Quello che Python può chiedere al browser. Python riconosce un errore solo se ha «stack», e certi non ce l'hanno (in Chrome quello dello spazio finito,
+   in Safari quello della rete che manca): aspetterebbe la risposta per sempre. */
+const perPython = calls => Object.fromEntries(Object.entries(calls).map(([name, fn]) => {
+  const real = e => { throw 'stack' in Object(e) ? e : Object.assign(new Error(String(e?.message || e)), {name: e?.name || 'Error'}); };
+  return [name, (...args) => { let out; try { out = fn(...args); } catch (e) { real(e); } return out instanceof Promise ? out.catch(real) : out; }];
+}));
 const DB = (() => {
   let base = null;
   const open = () => base ??= new Promise((ok, no) => {
@@ -31,12 +37,18 @@ const DB = (() => {
     del: (s, ...ks) => tx(s, 'readwrite', t => ks.map(k => t.objectStore(s).delete(k))),
     keys: s => tx(s, 'readonly', t => t.objectStore(s).getAllKeys()),
     all: async s => { const [k, v] = await tx(s, 'readonly', t => { const o = t.objectStore(s); return [o.getAllKeys(), o.getAll()]; }); return k.map((x, i) => [x, v[i]]); },
-    /* Una scheda sola scrive: chi apre l'archivio prende il numero dopo, e chi ha un numero vecchio non scrive più niente */
-    claim: async () => { let mine; await tx('meta', 'readwrite', t => { const m = t.objectStore('meta'), q = m.get('penna'); q.onsuccess = () => { mine = (q.result || 0) + 1; m.put(mine, 'penna'); }; }); return mine; },
+    /* Una scheda sola scrive: chi apre l'archivio prende il numero dopo, e chi ha un numero vecchio non scrive più niente.
+       Con lo spazio finito tiene il numero che c'è: il sito deve aprirsi, per liberare spazio o salvare una copia. */
+    claim: async () => {
+      let was = 0;
+      try { await tx('meta', 'readwrite', t => { const m = t.objectStore('meta'), q = m.get('penna'); q.onsuccess = () => { was = q.result || 0; m.put(was + 1, 'penna'); }; }); }
+      catch (e) { if (e.name === 'QuotaExceededError') return was; throw e; }
+      return was + 1;
+    },
     save: (mine, rows) => tx(['dati', 'figure', 'arrivi', 'meta'], 'readwrite', t => {
       const q = t.objectStore('meta').get('penna');
       q.onsuccess = () => {
-        if (q.result !== mine) { t.why = new DOMException('Aperto in un\'altra scheda', 'NotAllowedError'); t.abort(); return; }
+        if ((q.result || 0) !== mine) { t.why = new DOMException('Aperto in un\'altra scheda', 'NotAllowedError'); t.abort(); return; }
         for (const [s, k, v] of rows) v == null ? t.objectStore(s).delete(k) : t.objectStore(s).put(v, k);
       };
     })

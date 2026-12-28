@@ -1,7 +1,7 @@
 """I dati nel sito: restano anche se la pagina si chiude di colpo; i file letti nel browser danno le stesse cose del programma per computer;
 una lettura interrotta riprende; con lo spazio finito non si perde e non si rovina niente; due schede non si pestano i piedi.
-Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio|fermo|pulizia]"""
-from sito_base import OFTEN, ROOT, big_pdf, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
+Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio|fermo|pulizia|pieno]"""
+from sito_base import OFTEN, ROOT, big_pdf, browser, call, end, helped, ok, site, until, upload, watch  # per primo: importa isola
 import hashlib
 import json
 import sys
@@ -131,11 +131,11 @@ def full(page, url, out):
     good = db.read_text("utf-8")
     db.write_text(good + """
 { const put = IDBObjectStore.prototype.put, line = new BroadcastChannel('prova'), size = v => v?.file?.size ?? v?.byteLength ?? v?.length ?? 0;
-  let most = Infinity;  // quello che ci sta ancora; un aiutante nato dopo lo chiede alla pagina
-  line.onmessage = e => { if (e.data !== 'come va?') most = e.data; else if (self.document) line.postMessage(most); };
+  let most = +(self.document && sessionStorage.most || Infinity);  // quello che ci sta ancora; un aiutante nato dopo lo chiede alla pagina
+  line.onmessage = e => { if (e.data !== 'come va?') { most = e.data; if (self.document) sessionStorage.most = most; } else if (self.document) line.postMessage(most); };
   if (!self.document) line.postMessage('come va?');
   IDBObjectStore.prototype.put = function (v, k) { const t = this.transaction, q = put.call(this, v, k);
-    if (size(v) > most && this.name !== 'meta') q.onsuccess = () => { t.why = new DOMException('pieno', 'QuotaExceededError'); t.abort(); };
+    if (size(v) > most) q.onsuccess = () => { t.why = new DOMException('pieno', 'QuotaExceededError'); t.abort(); };
     return q; }; }
 """, "utf-8")
     page.reload()
@@ -146,7 +146,7 @@ def full(page, url, out):
     keep = "async ([url, path]) => VV_SITE.keep(new File([await (await fetch(url)).blob()], 'x.pdf'), path)"
     path = "/api/upload?subject=s2&name=piena.pdf"
     key = page.evaluate(keep, [url + "piena.pdf", path])
-    left = lambda n: (page.evaluate(f"new BroadcastChannel('prova').postMessage({n})"), time.sleep(0.3))
+    left = lambda n: (page.evaluate(f"new BroadcastChannel('prova').postMessage({n})"), time.sleep(0.3))  # sotto zero non ci sta più niente
     left(3000)
     told = lambda st, got: st == 507 and got["code"] == "full" and "Salva una copia" in got["error"]
     for name in ("piena.pdf", "lunga.pdf"):  # finisce salvando i grafici alla fine, oppure le prime pagine lette
@@ -169,6 +169,13 @@ def full(page, url, out):
     page.reload()
     names = {s["id"]: s["name"] for s in call(page, "GET", "/api/state")[1]["subjects"]}
     ok(st == 200 and names["s2"] == "Durante" and names["s3"] == "Dopo" and "s6" not in names, "tornato lo spazio si salva anche quello rimasto indietro")
+    left(-1)
+    page.evaluate("DB.del('meta', 'penna')")  # come la prima volta: neanche il segno di chi sta scrivendo
+    page.reload()
+    names = [s["name"] for s in call(page, "GET", "/api/state")[1]["subjects"]]
+    st, got = call(page, "PUT", "/api/doc/subjects/s3?patch=1", {"name": "Ancora"})
+    ok("Dopo" in names and told(st, got), f"con lo spazio finito il sito si riapre lo stesso, e continua a dirlo ({len(names)} materie, {st} {got.get('code')})")
+    left("Infinity")
     db.write_text(good, "utf-8")
 
 
@@ -197,6 +204,48 @@ def cleaning():
         d.save(out / "app" / "appunti.docx")
         st, got = upload(page, url + "appunti.docx", "appunti.docx", "/api/upload?subject=s1&name=appunti.docx")
         ok(st == 200, f"la pulizia della memoria a metà lettura non ferma niente ({st} {got.get('error', '')})")
+
+
+# riempie l'archivio del browser fino all'ultimo byte, in un angolo che il sito non guarda
+FILL = """async () => {
+  const d = await new Promise((ok, no) => { const o = indexedDB.open('zavorra', 1); o.onupgradeneeded = () => o.result.createObjectStore('z'); o.onsuccess = () => ok(o.result); o.onerror = () => no(o.error); });
+  const add = size => new Promise(ok => { const t = d.transaction('z', 'readwrite'), b = new Uint8Array(size); for (let i = 0; i < size; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536));
+    t.objectStore('z').add(b, Math.random()); t.oncomplete = () => ok(true); t.onabort = () => ok(false); });
+  let n = 0;
+  for (let size = 1 << 22; size >= 1; size >>= 2) for (let k = 0; k < 400 && n < 2e8 && await add(size); k++) n += size;
+  d.close(); return n; }"""
+
+
+def really_full():
+    """Lo spazio finisce davvero: il limite è quello del browser, non un errore finto. Solo in Chromium si può abbassare."""
+    soon = lambda method, path, body=None: page.evaluate("""([path, method, body]) => Promise.race([VV_NET(path, {method, body}).then(async r => [r.status, await r.json()]),
+      new Promise(ok => setTimeout(ok, 40000, [0, {error: 'nessuna risposta'}]))])""", [path, method, body and json.dumps(body)])
+    with site() as (url, out), browser() as ctx:
+        (out / "app" / "prova.pdf").write_bytes((ROOT / "tests" / "fixtures" / "prova_grafici.pdf").read_bytes())
+        page = ctx.new_page()
+        ctx.new_cdp_session(page).send("Storage.overrideQuotaForOrigin", {"origin": url.split("/app")[0], "quotaSize": 40_000_000})
+        page.goto(url)
+        helped(page)
+        for k in ("s1", "s2"):
+            call(page, "PUT", f"/api/doc/subjects/{k}", {**BASE, "id": k, "name": f"Materia {k}"})
+        page.reload()
+        page.wait_for_selector("#v-home .card")
+        n = page.evaluate(FILL)
+        paste = {"subject": "s1", "name": "Appunti", "text": "Il ciclo cardiaco ha fasi diverse. " * 60000}
+        st, got = soon("POST", "/api/paste", paste)
+        ok(n < 2e8 and st == 507 and "Salva una copia" in got["error"], f"spazio finito davvero ({n / 1e6:.0f} MB): si dice subito ({st}, {got.get('error', '')[:60]!r})")
+        page.reload()
+        until(lambda: page.query_selector("#v-home .card") or page.is_visible("#altrove"), "il sito si riapre")
+        ok("Materia s1" in page.inner_text("#v-home") and page.is_hidden("#altrove"), "il sito si riapre lo stesso, con le materie")
+        size = page.evaluate("Promise.race([VV_NET('/api/copia').then(r => r.ok ? r.blob() : 0).then(b => b.size), new Promise(ok => setTimeout(ok, 30000, 0))])")
+        ok(size, f"e si può salvare una copia ({size} byte)")
+        st, got = upload(page, url + "prova.pdf", "prova.pdf", "/api/upload?subject=s1&name=prova.pdf")
+        ok(st == 507 and "Salva una copia" in got["error"], f"un PDF nuovo non entra, e si dice perché ({st}, {got.get('error', '')[:60]!r})")
+        soon("DELETE", "/api/doc/subjects/s2")
+        ok(page.evaluate("DB.get('dati', 'doc/subjects/s2')") is None, "si può eliminare una materia per fare spazio")
+        page.evaluate("new Promise(ok => { const o = indexedDB.deleteDatabase('zavorra'); o.onsuccess = o.onerror = ok; })")
+        st, _ = soon("POST", "/api/paste", paste)
+        ok(st == 200, f"tornato lo spazio si salva di nuovo ({st})")
 
 
 def two_tabs(ctx, page, url):
@@ -236,4 +285,6 @@ with site(swap=OFTEN) as (url, out), browser(WHICH) as ctx:
     ok(not bad, f"nessun errore nella pagina {bad[:3]}")
 if not PARTS or "pulizia" in PARTS:
     cleaning()
+if WHICH == "chromium" and (not PARTS or "pieno" in PARTS):
+    really_full()
 end()

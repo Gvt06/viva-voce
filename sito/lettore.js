@@ -27,12 +27,12 @@ onmessage = async ({data: {file, key, job, mine}}) => {
     const [py, zip] = await Promise.all([loadPyodide({indexURL: 'py/'}), fetch('programma.zip').then(r => r.arrayBuffer())]).catch(e => { throw Object.assign(e, {net: true}); });
     await py.loadPackage(WHEELS.map(w => new URL('py/' + w, location.href).href), {messageCallback: () => {}, checkIntegrity: false});
     if (Object.keys(py.loadedPackages).length < WHEELS.length) throw Object.assign(new Error('librerie'), {net: true});  // senza rete loadPackage non dà errore
-    py.registerJsModule('sito', {
+    py.registerJsModule('sito', perPython({
       letto: () => DB.get('arrivi', key + '/letto'),
       salva: rows => DB.save(mine, rows),
       pagina: (pagina, di) => postMessage({pagina, di}),
       memoria: () => py._module.HEAP8.length
-    });
+    }));
     py.unpackArchive(zip, 'zip', {extractDir: '/app'});
     py.runPython("import sys; sys.path.insert(0, '/app')");
     openFile(py, file);
