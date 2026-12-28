@@ -24,6 +24,8 @@ import servi  # noqa: E402
 
 FAILS: list[str] = []
 PATHS: list[str] = []  # quello che le pagine hanno chiesto al sito
+# il lettore salva ogni mezzo secondo e non ogni quattro: su un computer veloce il PDF di prova finirebbe prima di vedere una pagina
+OFTEN = {"lettore.js": lambda t: t.replace("await py.pyimport('lettore')", "await (py.runPython('import lettore; lettore.EVERY = 0.5'), py.pyimport('lettore'))")}
 DOWN = threading.Event()  # il sito non risponde: come senza rete, ma uguale in tutti i browser
 
 
@@ -64,7 +66,9 @@ def site(packs: dict | None = None, swap: dict | None = None):
     out = costruisci.build(tmp / "sito", packs or {})
     for name, text in (swap or {}).items():
         f = out / "app" / name
-        f.write_text(text(f.read_text("utf-8")) if callable(text) else text, "utf-8")
+        new = text(f.read_text("utf-8")) if callable(text) else text
+        assert not callable(text) or new != f.read_text("utf-8"), f"{name}: non c'è più quello che il collaudo voleva cambiare"
+        f.write_text(new, "utf-8")
     if swap:
         costruisci.worker(out / "app")
     h = out / "_headers"  # le AI finte stanno su questo computer; quelle vere nei collaudi non si possono chiamare nemmeno per sbaglio

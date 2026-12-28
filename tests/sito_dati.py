@@ -1,7 +1,7 @@
 """I dati nel sito: restano anche se la pagina si chiude di colpo; i file letti nel browser danno le stesse cose del programma per computer;
 una lettura interrotta riprende; con lo spazio finito non si perde e non si rovina niente; due schede non si pestano i piedi.
 Uso: python tests/sito_dati.py [chromium|webkit|firefox] [chiusure|lettura|ripresa|spazio|fermo|pulizia]"""
-from sito_base import ROOT, big_pdf, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
+from sito_base import OFTEN, ROOT, big_pdf, browser, call, end, ok, site, until, upload, watch  # per primo: importa isola
 import hashlib
 import json
 import sys
@@ -114,7 +114,7 @@ def resume(page, url, folder):
       addEventListener('vv', ({detail: m}) => { if (m.pagina) seen.push(m.pagina); });
       const path = '/api/upload?subject=s1&name=grosso.pdf', key = await VV_SITE.keep(new File([b], 'grosso.pdf'), path);
       VV_NET(path, {method: 'POST', key}).catch(() => {}); }""", url + "grosso.pdf")
-    until(lambda: page.evaluate("seen.length"), "le prime pagine lette")
+    until(lambda: page.evaluate("seen.at(-1) > 5"), "le prime pagine lette")
     page.reload()  # come se il telefono avesse chiuso la pagina
     left = page.evaluate("VV_SITE.left")
     done = page.evaluate("async k => (await DB.get('arrivi', k + '/pagina'))[0]", left[0]["key"])
@@ -186,10 +186,10 @@ def cleaning():
     """Safari può buttare gli oggetti di Python dimenticati proprio mentre un file si legge dal disco: il lettore non deve fermarsi."""
     import docx
     mess = """for (let n = 0; n < 30; n++) { for (let i = 0; i < 400; i++) py.runPython('lambda: [0] * 50'); py.runPython("open('/in/file', 'rb').read()"); }\n    """
-    hard = {"lettore.js": lambda t: t.replace("KEEP = 24", "KEEP = 0").replace("postMessage({acceso: true});", mess + "postMessage({acceso: true});")}
-    with site(swap=hard) as (url, out), browser(WHICH) as ctx:
-        disturbed = (out / "app" / "lettore.js").read_text("utf-8")
-        assert "lambda: [0]" in disturbed and "KEEP = 0" in disturbed
+    def hard(t):
+        assert "KEEP = 24" in t and "postMessage({acceso: true});" in t
+        return t.replace("KEEP = 24", "KEEP = 0").replace("postMessage({acceso: true});", mess + "postMessage({acceso: true});")
+    with site(swap={"lettore.js": hard}) as (url, out), browser(WHICH) as ctx:
         page = data_page(ctx, url)
         call(page, "PUT", "/api/doc/subjects/s1", BASE)
         d = docx.Document()
@@ -215,7 +215,7 @@ def two_tabs(ctx, page, url):
     other.close()
 
 
-with site() as (url, out), browser(WHICH) as ctx:
+with site(swap=OFTEN) as (url, out), browser(WHICH) as ctx:
     print(f"dati del sito, {WHICH}")
     page = data_page(ctx, url)
     bad = watch(page)

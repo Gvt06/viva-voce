@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from sito_base import ROOT, attempt, big_pdf, browser, call, end, ok, site, sys, until, watch
+from sito_base import OFTEN, ROOT, attempt, big_pdf, browser, call, end, ok, site, sys, until, watch
 
 import fake_openai
 
@@ -222,10 +222,8 @@ def one(name, fn, url):
         ok(not bad, f"nessun errore nella pagina {bad}")
 
 
-# il lettore salva ogni mezzo secondo e non ogni quattro: su un computer veloce il PDF sarebbe finito prima di vedere una pagina
-with site(swap={"lettore.js": lambda t: t.replace("await py.pyimport('lettore')", "await (py.runPython('import lettore; lettore.EVERY = 0.5'), py.pyimport('lettore'))")}) as (url, out):
+with site(swap=OFTEN) as (url, out):
     print(f"uso del sito, {WHICH}")
-    assert "EVERY = 0.5" in (out / "app" / "lettore.js").read_text("utf-8")
     for name, fn in (("lettura", reading), ("analisi", analysis), ("esame", exam), ("domande", questions)):
         if not PARTS or name in PARTS:
             attempt(name, lambda: one(name, fn, url))  # noqa: B023 - si chiama subito

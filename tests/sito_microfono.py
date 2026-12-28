@@ -102,7 +102,7 @@ def exam(ctx, url, senza=False, keys=True, tts=False, check=False):
 
 
 CHECKED: list[tuple] = []
-CLOCK = "async () => { const c = new AudioContext(); c.resume(); await new Promise(ok => setTimeout(ok, 800)); const t = c.currentTime; c.close(); return t; }"  # senza scheda audio resta a zero
+CLOCK = "async () => { const c = new AudioContext(); c.resume().catch(() => {}); await new Promise(ok => setTimeout(ok, 800)); const t = c.currentTime; c.close(); return t; }"  # senza scheda audio resta a zero
 answer = lambda page: page.input_value("#ans")
 events = lambda page: page.evaluate("EV.splice(0)")
 

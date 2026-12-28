@@ -120,6 +120,17 @@ jobs:
       - if: failure()
         shell: bash
         run: mkdir -p fermo && cp "$(python3 -c 'import tempfile; print(tempfile.gettempdir())')"/vv-fermo-*.png fermo/ || true
+      - name: Se Safari si è chiuso da solo, dove
+        if: failure() && runner.os == 'macOS'
+        shell: python3 {0}
+        run: |
+          import glob, json, os
+          for f in [f for d in ("~", "") for f in glob.glob(os.path.expanduser(d) + "/Library/Logs/DiagnosticReports/*.ips")]:
+              r = json.loads(open(f).read().split("\n", 1)[1])
+              print(f, r.get("exception"), r.get("termination"), r.get("asi"))
+              names = [i.get("name") for i in r.get("usedImages", [])]
+              for x in (r.get("threads") or [{}])[r.get("faultingThread") or 0].get("frames", [])[:40]:
+                  print("   ", names[x["imageIndex"]], x.get("symbol"))
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

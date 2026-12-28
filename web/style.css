@@ -31,10 +31,12 @@ input,progress{accent-color:var(--violet)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .row.end{justify-content:flex-end}
-input[type=text],input[type=password],input[type=url],input[type=number],input:not([type]),textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
-/* il menu a tendina lo disegniamo noi: quello di Safari sul Mac ignora altezza e margini */
-select{-webkit-appearance:none;appearance:none;padding-right:34px;background:conic-gradient(from -45deg at 50% 100%,currentColor 90deg,#0000 0) right 14px center/10px 5px no-repeat,var(--card)}
+input[type=text],input[type=password],input[type=url],input[type=number],input[type=date],input:not([type]),textarea,select{width:100%;min-height:44px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font-size:16px}
+/* tendine e date le disegniamo noi: quelle di Safari ignorano altezza e margini */
+select,input[type=date]{-webkit-appearance:none;appearance:none}::-webkit-date-and-time-value{text-align:start}
+select{padding-right:34px;background:conic-gradient(from -45deg at 50% 100%,currentColor 90deg,#0000 0) right 14px center/10px 5px no-repeat,var(--card)}
 textarea{resize:vertical;line-height:1.5}
+::placeholder{color:var(--mute);opacity:.85}
 code,.code{font-family:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;font-size:14px}
 .code{display:block;padding:10px 12px;border-radius:10px;background:var(--pink);overflow-x:auto;white-space:pre}
 
