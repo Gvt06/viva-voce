@@ -4,9 +4,12 @@ Cartelle personali vuote (dove gli installer mettono i programmi), PATH senza co
 (`/opt/homebrew/bin`, `/usr/local/bin`). Il browser dei collaudi resta dove l'ha messo Playwright.
 """
 import os
+import socket
 import sys
 import tempfile
 from pathlib import Path
+
+socket.getfqdn = lambda name="": name  # i server finti partono subito anche dove la rete non risponde (sui Mac di GitHub: 36 secondi l'uno)
 
 if not os.environ.get("VIVAVOCE_ISOLATO"):
     _home, _tmp = Path.home(), Path(tempfile.mkdtemp(prefix="vv-isola-"))

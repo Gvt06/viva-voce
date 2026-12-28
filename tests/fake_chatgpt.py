@@ -4,6 +4,7 @@ generata al momento. Non contatta nessuno e non consuma nessun piano.
 Uso: base, st = start(); VIVAVOCE_CHATGPT_AUTH=base, VIVAVOCE_CHATGPT_API=base + "/v1".
 st["mode"]: "ok", "free" (account gratuito: invalid_grant allo scambio del codice), "cut" (connessione caduta a metà risposta), "deny" (l'utente rifiuta), "noplan" (niente permesso del piano), "badsig" (firma sbagliata),
 "limit" (limite d'uso a metà risposta), "dead" (token di rinnovo scaduto), "evil_client" (client diverso al ritorno)."""
+import isola  # noqa: F401  (quando gira in un processo a parte)
 import base64
 import hashlib
 import json

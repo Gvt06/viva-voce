@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 
 from .ai import AIError, _test_base, lines
+from .attesa import LocalServer
 from .nome import NOME
 
 AUTH = _test_base("VIVAVOCE_CHATGPT_AUTH", "https://auth.openai.com")
@@ -55,9 +56,8 @@ REFRESH_DEAD = {"invalid_grant", "invalid_refresh_token", "token_expired", "refr
                 "refresh_token_invalidated", "refresh_token_reused"}
 
 
-class _LoopbackServer(http.server.ThreadingHTTPServer):
+class _LoopbackServer(LocalServer):
     allow_reuse_address = False  # su Windows il riuso farebbe condividere la porta con un altro programma
-    daemon_threads = True
 
 
 def _b64url(b: bytes) -> str:

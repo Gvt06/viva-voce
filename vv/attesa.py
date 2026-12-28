@@ -10,9 +10,12 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.client
+import http.server
 import inspect
 import io
 import queue
+import socketserver
+import sys
 import threading
 import time
 import urllib.request
@@ -28,6 +31,18 @@ class Cancelled(Exception):
 
 class Slept(OSError):
     """Il computer o il telefono si è addormentato durante l'attesa: la rete è persa, ma l'AI non c'entra. Si rifà la stessa richiesta."""
+
+
+class LocalServer(http.server.ThreadingHTTPServer):
+    """Un server di questo computer (127.0.0.1): il programma, il ritorno dall'accesso a ChatGPT, il sito di prova."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)  # non quello di HTTPServer: chiede alla rete come si chiama 127.0.0.1, e su certi Mac la risposta arriva dopo 36 secondi
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # la pagina si è chiusa a metà risposta: non è un guasto
+            super().handle_error(request, client_address)
 
 
 def run(coro):

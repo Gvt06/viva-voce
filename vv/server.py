@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.parse
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from . import attesa, azure, browser, copia, domande, edge, edge_mac, ingest, lezioni, novita, segnala
@@ -1632,13 +1632,7 @@ def make_handler(app: App):
     return H
 
 
-class _Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def handle_error(self, request, client_address):
-        if not isinstance(sys.exc_info()[1], ConnectionError):  # la pagina si è chiusa a metà risposta: non è un guasto
-            super().handle_error(request, client_address)
-
+class _Server(attesa.LocalServer):
     if sys.platform == "win32":
         # Su Windows SO_REUSEADDR lascia aprire la stessa porta a due programmi, che si dividono le richieste
         # a caso (token sbagliato: «Richiesta non autorizzata»). Porta esclusiva: se è occupata si passa alla successiva.
@@ -1649,7 +1643,7 @@ class _Server(ThreadingHTTPServer):
             super().server_bind()
 
 
-def serve(root: Path, port: int = 8765) -> tuple[ThreadingHTTPServer, App]:
+def serve(root: Path, port: int = 8765) -> tuple[_Server, App]:
     app = App(root)
     handler = make_handler(app)
     last_err = None

@@ -5,6 +5,7 @@ Uso: python tests/test_chatgpt.py"""
 import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -28,6 +29,8 @@ sys.path.insert(0, str(ROOT))
 from vv.server import serve  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
+ASKED = []
+socket.getfqdn = lambda name='': ASKED.append(name) or name  # «chi è 127.0.0.1?»: su certi Mac la rete risponde dopo 36 secondi
 httpd, app = serve(app_dir(), 8814)
 app.router.claude.binary = lambda *a, **k: None  # come su un PC senza Claude Code
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -133,6 +136,7 @@ try:
     redirect = q["redirect_uri"][0]
     code, _ = browser(redirect + "?code=x&state=sbagliato&client_id=oaiapp_x")
     ok(code == 400 and chatgpt()["login"] == "waiting", "un ritorno estraneo è ignorato: l'accesso vero continua")
+    ok(not ASKED, f"il programma e il ritorno da OpenAI si aprono senza chiedere niente alla rete {ASKED}")
 
     print("accesso riuscito")
     code, page = browser(r["url"])
