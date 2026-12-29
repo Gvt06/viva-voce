@@ -13,6 +13,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import ui
+from copia_finta import lost
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLES = Path(sys.argv[1])
@@ -475,6 +476,9 @@ try:
         b.close()
 finally:
     srv.terminate()
+    srv.wait(10)
+    gone = lost(HOME)
+    ok(not gone, f"una copia porta con sé tutto quello che c'è {gone}")
     out = srv.stdout.read().decode(errors="replace")
 print("\nserver output:", out[-300:])
 print("RESULT:", "ALL OK" if not fails and not errors else f"{len(fails)} failed, {len(errors)} console errors")

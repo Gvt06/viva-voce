@@ -18,9 +18,11 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 from . import ingest
+from .store import unzip
 
 MAX_FILE = 20 * 1024 * 1024        # un elenco di domande non pesa di più
 MAX_TEXT = 400_000                 # caratteri letti al massimo da un file
@@ -111,11 +113,16 @@ def clean_line(s: str) -> str:
 _HEADER = re.compile(r"^(domand[ae]|data|nome|cognome|studente|studentessa|docente|professore|appello|esame|voto|note|n\.?|#)\b", re.I)
 
 
+def _open_end(s: str) -> bool:
+    """Una riga che può continuare in quella sotto: non finisce con un punto, e non è già lunghissima."""
+    return len(s) < CELL_MAX and not s.endswith(("?", ".", "!", ":", ";"))
+
+
 def _unwrap(lines: list[str]) -> list[str]:
     """Una domanda lunga va a capo nei PDF e nei Word: la riga che continua comincia in minuscolo."""
     out = []
     for x in lines:
-        if out and x[:1].islower() and not re.search(r"[?.!:;]$", out[-1]) and not _MARK.match(x):
+        if out and x[:1].islower() and _open_end(out[-1]) and not _MARK.match(x):
             out[-1] += " " + x
         else:
             out.append(x)
@@ -236,9 +243,9 @@ def _numbered(lines: list[str]) -> tuple[list[str], list[dict]] | None:
         elif _LEGEND.match(x) or (legend and _SIGN.match(x)):
             legend = True
             gone.append({"q": x, "why": "legenda dei segni, non una domanda"})
-        elif items and x.startswith("("):
+        elif items and x.startswith("(") and len(items[-1]) < CELL_MAX:
             items[-1] += " " + x  # «(epidermidis)» da solo: completa la voce di sopra
-        elif items and not re.search(r"[?.!:;]$", items[-1]) and (x[:1].islower() or _TAIL.search(items[-1])):
+        elif items and _open_end(items[-1]) and (x[:1].islower() or _TAIL.search(items[-1][-12:])):
             items[-1] += " " + x  # la voce di sopra è andata a capo («Descriva la legge di» / «Frank Starling»)
         elif _title(x) and not is_question(clean_line(x)):
             gone.append({"q": x, "why": "sembra un titolo di sezione"})  # si vede tra le scartate, recuperabile
@@ -360,28 +367,29 @@ def done(r: Read) -> None:
 
 def read_csv(data: bytes) -> list[list[str]]:
     t = ingest.read_text(data, "csv").text
-    try:
-        dialect = csv.Sniffer().sniff(t[:4000], delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
+    # il separatore è quello che torna lo stesso numero di volte in più righe
+    lines = t[:4000].splitlines()
+    mark = max(",;", key=lambda d: max((k for n, k in Counter(x.count(d) for x in lines).items() if n), default=0))
     rows, total = [], 0
-    for row in csv.reader(io.StringIO(t[:MAX_TEXT]), dialect):
-        rows.append([c[:CELL_MAX] for c in row[:50]])
-        total += sum(len(c) for c in rows[-1])
-        if len(rows) >= MAX_ROWS or total >= MAX_TEXT:
-            break
+    try:
+        for row in csv.reader(io.StringIO(t[:MAX_TEXT]), delimiter=mark, skipinitialspace=True):
+            rows.append([c[:CELL_MAX] for c in row[:50]])
+            total += sum(len(c) for c in rows[-1])
+            if len(rows) >= MAX_ROWS or total >= MAX_TEXT:
+                break
+    except csv.Error:
+        raise ValueError("Il file CSV non si apre: salvalo di nuovo e riprova.") from None
     return rows
 
 
 def _part(z: zipfile.ZipFile, name: str) -> bytes:
-    """Una parte dello zip, decompressa a pezzi: le dimensioni dichiarate possono mentire."""
-    if z.getinfo(name).compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+    """Una parte dello zip, mai più grande di quanto dichiara."""
+    i = z.getinfo(name)
+    if i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         raise ValueError("Il file usa una compressione insolita: salvalo di nuovo da Excel, Word o Google.")
-    with z.open(name) as f:
-        raw = f.read(XLSX_MAX_PART + 1)
-    if len(raw) > XLSX_MAX_PART:
+    if i.file_size > XLSX_MAX_PART:
         raise ValueError("Il file è troppo grande una volta aperto: tieni solo le domande.")
-    return raw
+    return unzip(z, name)
 
 
 def _zip_guard(data: bytes, kind: str) -> None:
@@ -398,9 +406,9 @@ def _zip_guard(data: bytes, kind: str) -> None:
                 total += len(_part(z, i.filename)) if not i.is_dir() else 0
                 if total > XLSX_MAX_TOTAL:
                     raise ValueError(f"Il file {kind} è troppo grande una volta aperto: tieni solo le domande.")
-    except ValueError:
-        raise
-    except Exception:  # zip rovinato, cifrato o con dati sbagliati
+    except Exception as e:  # zip rovinato, cifrato o con dati sbagliati
+        if type(e) is ValueError:  # già spiegato qui sopra
+            raise
         raise ValueError(f"Il file {kind} non si apre: salvalo di nuovo e riprova.") from None
 
 

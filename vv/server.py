@@ -28,7 +28,7 @@ from pathlib import Path
 from . import attesa, azure, browser, copia, domande, edge, edge_mac, ingest, lezioni, novita, segnala
 from .ai import TURN, AIError, Router, model_ok, parse_json, pause
 from .nome import NOME
-from .store import COLLS, ID_RE, Store, atomic_write, remove
+from .store import COLLS, Store, atomic_write, read_json, remove, unzip, utf8
 from .voce import Voce
 
 # Nell'eseguibile (PyInstaller) i file dell'interfaccia stanno nella cartella interna del pacchetto.
@@ -42,6 +42,7 @@ FIRST_PART, FIRST_FIGS = 8000, 6  # prima parte dell'analisi piccola: i primi ar
 PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 HOPELESS = ("cancelled", "invalid_json", "too_large", "refused", "no_vision")  # l'ha fermata lo studente, o dipende dal file: da sola rifarebbe lo stesso errore
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
+PACK_MAX, PACK_TEXT = 600_000_000, 30_000_000  # byte, una volta aperto: tutto il pacchetto, e i suoi testi
 VERSION = "1.8.0"
 # Una riga in parole semplici: finisce nella Release, e chi ha la versione di prima la legge nell'avviso (vv/novita.py)
 NOVITA = "è molto più semplice: una cosa per volta, e dopo ogni passo riparte da sola"
@@ -467,113 +468,108 @@ class App:
         return kept, gone
 
     def import_pack(self, data: bytes, subject_id: str = "") -> dict:
-        """Importa un file .vivavoce: in una materia esistente oppure in una nuova con il nome del pacchetto."""
+        """Importa un file .vivavoce: in una materia esistente oppure in una nuova con il nome del pacchetto. Entra tutto, o niente."""
         bad = ValueError(f"Questo file non è un pacchetto di {NOME} (.vivavoce).")
         try:
             z = zipfile.ZipFile(attesa.seekable(data))
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, ValueError, OSError):
             raise bad from None
         with z:
-            infos = z.infolist()
-            if len(infos) > 5000 or sum(i.file_size for i in infos) > 600_000_000:
+            size = {i.filename: i.file_size for i in z.infolist()}
+            if len(size) > 5000 or sum(size.values()) > PACK_MAX or size.get("pacchetto.json", 0) > PACK_TEXT:
                 raise ValueError("Pacchetto troppo grande.")
             try:
-                pack = json.loads(z.read("pacchetto.json").decode("utf-8"))
-            except (KeyError, ValueError):
+                pack = read_json(unzip(z, "pacchetto.json"))
+            except (ValueError, RecursionError, zipfile.BadZipFile):
                 raise bad from None
             if not isinstance(pack, dict) or pack.get("formato") != PACK_FORMAT:
                 raise bad
-            now = int(time.time() * 1000)
-            m0 = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
-            if subject_id:
-                subj = self.store.get("subjects", subject_id)
-                if not subj:
-                    raise ValueError("Materia non trovata.")
-                m = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
-                real = _real(list(subj.get("real") or []) + _real(m.get("domande_vere")))
-                if real != (subj.get("real") or []):
-                    subj = dict(subj, real=real)
-                    self.store.put("subjects", subj)
-            else:
-                m = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
-                base = str(m.get("name") or "Materia importata").strip()[:80] or "Materia importata"
-                names, name, k = {s.get("name") for s in self.store.all("subjects")}, base, 2
-                while name in names:
-                    name, k = f"{base} ({k})", k + 1
-                subj = {"id": rid("subj"), "name": name, "notes": str(m.get("notes") or "")[:1500],
-                        "style": m.get("style") if m.get("style") in ("severo", "equilibrato", "disponibile") else "equilibrato", "at": now,
-                        "real": _real(m.get("domande_vere"))}
-                self.store.put("subjects", subj)
-            sid = subj["id"]
-            mats: dict[str, str] = {}
-            mdocs = []
-            for k, m in enumerate([m for m in pack.get("materiali") or [] if isinstance(m, dict)][:500]):
-                mid = rid("m")
-                mats[str(m.get("key"))] = mid
-                mdocs.append({"id": mid, "subjectId": sid, "name": str(m.get("name") or "Materiale importato")[:120], "kind": "pacchetto",
-                              "chars": int(m.get("chars") or 0) if str(m.get("chars") or "0").isdigit() else 0, "pages": 0, "figures": 0,
-                              "at": now + k, "analyzedAt": now, "topicCount": 0, "warnings": []})
-                names = [x[:100] for x in _strs(m.get("lezioni"))[:300]]
-                if len(names) > 1:
-                    mdocs[-1]["lessons"] = {"list": [{"k": f"l{i + 1}", "name": x, "page": 0, "at": 0} for i, x in enumerate(names)], "hand": True}
-            if not mdocs:
-                mid = rid("m")
-                mdocs.append({"id": mid, "subjectId": sid, "name": f"Pacchetto: {subj['name']}"[:120], "kind": "pacchetto", "chars": 0, "pages": 0,
-                              "figures": 0, "at": now, "analyzedAt": now, "topicCount": 0, "warnings": []})
-            default_mid = mdocs[0]["id"]
-            figs: dict[str, str] = {}
-            fdocs = []
-            for k, f in enumerate([f for f in pack.get("figure") or [] if isinstance(f, dict)][:3000]):
-                key = str(f.get("key") or "")
-                if not re.match(r"^[\w-]{1,40}$", key):
-                    continue
-                try:
-                    png = z.read(f"figure/{key}.png")
-                except KeyError:
-                    continue
-                if not png.startswith(b"\x89PNG") or len(png) > 20_000_000:
-                    continue
-                mid = mats.get(str(f.get("material")), default_mid)
-                page = int(f.get("page")) if isinstance(f.get("page"), int) and 0 < f.get("page") < 100000 else 1
-                fid, fname = rid("f"), f"{mid}-p{page}-{k + 1}.png"
-                atomic_write(self.root / "figure" / fname, png)
-                figs[key] = fid
-                fdocs.append({"id": fid, "materialId": mid, "subjectId": sid, "page": page, "file": fname,
-                              "w": f.get("w") if isinstance(f.get("w"), int) else 0, "h": f.get("h") if isinstance(f.get("h"), int) else 0,
-                              "kind": str(f.get("kind") or "immagine")[:20], "caption": str(f.get("caption") or "")[:200],
-                              "context": str(f.get("context") or "")[:200], "useful": f.get("useful") if isinstance(f.get("useful"), bool) else None,
-                              "title": str(f.get("title") or "")[:160], "desc": str(f.get("desc") or "")[:3000],
-                              "questions": [q[:300] for q in _strs(f.get("questions"))[:4]], "at": now + k})
-            tdocs, groups, nls = [], {}, {m["id"]: len(lezioni.of(m)) for m in mdocs}
-            for k, a in enumerate([a for a in pack.get("argomenti") or [] if isinstance(a, dict)][:5000]):
-                mid = mats.get(str(a.get("material")), default_mid)
-                tdocs.append({"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid],
-                              "src": "programma" if a.get("src") == "programma" else "materiale",
-                              "title": str(a.get("title") or "Argomento").strip()[:160], "summary": str(a.get("summary") or "").strip()[:700],
-                              "points": [p[:600] for p in _strs(a.get("points"))[:POINTS_MAX]], "questions": [q[:300] for q in _strs(a.get("questions"))[:6]],
-                              "links": [x[:300] for x in _strs(a.get("links"))[:4]],
-                              "figures": [figs[x] for x in a.get("figures") or [] if isinstance(x, str) and x in figs],
-                              "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": now + k})
-                if at := _places_in(a.get("lezioni"), mats, nls):
-                    tdocs[-1]["places"] = at
-                name = " ".join(str(a.get("gruppo") or "").split())[:60]
-                if name:
-                    groups[tdocs[-1]["id"]] = name
-            links = _links_in(pack.get("collegamenti"), _real(m0.get("domande_vere")), tdocs)
-            if links or groups:
-                cur = self.store.get("subjects", sid) or subj
-                old = cur.get("realLinks") if isinstance(cur.get("realLinks"), dict) else {}
-                self.store.patch("subjects", sid, {"realLinks": {**links, **old}, "groups": groups})
-            for m in mdocs:
-                m["figures"] = sum(1 for f in fdocs if f["materialId"] == m["id"])
-                m["topicCount"] = sum(1 for t in tdocs if t["materialId"] == m["id"])
-            self.store.put_many("materials", mdocs)
-            self.store.put_many("figures", fdocs)
-            self.store.put_many("topics", tdocs)
-            return {"subject": sid, "name": subj["name"], "topics": len(tdocs), "figures": len(fdocs)}
+            made: list[Path] = []
+            try:
+                return self._bring_in(z, pack, subject_id, made)
+            except Exception as e:  # per esempio lo spazio è finito
+                for f in made:
+                    remove(f)
+                if isinstance(e, zipfile.BadZipFile):
+                    raise ValueError("Questo pacchetto è rovinato o incompleto: fattelo mandare di nuovo.") from None
+                raise
+
+    def _bring_in(self, z: zipfile.ZipFile, pack: dict, subject_id: str, made: list) -> dict:
+        """made: i grafici scritti finora. I dati si scrivono alla fine, tutti insieme."""
+        now = int(time.time() * 1000)
+        m = pack.get("materia") if isinstance(pack.get("materia"), dict) else {}
+        real = _real(m.get("domande_vere"))
+        if subject_id:
+            subj = self.store.get("subjects", subject_id)
+            if not subj:
+                raise ValueError("Materia non trovata.")
+        else:
+            base = str(m.get("name") or "Materia importata").strip()[:80] or "Materia importata"
+            names, name, k = {s.get("name") for s in self.store.all("subjects")}, base, 2
+            while name in names:
+                name, k = f"{base} ({k})", k + 1
+            subj = {"id": rid("subj"), "name": name, "notes": str(m.get("notes") or "")[:1500],
+                    "style": m.get("style") if m.get("style") in ("severo", "equilibrato", "disponibile") else "equilibrato", "at": now, "real": []}
+        sid = subj["id"]
+        mats: dict[str, str] = {}
+        mdocs = []
+        for k, m in enumerate(_dicts(pack.get("materiali"))[:500]):
+            mid, n = rid("m"), str(m.get("chars"))
+            mats[str(m.get("key"))] = mid
+            mdocs.append({"id": mid, "subjectId": sid, "name": str(m.get("name") or "Materiale importato")[:120], "kind": "pacchetto",
+                          "chars": int(n) if n.isdecimal() and len(n) < 12 else 0, "pages": 0, "figures": 0,
+                          "at": now + k, "analyzedAt": now, "topicCount": 0, "warnings": []})
+            names = [x[:100] for x in _strs(m.get("lezioni"))[:300]]
+            if len(names) > 1:
+                mdocs[-1]["lessons"] = {"list": [{"k": f"l{i + 1}", "name": x, "page": 0, "at": 0} for i, x in enumerate(names)], "hand": True}
+        if not mdocs:
+            mdocs.append({"id": rid("m"), "subjectId": sid, "name": f"Pacchetto: {subj['name']}"[:120], "kind": "pacchetto", "chars": 0, "pages": 0,
+                          "figures": 0, "at": now, "analyzedAt": now, "topicCount": 0, "warnings": []})
+        default_mid = mdocs[0]["id"]
+        figs: dict[str, str] = {}
+        fdocs, inside = [], set(z.namelist())
+        for k, f in enumerate(_dicts(pack.get("figure"))[:3000]):
+            key = str(f.get("key") or "")
+            # lo stesso grafico entra una volta sola
+            if not re.fullmatch(r"[\w-]{1,40}", key) or key in figs or not (png := copia.png(z, inside, f"figure/{key}.png")):
+                continue
+            mid = mats.get(str(f.get("material")), default_mid)
+            page = int(f.get("page")) if isinstance(f.get("page"), int) and 0 < f.get("page") < 100000 else 1
+            fid, fname = rid("f"), f"{mid}-p{page}-{k + 1}.png"
+            made.append(self.root / "figure" / fname)
+            atomic_write(made[-1], png)
+            figs[key] = fid
+            fdocs.append({"id": fid, "materialId": mid, "subjectId": sid, "page": page, "file": fname,
+                          "w": f.get("w") if isinstance(f.get("w"), int) else 0, "h": f.get("h") if isinstance(f.get("h"), int) else 0,
+                          "kind": str(f.get("kind") or "immagine")[:20], "caption": str(f.get("caption") or "")[:200],
+                          "context": str(f.get("context") or "")[:200], "useful": f.get("useful") if isinstance(f.get("useful"), bool) else None,
+                          "title": str(f.get("title") or "")[:160], "desc": str(f.get("desc") or "")[:3000],
+                          "questions": [q[:300] for q in _strs(f.get("questions"))[:4]], "at": now + k})
+        tdocs, groups, nls = [], {}, {m["id"]: len(lezioni.of(m)) for m in mdocs}
+        for k, a in enumerate(_dicts(pack.get("argomenti"))[:5000]):
+            mid = mats.get(str(a.get("material")), default_mid)
+            tdocs.append({"id": rid("t"), "subjectId": sid, "materialId": mid, "materials": [mid],
+                          "src": "programma" if a.get("src") == "programma" else "materiale",
+                          "title": str(a.get("title") or "Argomento").strip()[:160], "summary": str(a.get("summary") or "").strip()[:700],
+                          "points": [p[:600] for p in _strs(a.get("points"))[:POINTS_MAX]], "questions": [q[:300] for q in _strs(a.get("questions"))[:6]],
+                          "links": [x[:300] for x in _strs(a.get("links"))[:4]], "figures": [figs[x] for x in _strs(a.get("figures")) if x in figs],
+                          "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": now + k})
+            if at := _places_in(a.get("lezioni"), mats, nls):
+                tdocs[-1]["places"] = at
+            if name := " ".join(str(a.get("gruppo") or "").split())[:60]:
+                groups[tdocs[-1]["id"]] = name
+        for m in mdocs:
+            m["figures"] = sum(1 for f in fdocs if f["materialId"] == m["id"])
+            m["topicCount"] = sum(1 for t in tdocs if t["materialId"] == m["id"])
+        links = _links_in(pack.get("collegamenti"), real, tdocs)
+        with self.store.lock:
+            subj = self.store.get("subjects", sid) or subj  # nel frattempo può essere cambiata
+            maps = {k: {**new, **(subj.get(k) or {})} for k, new in (("realLinks", links), ("groups", groups)) if links or groups}
+            self.store.put_all({"materials": mdocs, "figures": fdocs, "topics": tdocs, "subjects": [{**subj, "real": _real([*(subj.get("real") or []), *real]), **maps}]})
+        return {"subject": sid, "name": subj["name"], "topics": len(tdocs), "figures": len(fdocs)}
 
     async def add_text(self, subject_id: str, name: str, text: str) -> dict:
-        return await self.ingest(subject_id, (name or "Testo incollato") + ".txt", text.encode("utf-8"))
+        return await self.ingest(subject_id, (name or "Testo incollato") + ".txt", utf8(text))
 
     def delete_material(self, mid: str) -> None:
         mat = self.store.get("materials", mid)
@@ -683,7 +679,7 @@ class App:
             pages = []
             if self.store.pages_path(mid).exists():
                 pages = json.loads(self.store.pages_path(mid).read_text("utf-8"))
-            figs = sorted([f for f in self.store.all("figures") if f.get("materialId") == mid], key=lambda f: (f["page"], f["at"]))
+            figs = sorted([f for f in self.store.all("figures") if f.get("materialId") == mid], key=lambda f: (f.get("page") or 0, f.get("at") or 0))
             def cut(starts):  # le parti e la loro impronta: si riprende solo se sono ancora le stesse (testo, figure e regole di divisione)
                 segs = self._segments(mat, pages, figs, starts)
                 run.update(starts=starts, key=hashlib.sha1(json.dumps([[t, [f["id"] for f in sf]] for t, sf in segs]).encode("utf-8")).hexdigest())
@@ -707,7 +703,7 @@ class App:
                 raise AIError("not_configured", "Manca l'AI che fa le domande.")
             last_call, last_who = 0.0, ""
             others = [t for t in self.store.all("topics") if t.get("subjectId") == subj["id"] and t.get("materialId") != mid]
-            others.sort(key=lambda t: t.get("at", 0))
+            others.sort(key=lambda t: t.get("at") or 0)
             others = others[:300]  # solo i titoli: un corso intero ci sta, e una lezione nuova ritrova anche gli argomenti recenti
             tcode = {f"T{i + 1}": t["id"] for i, t in enumerate(others)}
             norm_pages = {i + 1: _page_norm(p) for i, p in enumerate(pages)} if pages and mat.get("kind") in PAGED else None
@@ -983,6 +979,10 @@ def _strs(x) -> list[str]:
     return [str(v).strip() for v in x if str(v or "").strip()] if isinstance(x, list) else []
 
 
+def _dicts(x) -> list[dict]:
+    return [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
+
+
 def _merge(old, new) -> list[str]:
     """Punti vecchi più quelli nuovi, senza doppioni (maiuscole e minuscole non contano)."""
     out, low = [], set()
@@ -1211,7 +1211,7 @@ def make_handler(app: App):
             self.wfile.write(body)
 
         def _json(self, obj, code: int = 200):
-            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            self._send(code, utf8(json.dumps(obj, ensure_ascii=False)), "application/json; charset=utf-8")
 
         def _err(self, code: int, msg: str, ecode: str = "error"):
             self._json({"error": msg, "code": ecode}, code)
@@ -1604,7 +1604,7 @@ def make_handler(app: App):
             self.close_connection = True
 
             def put(obj):
-                self.wfile.write(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
+                self.wfile.write(utf8(json.dumps(obj, ensure_ascii=False)) + b"\n")
                 self.wfile.flush()
             try:
                 if first:
@@ -1633,7 +1633,7 @@ def make_handler(app: App):
 
             def emit(obj) -> bool:
                 try:
-                    self.wfile.write(b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n\n")
+                    self.wfile.write(b"data: " + utf8(json.dumps(obj, ensure_ascii=False)) + b"\n\n")
                     self.wfile.flush()
                     return True
                 except Exception:

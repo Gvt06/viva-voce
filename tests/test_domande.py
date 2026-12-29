@@ -3,6 +3,7 @@ Un file per formato, elenco semplice senza AI, domanda inventata scartata, doppi
 vecchi .doc e .xls, Excel con zip bomb ed entità XML, link Google valido, privato, fuori da Google e non Google.
 Uso: python tests/test_domande.py"""
 import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import csv
 import http.server
 import io
 import json
@@ -263,6 +264,14 @@ try:
     ok(s == 200 and r["via"] == "elenco" and r["questions"] == ["Cos'è la sistole?", "Descriva la diastole"], f".md: {r}")
     s, r = send("domande.csv", "Data;Studente;Domanda\n12/06;Mario Rossi;Cos'è la sistole?\n13/06;Anna Bianchi;Descriva la diastole\n".encode())
     ok(s == 200 and r["via"] == "elenco" and r["questions"] == ["Cos'è la sistole?", "Descriva la diastole"], f".csv: colonne di nomi e date tolte: {r}")
+    want = [["Domanda", "Argomento"], ["Mi parli di atrio, ventricolo, valvole", "Cuore"], ["Rene: nefrone, glomerulo; ansa", "Rene"], ["Milza?", "Sangue, linfa"]]
+    for mark in ",;":
+        out = io.StringIO()
+        csv.writer(out, delimiter=mark).writerows(want)
+        ok(domande.read_csv(out.getvalue().encode()) == want, f".csv separato da {mark!r}, con virgole e punti e virgola nelle celle")
+    ok(domande.read_csv(b'"a", "b, c"\n"d", "e"') == [["a", "b, c"], ["d", "e"]], ".csv con uno spazio dopo la virgola")
+    r = domande.parse_list(domande.Read(text="1. Descriva la legge di\nFrank Starling\n2. Shigella\n(epidermidis)\n3. Mi parli del cuore\ne dei vasi"))
+    ok([q for q, _ in r[0]] == ["Descriva la legge di Frank Starling", "Shigella (epidermidis)", "Mi parli del cuore e dei vasi"], f"una voce andata a capo si ricompone: {r}")
     s, r = send("domande.xlsx", xlsx([["Domanda", "Chi"], ["Cos'è il potenziale di membrana?", "Luca Neri"]]))
     ok(s == 200 and r["questions"] == ["Cos'è il potenziale di membrana?"], f".xlsx senza librerie: {r}")
     s, r = send("domande.docx", docx(["Domande dell'appello", "Cos'è la compliance polmonare?", "Mi parli dello spazio morto"]))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import isola  # noqa: F401  (per primo)
 import json
+import os
 import re
 import shutil
 import sys
@@ -33,6 +34,11 @@ LOST: dict[str, int] = {}  # file che arrivano a metà, perché la rete è cadut
 # tutto l'elemento è sullo schermo, e niente gli sta sopra
 seen = lambda page, q: page.evaluate("""q => { const e = document.querySelector(q), r = e.getBoundingClientRect(); if (!r.width || r.top < 0 || r.bottom > innerHeight + 1) return false;
   const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && (e === top || e.contains(top)); }""", q)
+
+
+# WebKit su Windows a volte arrotonda al secondo prima l'ora di un file che finisce in un secondo esatto, crede che sia cambiato e non lo legge più
+for f in (ROOT / "tests" / "fixtures").iterdir():
+    os.utime(f, (int(f.stat().st_mtime) + .5,) * 2)
 
 
 def ok(c, m):

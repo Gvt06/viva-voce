@@ -19,7 +19,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const colorFor = v => v >= 75 ? 'var(--ok)' : v >= 50 ? 'var(--mid)' : 'var(--hot)';
 const clone = o => JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const plural = (n, one, many) => `${+n} ${+n === 1 ? one : many}`;
 const figUrl = f => 'figure/' + encodeURIComponent(f.file);
 
 /* ================================================================ configurazione */

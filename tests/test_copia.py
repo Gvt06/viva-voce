@@ -15,8 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from copia_finta import DAY, HALF, KEYS, T0, TOKEN, app, dump, exam, fill, load, png, same, save, topic  # noqa: E402
+from copia_finta import DAY, HALF, KEYS, T0, TOKEN, app, dump, every, exam, fill, load, lost, png, same, save, topic  # noqa: E402
 from vv import copia, server  # noqa: E402
+from vv.store import COLLS  # noqa: E402
 
 FAILS = []
 def ok(c, m):
@@ -37,6 +38,10 @@ load(b, data)
 ok(not same(dump(a), dump(b)), f"in un dispositivo nuovo torna tutto uguale: argomenti, voti, grafici, testi, interrogazione a metà {same(dump(a), dump(b))}")
 ok(all(b.store.settings.get(k) == v for k, v in {"tts": False, "rate": 1.25, "autoSend": False, "tier": "default", "hideDays": True}.items()), "e anche le abitudini (ritmo, invio, voce spenta)")
 ok(server.App(b.root).store.get("topics", "t1") == a.store.get("topics", "t1"), "dopo aver chiuso e riaperto c'è ancora")
+
+full = every(app())
+absent = [f"{c}.{k.rstrip('!')}" for c, types in copia.TYPES.items() for k in types if not any(k.rstrip("!") in d for d in dump(full)[c].values())]
+ok(not absent and not lost(full.root), f"ogni campo che l'app scrive va e torna, anche i meno frequenti {absent} {lost(full.root)}")
 
 # ------------------------------------------------------------ mai chiavi, accessi o cartelle
 z = zipfile.ZipFile(io.BytesIO(data))
@@ -137,21 +142,25 @@ refused(with_file(data, copia_json=None), "uno zip qualunque", "copia")
 refused(with_file(data, dati_json=b"{ rotto"), "dati illeggibili", "rovinata|incompleta")
 refused(with_file(data, dati_json=b"[1, 2]"), "dati di un'altra forma", "rovinata|incompleta")
 refused(with_file(data, copia_json=json.dumps({**json.loads(z.read("copia.json")), "versione": 2}).encode()), "copia di una versione futura", "ggiorna")
+nasty = "<meta http-equiv=refresh content=0;url=//male.example>"
 docs = json.loads(z.read("dati.json"))
-docs["topics"] += [{"id": "../../x", "subjectId": "s1"}, {"id": "orfano", "subjectId": "non-c-e"}, "testo", {"id": "strano", "subjectId": "s1", "title": 5, "points": "abc", "mastery": "tanto", "hist": {}}]
+docs["topics"] += [{"id": "../../x", "subjectId": "s1", "title": "x"}, {"id": "orfano", "subjectId": "non-c-e", "title": "x"}, "testo", {"id": "senza", "subjectId": "s1", "title": 5},
+                   {"id": "a-capo\n", "subjectId": "s1", "title": "x"}, {"id": "strano", "subjectId": "s1", "title": "Strano", "points": "abc", "mastery": "tanto", "hist": {}, "altro": nasty}]
+docs["materials"][0].update(linked=nasty, altro=nasty)
+docs["subjects"][0].update(altro=nasty, realLinks={"k1": {"t": "t1"}, "k2": {"t": ["t1"]}})
 docs["figures"] += [{"id": "f7", "subjectId": "s1", "materialId": "m1", "file": "../../fuori.png"}, {"id": "f8", "subjectId": "s1", "materialId": "m1", "file": "senza.png"}]
 docs["sessions"] += [{"id": "a/b"}, 7]
 e = app()
 load(e, with_file(data, dati_json=json.dumps(docs).encode(), extra={"figure/../../fuori.png": png("x"), "materiali/../../fuori.txt": b"x", "figure/finta.png": b"<svg onload=1>", "altro.exe": b"MZ"}))
 got = dump(e)
 strange = e.store.get("topics", "strano")
-ok(set(got["topics"]) == {"t1", "t2", "strano"} and isinstance(strange.get("points", []), list) and not isinstance(strange.get("title"), int) and not isinstance(strange.get("mastery"), str),
-   f"i dati strani si scartano, il resto entra ({sorted(got['topics'])})")
+ok(set(got["topics"]) == {"t1", "t2", "strano"} and strange == {"id": "strano", "subjectId": "s1", "title": "Strano"}, f"i dati strani si scartano, il resto entra ({sorted(got['topics'])}, {strange})")
+ok(nasty not in json.dumps(got, default=str) and got["subjects"]["s1"]["realLinks"] == {"k2": {"t": ["t1"]}} and got["materials"]["m1"]["name"] == "Dispensa",
+   f"quello che non è previsto, o ha un'altra forma, resta fuori ({got['subjects']['s1'].get('realLinks')})")
 ok(set(got["figures"]) == {"f1", "f2"} and set(got["figure"]) == {"m1-p1.png", "m1-p2.png"} and set(got["sessions"]) == {"x1"} and not list(e.root.parent.glob("fuori*")) and not (e.root.parent.parent / "fuori.png").exists(),
    "niente file fuori dalla cartella, e un grafico entra solo se è un PNG")
 
 # una copia preparata apposta: quello che la pagina scrive senza virgolette (voti, pagine) dev'essere un numero, o non entra
-nasty = "<meta http-equiv=refresh content=0;url=//male.example>"
 docs = json.loads(z.read("dati.json"))
 good = exam("x1")
 docs["sessions"] = [exam("v1", report={**good["report"], "voto": nasty}), exam("v2", report={**good["report"], "args": [{**good["report"]["args"][0], "score": nasty}]}),
@@ -172,13 +181,49 @@ ok(not stuck, f"un'interrogazione a metà che la pagina non saprebbe riprendere 
 e = fill(app())
 was = dump(e)
 docs = json.loads(z.read("dati.json"))
-docs["topics"].append(topic("t9", figures=[{"a": 1}]))
 docs["figures"].append({**docs["figures"][0], "id": "f9", "file": "nuovo.png"})
-try:
-    load(e, with_file(data, dati_json=json.dumps(docs).encode(), extra={"figure/nuovo.png": png("f9")}))
-    ok(False, "una copia con dati impossibili è stata accettata")
-except ValueError as err:
-    ok("rovinata" in str(err) and not same(was, dump(e)), f"dati impossibili: lo dice, e non restano grafici a metà {same(was, dump(e))}")
+more = with_file(data, dati_json=json.dumps(docs).encode(), extra={"figure/nuovo.png": png("f9")})
+join, room = copia.merge, OSError(28, "No space left on device")
+for err, words in ((KeyError("un caso che non avevo previsto"), "rovinata"), (room, "space")):
+    def broken(*_):
+        raise err
+    copia.merge = broken
+    try:
+        load(e, more)
+        ok(False, "una copia che non si riesce a unire è stata accettata")
+    except (ValueError, OSError) as x:
+        ok(words in str(x) and not same(was, dump(e)), f"si ferma a metà: lo dice, e non restano grafici a metà ({x}) {same(was, dump(e))}")
+copia.merge = join
+
+# ------------------------------------------------------------ qualunque valore in qualunque campo: o entra bene, o resta fuori
+for raw in ("NaN", "Infinity", "-Infinity", "1e999"):
+    refused(with_file(data, dati_json=z.read("dati.json").replace(b'"mastery": 70', f'"mastery": {raw}'.encode())), f"un numero che la pagina non sa leggere ({raw})", "rovinata")
+half = with_file(data, dati_json=z.read("dati.json").replace(b"Argomento t1", b"Cuore \\ud83e"))
+e = app()
+load(e, half)
+e.store.patch("subjects", "s1", {"notes": "dopo"})
+ok(server.App(e.root).store.get("subjects", "s1")["notes"] == "dopo" and "Cuore" in e.store.get("topics", "t1")["title"], "un'emoji tagliata a metà: il resto si salva")
+whole, wrong = json.loads(zipfile.ZipFile(io.BytesIO(save(full))).read("dati.json")), {}
+odd = [None, True, -1, 1e300, "", nasty, [], [None], [[]], [["m1", "l1", "x"]], {}, {"a": None}, {"list": [{}]}]
+crash, said = server.segnala.crash, []
+server.segnala.crash = lambda *a: said.append(sys.exc_info()[1])  # si apre, ma qualcosa è andato storto lo stesso
+paths = [(c, k) for c in (*copia.TYPES, "current") for k in {k for d in ([whole[c]] if c == "current" else whole[c]) for k in d}]
+for v in odd:
+    for c, field in paths:
+        docs = {**whole, c: {**whole[c], field: v} if c == "current" else [{**d, field: v} for d in whole[c]]}
+        try:
+            got = copia._clean(json.loads(json.dumps(docs)))
+            full.store.data, full.store.sessions, full.store.current = {**full.store.data, **{n: got[n] for n in COLLS}}, got["sessions"], got["current"]
+            full.arrange()
+            json.dumps(full.state(), allow_nan=False)
+            for s in list(full.store.data["subjects"]):
+                full.export_pack(s)
+            if said:
+                raise said.pop()
+        except Exception as x:
+            wrong[f"{c}.{field} = {json.dumps(v)[:20]}"] = f"{type(x).__name__}: {x}"[:120]
+server.segnala.crash = crash
+ok(not wrong, f"{len(odd) * len(paths)} copie con un campo sbagliato: l'app si apre sempre ({len(wrong)} no: {dict(list(wrong.items())[:6])})")
 copia.ONE_MAX, most = 10_000, copia.ONE_MAX
 refused(with_file(data, extra={"materiali/m1.txt.bis": b"0" * 20_000}), "un file che da compresso è piccolo e poi riempie la memoria", "troppo grande")
 copia.ONE_MAX = most

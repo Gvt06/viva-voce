@@ -15,11 +15,17 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .store import unzip
+
 try:
     import pymupdf as fitz  # PyMuPDF >= 1.24
 except ImportError:  # pragma: no cover
     import fitz  # type: ignore
 
+SIDE_MAX = 5000              # punti: il lato più lungo di un grafico salvato
+PIXELS_MAX = 120_000_000     # punti di un'immagine: le foto dei telefoni ne hanno fino a 100 milioni o poco più
+WORD_MAX, WORD_LINES = 40_000_000, 200_000  # byte di testo di un Word una volta aperto, e paragrafi: un libro ne ha molti meno
+WORD_BIG = "Questo Word è troppo grande: dividilo in due, o esportalo in PDF."
 CAPTION_RE = re.compile(r"^\s*(fig\.?|figura|grafico|tabella|schema|immagine|tab\.)\s*\d*", re.I)
 
 
@@ -203,7 +209,8 @@ def find_figures(page, min_frac: float = 0.02):
 def _render(page, rect, path: Path, max_px: int = 1400) -> tuple[int, int]:
     longest = max(rect.width, rect.height) / 72.0
     dpi = max(72, min(220, int(max_px / max(longest, 0.1))))
-    pix = page.get_pixmap(clip=rect, dpi=dpi, alpha=False)
+    zoom = min(dpi / 72, SIDE_MAX / max(rect.width, rect.height, 1))  # anche un poster diventa un'immagine di misura normale
+    pix = page.get_pixmap(clip=rect, matrix=fitz.Matrix(zoom, zoom), alpha=False)
     pix.save(str(path))
     return pix.width, pix.height
 
@@ -232,7 +239,11 @@ def read_page(doc, ex: Extracted, fig_dir: Path, prefix: str) -> None:
         title = _page_title(page)
         for k, (core, r, kind) in enumerate(found):
             name = f"{prefix}-p{pno + 1}-{k + 1}.png"
-            w, h = _render(page, r, fig_dir / name)
+            try:
+                w, h = _render(page, r, fig_dir / name)
+            except Exception as e:
+                ex.warnings.append(f"pagina {pno + 1}: {e}")
+                continue
             ex.figures.append(Figure(page=pno + 1, rect=tuple(round(v, 1) for v in r), kind=kind, file=name,
                                      width=w, height=h, caption=_caption(core, words), context=title))
     if pno + 1 == doc.page_count and sum(len(p) for p in ex.pages) < 50 * doc.page_count and not ex.figures:
@@ -269,18 +280,45 @@ def read_marks(ext: str, data: bytes) -> list:
         with fitz.open(stream=data, filetype="pdf") as doc:
             return _pdf_marks(doc)
     if ext == "docx":
-        import docx
-        return _docx_marks(docx.Document(io.BytesIO(data)))
+        return _docx_marks(_open_word(data))
     return read_text(data, ext).marks if ext in ("md", "markdown") else []
 
 
-def read_docx(data: bytes) -> Extracted:
+def _open_word(data: bytes):
+    """Il documento, solo con le parti che si leggono: niente immagini e allegati."""
     import docx  # python-docx
-    d = docx.Document(io.BytesIO(data))
+    out, left = io.BytesIO(), WORD_MAX
+    with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(out, "w") as w:
+        for name in dict.fromkeys(z.namelist()):
+            text = name.lower().endswith((".xml", ".rels"))
+            left -= z.getinfo(name).file_size if text else 0
+            if left < 0:
+                raise ValueError(WORD_BIG)
+            w.writestr(name, unzip(z, name) if text else b"")
+    d = docx.Document(out)
+    if len(d.element.body) > WORD_LINES:
+        raise ValueError(WORD_BIG)
+    return d
+
+
+def _table_rows(t):
+    """Le righe di una tabella. Una cella unita in largo si legge una volta sola; unita in lungo, si ripete a ogni riga, così la riga si capisce."""
+    from docx.table import _Cell
+    above = {}
+    for tr in t._tbl.tr_lst:
+        at, row = tr.grid_before, {}
+        for tc in tr.tc_lst:
+            row[at] = above.get(at, "") if tc.vMerge == "continue" else _Cell(tc, t).text.strip()
+            at += max(tc.grid_span, 1)
+        above = row
+        yield list(row.values())
+
+
+def read_docx(data: bytes) -> Extracted:
+    d = _open_word(data)
     parts = []
     for x in d.iter_inner_content():  # nell'ordine del documento: una tabella resta nella sua lezione
-        # una cella unita compare più volte nella riga: si legge una volta sola
-        rows = [list({c._tc: c.text.strip() for c in row.cells}.values()) for row in x.rows] if hasattr(x, "rows") else [[x.text]]
+        rows = _table_rows(x) if hasattr(x, "rows") else [[x.text]]
         parts += [" | ".join(r) for r in rows if any(c.strip() for c in r)]
     ex = Extracted(kind="docx", pages=[clean("\n".join(parts))], marks=_docx_marks(d))
     try:
@@ -300,9 +338,9 @@ def read_text(data: bytes, ext: str) -> Extracted:
         except UnicodeDecodeError:
             continue
     if ext in ("html", "htm"):
-        t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", t, flags=re.S | re.I)
+        t = re.sub(r"<(script|style)\b[^<>]*>.*?(?:</\1>|\Z)", " ", t, flags=re.S | re.I)
         t = re.sub(r"<br\s*/?>|</p>|</div>|</li>|</h\d>", "\n", t, flags=re.I)
-        t = re.sub(r"<[^>]+>", " ", t)
+        t = re.sub(r"<[^<>]+>", " ", t)
         import html as _h
         t = _h.unescape(t)
     t = clean(t)
@@ -324,6 +362,8 @@ def read_images(files: list, data: bytes, fig_dir: Path, prefix: str) -> Extract
         title = re.sub(r"[_\-]+", " ", Path(name).stem).strip() or f"Immagine {k}"
         try:
             src = fitz.open(stream=data, filetype="jpg" if ext == "jpeg" else ext)
+            if any(i["width"] * i["height"] > PIXELS_MAX for i in src[0].get_image_info()):
+                raise ValueError
             r = src[0].rect
             doc = fitz.open()
             page = doc.new_page(width=r.width, height=r.height)
@@ -331,7 +371,7 @@ def read_images(files: list, data: bytes, fig_dir: Path, prefix: str) -> Extract
             z = min(2.0, 1400 / max(r.width, r.height, 1))
             pix = page.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False)  # le trasparenze diventano bianco
         except Exception:
-            ex.warnings.append(f"«{name}»: immagine non leggibile, salvala in PNG o JPG.")
+            ex.warnings.append(f"«{name}»: immagine non leggibile o troppo grande, salvala in PNG o JPG.")
             continue
         fname = f"{prefix}-p{k}-1.png"
         pix.save(str(fig_dir / fname))

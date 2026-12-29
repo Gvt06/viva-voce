@@ -1,7 +1,7 @@
 """«Salva una copia» e «Carica una copia»: materie, progressi e verbali in un file solo, per passare da un dispositivo all'altro. Lo stesso file va
 bene nel programma e nel sito.
 
-Mai una chiave, un accesso o una cartella: entra solo quello che si elenca qui. Caricarla aggiunge e non toglie niente: di un file vale
+Mai una chiave, un accesso o una cartella: entra solo quello che si elenca qui, campo per campo (TYPES): un campo nuovo va aggiunto lì. Caricarla aggiunge e non toglie niente: di un file vale
 l'analisi più recente (più gli argomenti già studiati dell'altra), di un argomento il progresso più recente. Si controlla tutta prima di
 scrivere; se qualcosa va storto torna com'era.
 """
@@ -12,17 +12,18 @@ import re
 import time
 import zipfile
 import zlib
+from itertools import chain
 
 from . import attesa, segnala
 from .ai import AIError
 from .nome import NOME
-from .store import COLLS, atomic_write, remove
+from .store import COLLS, atomic_write, read_json, remove, unzip
 
 FORMAT = "vivavoce-copia"
 SETTINGS = {"tts": lambda v: isinstance(v, bool), "autoSend": lambda v: isinstance(v, bool), "hideDays": lambda v: isinstance(v, bool),
             "tier": lambda v: v in ("quick", "default"), "rate": lambda v: isinstance(v, (int, float)) and 0.5 <= v <= 2}
-NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
-ID = re.compile(r"^[\w.~@+-]{1,80}$", re.A)
+NAME = re.compile(r"[A-Za-z0-9_.-]{1,120}\.png")
+ID = re.compile(r"[\w.~@+-]{1,80}", re.A)
 BATCH = 20                  # grafici per volta: nel sito passano dalla memoria del telefono
 FIG_MAX = 20 * 1024 ** 2
 ONE_MAX = 100 * 1024 ** 2   # un file della copia: compresso può sembrare piccolissimo, e poi riempire la memoria
@@ -30,22 +31,33 @@ ALL_MAX = 4 * 1024 ** 3
 PROGRESS = ("mastery", "attempts", "last", "lastAt", "due", "interval", "gaps", "hist")
 NOT_ONE = f"Questo file non è una copia di {NOME}. La copia si fa sull'altro dispositivo: Menu, «Salva una copia»."
 BROKEN = "Questa copia è rovinata o incompleta: non ho cambiato niente. Prova a scaricarla o a copiarla di nuovo."
-NUM = (int, float)
-MARK = {"who": str, "text": str, "score": NUM, "ok": [str], "miss": [str], "wrong": [str], "model": str, "secs": NUM}
+NUM, FLAG = (int, float), (bool, int)
+MARK = {"who": str, "text": str, "az": str, "arg": str, "topicId": ID, "pr": NUM, "fig": ID, "kind": str, "secs": NUM, "words": NUM, "score": NUM, "ok": [str], "miss": [str],
+        "wrong": [str], "model": str}
+EVAL = {**MARK, "score!": NUM, "miss!": [str], "wrong!": [str]}
+CFG = {"subjectId": ID, "mode!": str, "n": NUM, "follow": NUM, "style": str, "tier": str, "topicIds": [ID], "free": FLAG,
+       "plan": [{"id!": ID, "k": str, "q!": str, "code": str, "item": str, "fig": ID, "cov": FLAG}]}
 # un'interrogazione a metà (saveCurrent in app.js): entra solo se la pagina può riprenderla
-HALF = {"subjectId": str, "cfg": {"mode": str, "n": NUM, "follow": NUM, "plan": [{"id": str, "q": str}]}, "map": dict, "figs": dict, "system": str, "turns": [{"role": str, "content": str}],
-        "items": [MARK], "evals": [MARK], "principale": NUM}
-REPORT = {"voto": NUM, "giudizio": str, "forza": [str], "ripasso": [str], "espo": [str], "domande": [str], "args": [{"title": str, "score": NUM, "comment": str, "gaps": [str]}]}
-TYPES = {  # quello che la pagina si aspetta (vedi _fits): un campo di un'altra forma si scarta, così una copia strana non la blocca
-    "subjects": {"name": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": list, "realLinks": dict, "realSeen": dict, "groups": dict, "todo": [str], "hold": bool},
-    "materials": {"subjectId": str, "name": str, "kind": str, "digest": str, "chars": NUM, "pages": NUM, "figures": NUM, "at": NUM, "analyzedAt": NUM,
-                  "topicCount": NUM, "warnings": list, "lessons": {"list": [{"k": str, "name": str, "page": NUM, "at": NUM}]}, "segStarts": list, "seenTopics": list, "linkedTopics": list},
-    "topics": {"subjectId": str, "materialId": str, "title": str, "summary": str, "src": str, "mastery": NUM, "attempts": NUM, "last": NUM, "lastAt": NUM, "due": str,
-               "interval": NUM, "at": NUM, "materials": list, "points": list, "questions": list, "links": list, "figures": list, "gaps": list, "hist": list,
-               "newPoints": list, "places": list, "sources": dict, "extra": dict, "asked": dict},
-    "figures": {"subjectId": str, "materialId": str, "file": str, "title": str, "desc": str, "caption": str, "context": str, "kind": str, "page": NUM, "w": NUM,
-                "h": NUM, "at": NUM, "questions": list},
-    "sessions": {"subjectId": str, "subjectName": str, "mode": str, "at": NUM, "end": NUM, "items": [MARK], "evals": [MARK], "report": REPORT, "report2": REPORT},
+HALF = {"id": ID, "subjectId!": ID, "subjectName": str, "cfg!": {**CFG, "n!": NUM, "follow!": NUM, "plan!": CFG["plan"]}, "map!": {"*": ID}, "figs!": {"*": ID}, "system!": str,
+        "turns!": [{"role!": str, "content!": str, "pr": NUM}], "items!": [MARK], "evals!": [EVAL], "principale!": NUM, "startedAt": NUM, "fig": ID, "realDone": [NUM], "nudge": NUM, "at": NUM}
+REPORT = {"voto!": NUM, "lode": FLAG, "giudizio": str, "forza!": [str], "ripasso!": [str], "espo!": [str], "domande!": [str],
+          "args!": [{"code": str, "topicId": ID, "title!": str, "asked": FLAG, "score!": NUM, "comment": str, "gaps!": [str]}]}
+# Tutto quello che entra, con la forma che la pagina e il programma si aspettano (vedi _tidy); con «!» quello che ci vuole per forza.
+# Un campo che non è qui, o di un'altra forma, resta fuori: così una copia fatta male o apposta non blocca niente e non porta altro.
+TYPES = {
+    "subjects": {"id!": ID, "name!": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": [str], "realSeen": {"*": str}, "groups": {"*": str}, "todo": [str],
+                 "hold": FLAG, "realLinks": {"*": {"t": [ID], "p": {"*": [str]}, "no": [ID], "ok": FLAG, "asked": NUM}}},
+    "materials": {"id!": ID, "subjectId!": ID, "name!": str, "kind": str, "digest": str, "chars": NUM, "pages": NUM, "figures": NUM, "at": NUM, "analyzedAt": NUM, "topicCount": NUM,
+                  "linked": NUM, "partial": FLAG, "doneParts": NUM, "segKey": str, "segStarts": [[NUM, 2]], "seenTopics": [ID], "linkedTopics": [ID], "warnings": [str],
+                  "lessons": {"hand": FLAG, "list!": [{"k!": re.compile(r"l[0-9]{1,6}"), "name!": str, "page!": NUM, "at!": NUM}]}},
+    "topics": {"id!": ID, "subjectId!": ID, "title!": str, "materialId": ID, "materials": [ID], "src": str, "summary": str, "points": [str], "questions": [str], "links": [str],
+               "figures": [ID], "sources": {"*": {"material": str, "page": NUM, "quote": str, "found": FLAG}}, "extra": {"*": [str]}, "newPoints": [str],
+               "places": [[(str, type(None)), 2]], "asked": {"*": NUM}, "explain": {"text!": str, "at": NUM, "figCodes": {"*": ID}}, "mastery": NUM, "attempts": NUM, "last": NUM,
+               "lastAt": NUM, "due": str, "interval": NUM, "gaps": [str], "hist": [{"d": str, "s": NUM}], "at": NUM},
+    "figures": {"id!": ID, "subjectId!": ID, "materialId!": ID, "file!": NAME, "page!": NUM, "w": NUM, "h": NUM, "kind": str, "type": str, "caption": str, "context": str, "useful": bool,
+                "title": str, "desc": str, "questions": [str], "at": NUM},
+    "sessions": {"id!": ID, "at!": NUM, "subjectId": ID, "subjectName": str, "mode": str, "end": NUM, "cfg": CFG, "map": {"*": ID}, "figs": {"*": ID}, "items": [MARK], "evals": [EVAL],
+                 "report": REPORT, "report2": REPORT, "appealAt": NUM},
 }
 
 
@@ -56,7 +68,7 @@ async def write(app, out, version: str = "") -> None:
     with s.lock:
         docs = {c: s.all(c) for c in (*COLLS, "sessions")} | {"current": s.current}
         head = {"formato": FORMAT, "versione": 1, "app": version, "fatta": int(time.time() * 1000), "impostazioni": {k: s.settings[k] for k in SETTINGS if k in s.settings}}
-    figs = [app.root / "figure" / f["file"] for f in docs["figures"] if NAME.match(str(f.get("file") or ""))]
+    figs = [app.root / "figure" / f["file"] for f in docs["figures"] if NAME.fullmatch(str(f.get("file") or ""))]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("copia.json", json.dumps(head, ensure_ascii=False))
         z.writestr("dati.json", json.dumps(docs, ensure_ascii=False))
@@ -91,7 +103,7 @@ def _open(data) -> zipfile.ZipFile:
     f = attesa.seekable(data)
     try:
         return zipfile.ZipFile(f)
-    except (zipfile.BadZipFile, OSError):
+    except (zipfile.BadZipFile, ValueError, OSError):
         f.seek(0)
         raise ValueError(BROKEN if f.read(2) == b"PK" else NOT_ONE) from None
 
@@ -104,14 +116,14 @@ def _check(z: zipfile.ZipFile) -> tuple[dict, dict]:
     if sum(i.file_size for i in infos) > ALL_MAX or len(infos) > 100_000 or any(i.file_size > ONE_MAX for i in infos):
         raise ValueError("Questa copia è troppo grande.")
     try:
-        head = json.loads(z.read("copia.json"))
+        head = read_json(unzip(z, "copia.json"))
         if head["formato"] != FORMAT:
             raise ValueError
         new = isinstance(head["versione"], int) and head["versione"] > 1
         if not new:
-            if z.testzip():
+            if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in infos) or z.testzip():
                 raise ValueError
-            docs = json.loads(z.read("dati.json"))
+            docs = read_json(unzip(z, "dati.json"))
             if not isinstance(docs, dict) or not all(isinstance(docs.get(c), list) for c in (*COLLS, "sessions")):
                 raise ValueError
     except (ValueError, KeyError, TypeError, zipfile.BadZipFile, zlib.error, EOFError, OSError, RuntimeError, RecursionError):
@@ -121,30 +133,38 @@ def _check(z: zipfile.ZipFile) -> tuple[dict, dict]:
     return head, _clean(docs)
 
 
-def _fits(v, shape) -> bool:
-    """[x]: un elenco di x. {campo: x}: un oggetto, e i campi che ci sono vanno bene. Altrimenti un tipo."""
+_NO = object()
+
+
+def _tidy(v, shape, loose: bool = False):
+    """v con solo quello che shape prevede, o _NO se ha un'altra forma. [x]: un elenco di x; [x, 2]: di due. {campo: x}: un oggetto, «campo!» se ci vuole per forza.
+    {"*": x}: una mappa, dove una voce sbagliata si salta. Un'espressione regolare: un testo fatto così. Altrimenti un tipo.
+    loose: di un oggetto si salta anche un campo sbagliato, invece di scartarlo tutto."""
     if isinstance(shape, list):
-        return isinstance(v, list) and all(_fits(x, shape[0]) for x in v)
+        rows = [_tidy(x, shape[0]) for x in v] if isinstance(v, list) and shape[1:] in ([], [len(v)]) else [_NO]
+        return _NO if _NO in rows else rows
     if isinstance(shape, dict):
-        return isinstance(v, dict) and all(v.get(k) is None or _fits(v[k], s) for k, s in shape.items())
-    return isinstance(v, shape) and not (shape is NUM and isinstance(v, bool))
+        if not isinstance(v, dict):
+            return _NO
+        every, kinds = shape.get("*"), {k.rstrip("!"): x for k, x in shape.items()}
+        out = {k: x if x is None and not every else _tidy(x, every or kinds[k]) for k, x in v.items() if every or k in kinds}
+        if every or loose:
+            out = {k: x for k, x in out.items() if x is not _NO}
+        return _NO if _NO in out.values() or any(k[-1] == "!" and out.get(k[:-1]) is None for k in shape) else out
+    if isinstance(shape, re.Pattern):
+        return v if isinstance(v, str) and shape.fullmatch(v) else _NO
+    return v if isinstance(v, shape) and not (shape is NUM and isinstance(v, bool)) else _NO
 
 
 def _clean(docs: dict) -> dict:
-    """{raccolta: {id: documento}}, solo con documenti che hanno senso."""
-    out = {}
-    for c, types in TYPES.items():
-        rows = [d for d in docs[c] if isinstance(d, dict) and ID.match(str(d.get("id") or ""))]
-        out[c] = {d["id"]: {k: v for k, v in d.items() if v is None or k not in types or _fits(v, types[k])} for d in rows}
-    for d in out["materials"].values():
-        d.pop("queued", None)  # un'analisi in attesa di là non parte da sola qui
+    """{raccolta: {id: documento}}, solo con documenti che hanno senso. Un'analisi in attesa di là (queued) non parte da sola qui."""
+    out = {c: {d["id"]: d for x in docs[c] if (d := _tidy(x, types, True)) is not _NO} for c, types in TYPES.items()}
     sids = out["subjects"]
     for c in ("materials", "topics", "figures"):
-        out[c] = {k: d for k, d in out[c].items() if d.get("subjectId") in sids}
-    out["figures"] = {k: d for k, d in out["figures"].items() if d.get("materialId") in out["materials"] and NAME.match(d.get("file") or "")}
-    cur = docs.get("current")
-    ok = _fits(cur, HALF) and all(cur.get(k) is not None for k in HALF) and cur["subjectId"] in sids
-    return {**out, "current": cur if ok else None}
+        out[c] = {k: d for k, d in out[c].items() if d["subjectId"] in sids}
+    out["figures"] = {k: d for k, d in out["figures"].items() if d["materialId"] in out["materials"]}
+    cur = _tidy(docs.get("current"), HALF)
+    return {**out, "current": cur if cur is not _NO and cur["subjectId"] in sids else None}
 
 
 # ------------------------------------------------------------------ caricare
@@ -158,9 +178,9 @@ async def load(app, data) -> dict:
             todo = [f for f in theirs["figures"].values() if f["file"] not in here]
             for k in range(0, len(todo), BATCH):
                 for f in todo[k:k + BATCH]:
-                    if png := _png(z, names, f"figure/{f['file']}"):
+                    if raw := png(z, names, f"figure/{f['file']}"):
                         made.append(app.root / "figure" / f["file"])
-                        atomic_write(made[-1], png)
+                        atomic_write(made[-1], raw)
                     else:
                         del theirs["figures"][f["id"]]
                 await s.saved()
@@ -179,8 +199,9 @@ async def load(app, data) -> dict:
             raise ValueError(BROKEN) from None
 
 
-def _png(z, names: set, name: str) -> bytes:
-    raw = z.read(name) if name in names and z.getinfo(name).file_size <= FIG_MAX else b""
+def png(z: zipfile.ZipFile, names: set, name: str) -> bytes:
+    """Un grafico dello zip, o niente se manca, è enorme o non è un PNG."""
+    raw = unzip(z, name) if name in names and z.getinfo(name).file_size <= FIG_MAX else b""
     return raw if raw.startswith(b"\x89PNG") else b""
 
 
@@ -191,15 +212,16 @@ def _join(app, z, names: set, head: dict, theirs: dict, made: list, before: list
         before += [dict(s.data), s.sessions, s.current]
         mine = {**{c: s.data[c] for c in COLLS}, "sessions": s.sessions}
         new = merge(mine, theirs)
-        texts = [(p, raw) for m in theirs["materials"] if new["materials"][m] is theirs["materials"][m] for p in _texts(s, m)
-                 if f"materiali/{p.name}" in names and _readable(p.name, raw := z.read(f"materiali/{p.name}"))]
+        texts = [p for m in theirs["materials"] if new["materials"][m] is theirs["materials"][m] for p in _texts(s, m)
+                 if f"materiali/{p.name}" in names and _readable(p.name, unzip(z, f"materiali/{p.name}"))]
         fresh = [v for k, v in new["sessions"].items() if k not in s.sessions]
         if s.file.exists():  # sul computer
             atomic_write(app.root / "backup" / "prima-di-una-copia.json", s.spare())
         s.data = {**s.data, **{c: new[c] for c in COLLS}}
         s.sessions, s.current = new["sessions"], s.current or theirs["current"]
         app.arrange()  # le lezioni e i posti si ricavano dai dati a ogni apertura
-        for p, raw in [*texts, *((app.root / "sessioni" / f"{x['id']}.json", json.dumps(x, ensure_ascii=False)) for x in fresh)]:
+        for p, raw in chain(((p, unzip(z, f"materiali/{p.name}")) for p in texts),  # uno per volta: insieme possono non stare in memoria
+                            ((app.root / "sessioni" / f"{x['id']}.json", json.dumps(x, ensure_ascii=False)) for x in fresh)):
             made += [] if p.exists() else [p]
             atomic_write(p, raw)
         s.set_current(s.current)

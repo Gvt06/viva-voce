@@ -269,6 +269,23 @@ ok(nomi(ls) == [f"Lezione {k}: il cuore {k}" for k in range(1, 6)], f"materia da
 testo_w = ingest.read_docx(in_colonna).text
 ok(testo_w.count("Classificazione 1") == 1 and testo_w.index("Classificazione 1") < testo_w.index("N. lezione | 2"), "le tabelle restano al loro posto, una cella unita si legge una volta sola")
 
+
+def unite(d):
+    t = d.add_table(rows=5, cols=4)
+    for i, r in enumerate(t.rows):
+        for j, c in enumerate(r.cells):
+            c.text = f"{i}.{j}"
+    t.cell(0, 0).merge(t.cell(0, 2)); t.cell(1, 0).merge(t.cell(3, 0)); t.cell(2, 2).merge(t.cell(4, 3))
+    d.add_paragraph("Dopo la tabella")
+
+
+d, buf = docx.Document(), io.BytesIO()
+unite(d)
+d.save(buf)
+righe = [" | ".join(dict.fromkeys(c.text.strip() for c in r.cells)) for r in docx.Document(io.BytesIO(buf.getvalue())).tables[0].rows]
+letto = ingest.read_docx(buf.getvalue()).text
+ok(letto == ingest.clean("\n".join([*righe, "Dopo la tabella"])), f"celle unite in largo e in lungo: ogni riga si legge come la vede chi apre il Word ({letto!r})")
+
 print("ordine naturale")
 file = ["Lezione 10 - rene", "Slide extra", "Lezione 2", "lez_03 cuore", "Sbobina 4", "Lezione XI", "1. Introduzione"]
 ok(sorted(file, key=lezioni.order) == ["1. Introduzione", "Lezione 2", "lez_03 cuore", "Sbobina 4", "Lezione 10 - rene", "Lezione XI", "Slide extra"], "la 2 prima della 10")

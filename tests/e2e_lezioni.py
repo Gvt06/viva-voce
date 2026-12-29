@@ -17,6 +17,7 @@ import pymupdf
 from playwright.sync_api import sync_playwright
 
 import ui
+from copia_finta import lost
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
@@ -113,7 +114,8 @@ SCROLL = "document.documentElement.scrollWidth <= window.innerWidth + 1"
 try:
     req("PUT", "api/settings", {"micChecked": True, "tts": False, "onboarded": True})
     materia("f", "Fisiologia")
-    req("PUT", "api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "vecchia", "subjectName": "Istologia", "mode": "esame", "report": {"voto": 27}})  # non è la prima volta: la materia mostra i suoi argomenti
+    req("PUT", "api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "vecchia", "subjectName": "Istologia", "mode": "esame",
+                                         "report": {"voto": 27, "args": [], "forza": [], "ripasso": [], "espo": [], "domande": []}})  # non è la prima volta: la materia mostra i suoi argomenti
     req("PUT", "api/doc/topics/f0", {"id": "f0", "subjectId": "f", "materialId": None, "materials": [], "src": "programma", "title": "Storia della fisiologia", "summary": "", "points": ["Galeno"],
                                      "questions": [], "links": [], "figures": [], "mastery": 0, "attempts": 0, "gaps": [], "hist": [], "interval": 0, "at": 1})
     with sync_playwright() as pw:
@@ -310,5 +312,8 @@ except Exception as e:
     ok(False, f"interrotto: {type(e).__name__}: {str(e)[:500]}")
 finally:
     srv.terminate()
+    srv.wait(10)
+    gone = lost(TMP / "dati")
+    ok(not gone, f"una copia porta con sé tutto quello che c'è {gone}")
 print("RESULT:", "ALL OK" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

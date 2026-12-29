@@ -57,7 +57,7 @@ def fill(a):
     s.put("subjects", {"id": "s2", "name": "Anatomia", "notes": "", "style": "equilibrato", "at": T0 + 1})
     s.put("materials", {"id": "m1", "subjectId": "s1", "name": "Dispensa", "kind": "pdf", "pages": 3, "chars": 90, "figures": 2, "at": T0, "analyzedAt": T0 + 5, "topicCount": 2,
                         "warnings": [], "digest": "abc", "lessons": {"list": [{"k": "l1", "name": "Lezione 1", "page": 1, "at": 0}, {"k": "l2", "name": "Lezione 2", "page": 2, "at": 0}], "hand": True}})
-    s.put("topics", topic("t1", mastery=70, attempts=2, last=7, lastAt=T0 + DAY, due="2026-01-02", interval=3, gaps=["due"], hist=[[1, 7]], asked={"q1": 5}, figures=["f1"]))
+    s.put("topics", topic("t1", mastery=70, attempts=2, last=7, lastAt=T0 + DAY, due="2026-01-02", interval=3, gaps=["due"], hist=[{"d": "2025-10-10", "s": 70}], asked={"q1": 5}, figures=["f1"]))
     s.put("topics", topic("t2"))
     for k in (1, 2):
         (a.root / "figure" / f"m1-p{k}.png").write_bytes(png(f"f{k}"))
@@ -74,6 +74,29 @@ def fill(a):
     (a.root / "chatgpt").mkdir(exist_ok=True)
     (a.root / "chatgpt" / "accesso.json").write_text(json.dumps({"access_token": TOKEN}), "utf-8")
     return a
+
+
+def every(a):
+    """fill, con anche i campi meno frequenti: devono esserci tutti quelli di copia.TYPES."""
+    s = fill(a).store
+    s.patch("subjects", "s1", {"todo": ["Rene"], "hold": True, "realLinks": {"k1": {"t": ["t1"], "p": {"t1": ["uno"]}, "no": ["t2"], "ok": 1, "asked": T0}}})
+    s.patch("materials", "m1", {"linked": 1, "partial": True, "doneParts": 2, "segKey": "ab12", "segStarts": [[0, 0], [2, 150]], "seenTopics": ["t1"], "linkedTopics": ["t2"], "warnings": ["pagina 3: vuota"]})
+    s.patch("topics", "t1", {"newPoints": ["due"], "extra": {"m1": ["due"]}, "places": [["m1", "l1"], ["m1", None]],
+                             "explain": {"text": "Il cuore è una pompa.", "at": T0, "figCodes": {"G1": "f1"}}})
+    s.put("figures", {**s.get("figures", "f1"), "type": "grafico", "questions": ["Che cosa mostra?"], "useful": None})
+    s.put_session(exam("x2", report2=exam("x")["report"], appealAt=T0 + DAY, figs={"G1": "f1"}, cfg={
+        "subjectId": "s1", "mode": "esame", "style": "severo", "tier": "default", "n": 4, "follow": 2, "free": True, "topicIds": ["t1", "t2"],
+        "plan": [{"id": "t1", "k": "grafico", "q": "Descriva il grafico.", "code": "A1", "item": "q1", "fig": "f1", "cov": True}]}))
+    return a
+
+
+def lost(root) -> str:
+    """Che cosa si perderebbe passando da una copia: niente. Un campo nuovo va aggiunto in vv/copia.py (TYPES)."""
+    a, b = server.App(Path(root)), app()
+    load(b, save(a))
+    x, y = dump(a), dump(b)
+    gone = [f"{c}.{k}" for c in copia.TYPES for i, d in x[c].items() for k in d if k != "queued" and d[k] != y[c].get(i, {}).get(k)]
+    return ", ".join(sorted(set(gone))) + ("" if x["current"] == y["current"] else " l'interrogazione a metà") + ("" if x["texts"] == y["texts"] and x["figure"] == y["figure"] else " i file")
 
 
 def save(a) -> bytes:

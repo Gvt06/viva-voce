@@ -272,7 +272,7 @@ def write(path: Path, data: str | bytes) -> None:
     if path.parent == FIGS:
         PENDING["figure"][path.name] = data
         return
-    path.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+    path.write_bytes(store.utf8(data) if isinstance(data, str) else data)
     PENDING["dati"][f"file/{path.relative_to(ROOT).as_posix()}"] = data
 
 

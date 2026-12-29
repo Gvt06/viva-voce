@@ -16,12 +16,14 @@ import re
 import shutil
 import threading
 import time
+import zipfile
+import zlib
 from pathlib import Path
 
 COLLS = ("subjects", "materials", "topics", "figures")
 MAPS = ("realLinks", "realSeen", "groups")  # mappe della materia che si salvano a pezzi (vedi Store.patch)
 KEY_RE = re.compile(rb'("\w+Key": *)"(?:[^"\\]|\\.)*"?')  # una chiave delle AI, com'è scritta in un file JSON
-ID_RE = re.compile(r"^[A-Za-z0-9_.~:@+-]{1,80}$")
+ID_RE = re.compile(r"[A-Za-z0-9_.~:@+-]{1,80}\Z")
 
 
 def app_dir() -> Path:
@@ -34,9 +36,31 @@ def app_dir() -> Path:
     return root
 
 
+def utf8(text: str) -> bytes:
+    """Il testo da scrivere o da mandare, sempre valido: mezzo carattere (un'emoji tagliata a metà) diventa «?»."""
+    return text.encode("utf-8", "replace")
+
+
+def read_json(raw: bytes):
+    """Un JSON che arriva da un file: solo testi e numeri che si salvano e si mostrano. ValueError se non lo è."""
+    return json.loads(utf8(json.dumps(json.loads(raw), ensure_ascii=False, allow_nan=False)))
+
+
+def unzip(z: zipfile.ZipFile, name: str) -> bytes:
+    """Un file dello zip, al massimo della misura che dichiara. BadZipFile se manca o non si apre."""
+    try:
+        i = z.getinfo(name)
+        if i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):  # le sole che usano i file veri
+            raise zipfile.BadZipFile
+        with z.open(i) as f:
+            return f.read(i.file_size)
+    except (KeyError, RuntimeError, zipfile.BadZipFile, zlib.error, EOFError, OSError):
+        raise zipfile.BadZipFile(name) from None
+
+
 def atomic_write(path: Path, data: str | bytes) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+    tmp.write_bytes(utf8(data) if isinstance(data, str) else data)
     for i in range(20):  # su Windows un antivirus può tenere aperto il file per un attimo
         try:
             os.replace(tmp, path)
@@ -174,6 +198,17 @@ class Store:
                     self.data[coll][o["id"]] = o
             self._save()
 
+    def put_all(self, docs: dict[str, list]) -> None:
+        """Più raccolte insieme: entrano tutte o nessuna."""
+        with self.lock:
+            before = self.data
+            self.data = {**before, **{c: {**before[c], **{o["id"]: o for o in objs}} for c, objs in docs.items()}}
+            try:
+                self._save()
+            except OSError:
+                self.data = before
+                raise
+
     def put_session(self, obj: dict) -> dict:
         if not ID_RE.match(str(obj.get("id", ""))):
             raise ValueError("sessione senza id valido")
@@ -224,7 +259,7 @@ class Store:
     def snapshot(self) -> dict:
         with self.lock:
             st = {c: self.all(c) for c in COLLS}
-            st["sessions"] = sorted(self.sessions.values(), key=lambda s: s.get("at", 0), reverse=True)[:300]
+            st["sessions"] = sorted(self.sessions.values(), key=lambda s: s.get("at") or 0, reverse=True)[:300]
             st["current"] = self.current
             settings = {k: v for k, v in self.data["settings"].items() if k != "openrouterTry"}  # nel sito: il collegamento con OpenRouter lasciato a metà
             for name in ("gemini", "groq", "openrouter", "azure"):  # le chiavi non escono mai intere: solo se c'è e le ultime 4 cifre
