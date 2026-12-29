@@ -13,43 +13,91 @@
 <main class="foglio">
 <header class="testa"><a class="marca" href="../"><img src="../app/icona-192.png" alt="" width="34" height="34">__VV_NAME__</a></header>
 <h1>Privacy</h1>
-<p class="grande">Materie, voti e chiavi restano nel tuo dispositivo: noi non li vediamo. All'AI che colleghi va quello che serve per interrogarti. Niente account, pubblicità, cookie o statistiche.</p>
+<p class="grande">Le tue materie, le slide, le risposte, i voti e le chiavi delle AI restano sul tuo dispositivo: noi non li riceviamo. All'AI che colleghi va quello che serve per interrogarti. Niente account, pubblicità, statistiche o cookie per seguirti.</p>
 
-<h2>Che cosa resta da te</h2>
-<p>Materie, slide, risposte, voti e chiavi delle AI stanno nel tuo browser (se usi il sito) o nel tuo computer (se usi il programma). Se cambi dispositivo li porti tu, con «Salva una copia». Nella copia le chiavi non ci sono.</p>
+<h2>Chi risponde dei tuoi dati</h2>
+<p>Il titolare del trattamento è __VV_TITOLARE__. Per qualsiasi domanda scrivi a <a href="mailto:__VV_CONTATTO__">__VV_CONTATTO__</a>. In questa pagina «noi» vuol dire lui.</p>
+<p>Non c'è un responsabile della protezione dei dati (DPO): per un progetto di queste dimensioni la legge non lo chiede.</p>
+
+<h2>I dati che trattiamo noi</h2>
+<table>
+<thead><tr><th scope="col">Dati</th><th scope="col">A che cosa servono</th><th scope="col">Perché possiamo usarli</th><th scope="col">Per quanto</th></tr></thead>
+<tbody>
+<tr><th scope="row">Indirizzo IP, pagine aperte, tipo di browser, data e ora</th><td data-l="A che cosa servono">Mandarti le pagine del sito e difenderlo dagli attacchi</td><td data-l="Perché possiamo usarli">Legittimo interesse a far funzionare il sito in sicurezza (articolo 6.1.f del GDPR)</td><td data-l="Per quanto">Li registra Cloudflare, che ospita il sito, per il tempo previsto dalle sue regole. Noi vediamo solo i totali</td></tr>
+<tr><th scope="row">La tua e-mail e quello che ci scrivi, anche per segnalare un problema</th><td data-l="A che cosa servono">Risponderti e correggere l'app</td><td data-l="Perché possiamo usarli">Legittimo interesse a rispondere a chi ci scrive (articolo 6.1.f)</td><td data-l="Per quanto">12 mesi dall'ultimo messaggio</td></tr>
+</tbody>
+</table>
+<p>Non sei obbligato a darceli. Senza indirizzo IP però il sito non si apre, e senza la tua e-mail non possiamo risponderti.</p>
+
+<h2>Che cosa resta sul tuo dispositivo</h2>
+<ul>
+<li><b>Nel sito:</b> materie, testi, grafici, domande, risposte, voti, impostazioni e chiavi delle AI stanno nella memoria del tuo browser. Ci stanno anche i file che servono per aprire l'app senza rete.</li>
+<li><b>Nel programma:</b> stanno nella cartella «VivaVoce» del tuo computer.</li>
+</ul>
+<p>Sono memorie necessarie per il servizio che ci chiedi: per questo non trovi un banner da accettare (articolo 122 del Codice privacy). Nessuna serve a riconoscerti o a seguirti su altri siti.</p>
+<p>Safari può cancellarle se non apri il sito per 7 giorni. Per non perdere niente aggiungi l'icona alla schermata Home, oppure salva ogni tanto una copia, che serve anche per cambiare dispositivo. Nella copia le chiavi delle AI non ci sono.</p>
 
 <h2>Che cosa esce, e a chi va</h2>
+<p>Questi dati vanno dal tuo dispositivo ai servizi qui sotto, senza passare da noi. Ogni servizio ne risponde con le sue regole. Le AI le scegli tu, e le voci si cambiano nelle Impostazioni.</p>
+<table>
+<thead><tr><th scope="col">Servizio</th><th scope="col">Che cosa riceve</th><th scope="col">Quando</th></tr></thead>
+<tbody>
+<tr><th scope="row">L'AI che colleghi: OpenRouter, Groq, Claude (Anthropic), ChatGPT (OpenAI) o, per chi l'aveva già, Gemini (Google)</th><td data-l="Che cosa riceve">Testi delle slide e dei file con le domande, grafici, note sulla materia e sul docente, tue risposte</td><td data-l="Quando">Quando prepari una materia, ti fai interrogare o chiedi una spiegazione</td></tr>
+<tr><th scope="row">La dettatura del browser: Google per Chrome, Apple per Safari, Microsoft per Edge</th><td data-l="Che cosa riceve">La tua voce</td><td data-l="Quando">Se rispondi parlando</td></tr>
+<tr><th scope="row">Groq, se l'hai collegata</th><td data-l="Che cosa riceve">La registrazione della tua risposta</td><td data-l="Quando">Se nel sito usi la sua trascrizione</td></tr>
+<tr><th scope="row">La voce del docente: Microsoft, Google o Apple</th><td data-l="Che cosa riceve">Le frasi che il docente dice</td><td data-l="Quando">Quando parla con la voce di Edge, con cui parte il programma, con quella del browser, con cui parte il sito, o con Azure</td></tr>
+<tr><th scope="row">Google Documenti</th><td data-l="Che cosa riceve">Il tuo indirizzo IP e il link</td><td data-l="Quando">Se carichi le domande da un link</td></tr>
+<tr><th scope="row">GitHub, Hugging Face, PyPI e Microsoft</th><td data-l="Che cosa riceve">Il tuo indirizzo IP</td><td data-l="Quando">Quando scarichi il programma, quando lui cerca una versione nuova, una volta al giorno (si può spegnere), e quando scarica una voce. Su un Mac senza Edge scarica da solo quello di Microsoft: puoi annullare</td></tr>
+</tbody>
+</table>
 <ul>
-<li><b>All'AI che colleghi.</b> Riceve il testo delle slide, i grafici, le domande, quello che scrivi sulla materia e le tue risposte: senza, non potrebbe interrogarti. Se le dai da leggere un file con le domande d'esame, riceve anche quello, con i nomi che ci sono scritti. A OpenRouter chiediamo solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni. Se accendi «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni possono conservarli e usarli per addestrarla: è spento finché non lo scegli tu.</li>
-<li><b>La tua voce, se rispondi parlando.</b> Con la dettatura del browser l'audio va di solito a chi fa il browser: Google per Chrome, Apple per Safari, Microsoft per Edge. Nel sito, se la dettatura manca o si blocca, su un computer puoi scaricare la trascrizione: la risposta si registra, la scrive il tuo computer e l'audio non esce. Se invece hai collegato Groq, la trascrive Groq, con la tua chiave. Noi non conserviamo registrazioni.</li>
-<li><b>Le frasi del docente.</b> Alcune voci del browser, di Edge e di Azure preparano il suono sui server di Google, Microsoft o Apple. Con la voce che scarichi non esce niente.</li>
-<li><b>Ai tuoi amici</b>, solo se premi «Esporta per gli amici»: argomenti, domande, le tue note sul docente e i nomi dei tuoi file. Voti e progressi no.</li>
-<li><b>I link di Google</b> con le domande d'esame: il documento passa da Google al tuo browser, non da noi.</li>
+<li>Con la voce e la trascrizione che scarichi il suono resta sul tuo dispositivo. «Prova una domanda» non manda niente a nessuno. Noi non riceviamo registrazioni della tua voce.</li>
+<li>A OpenRouter chiediamo solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni.</li>
+<li>Se accendi «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni possono conservarli e usarli per addestrarsi. È spento finché non lo scegli tu.</li>
+<li>Molti di questi servizi sono negli Stati Uniti. Prima di collegarne uno leggi la sua informativa: <a href="https://openrouter.ai/privacy">OpenRouter</a>, <a href="https://groq.com/privacy-policy">Groq</a>, <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, <a href="https://openai.com/policies/eu-privacy-policy">OpenAI</a>, <a href="https://policies.google.com/privacy">Google</a>, <a href="https://www.microsoft.com/it-it/privacy/privacystatement">Microsoft</a>, <a href="https://www.apple.com/it/legal/privacy/">Apple</a>.</li>
 </ul>
-<p>«Prova una domanda» non manda niente a nessuno.</p>
 
-<h2>Che cosa sa il sito di te</h2>
-<p>Il sito sta sui server di Cloudflare, che vede il tuo indirizzo IP e le pagine che apri e li tratta secondo le <a href="https://www.cloudflare.com/privacypolicy/">sue regole</a>. Noi non li usiamo per riconoscerti.</p>
+<h2>A chi diamo i dati che trattiamo noi</h2>
+<ul>
+<li><b>Cloudflare, Inc.</b> ospita il sito per nostro conto. È negli Stati Uniti: il trasferimento è coperto dal Data Privacy Framework UE-USA e dalle clausole contrattuali standard della Commissione europea. Se vuoi una copia delle garanzie, scrivici.</li>
+<li><b>__VV_FORNITORE_MAIL__</b> gestisce la nostra casella di posta.</li>
+</ul>
+<p>Se ci scrivi con le segnalazioni pubbliche di GitHub, il messaggio lo leggono tutti: non metterci dati personali.</p>
+<p>Non vendiamo dati e non li diamo ad altri, a meno che lo imponga la legge.</p>
 
-<h2>Che cosa scarica il programma per PC</h2>
-<p>Una volta al giorno chiede a GitHub se c'è una versione nuova: si può spegnere. La voce che funziona senza internet arriva da GitHub, Hugging Face e PyPI, solo se la chiedi. Su un Mac senza Microsoft Edge ne scarica da solo una copia da Microsoft, per la voce del docente: puoi annullare. Come per ogni pagina che apri, questi siti vedono il tuo indirizzo IP, e nient'altro di te.</p>
+<h2>Dati di altre persone</h2>
+<ul>
+<li><b>Pazienti:</b> non caricare mai nomi, referti, immagini o altri dati che possono farli riconoscere. Finirebbero all'AI che usi.</li>
+<li><b>Docenti e compagni:</b> le note sul docente e i nomi scritti nei file che carichi arrivano all'AI che usi. Se esporti una materia per gli amici escono le note, gli argomenti, le domande, i nomi dei file e, se li scegli, i grafici. I tuoi voti e i tuoi progressi no.</li>
+</ul>
 
-<h2>Pazienti</h2>
-<p>Non caricare mai nomi, referti o altri dati di pazienti: finirebbero all'AI che usi.</p>
+<h2>Il voto</h2>
+<p>Il docente è un'intelligenza artificiale e può sbagliare. Il voto è indicativo, noi non lo vediamo e non ha effetti legali. Non creiamo profili e non prendiamo decisioni automatiche su di te (articolo 22 del GDPR).</p>
+
+<h2>Età</h2>
+<p>L'app è pensata per chi studia all'università. Sotto i 14 anni serve il consenso di un genitore, o di chi ne fa le veci (articolo 4 della legge 132 del 2025).</p>
+
+<h2>I tuoi diritti</h2>
+<p>Puoi chiederci quali dati abbiamo su di te, correggerli, cancellarli, averne una copia, limitarne l'uso oppure opporti. Scrivi a <a href="mailto:__VV_CONTATTO__">__VV_CONTATTO__</a>: rispondiamo entro un mese, gratis.</p>
+<p>Puoi anche fare reclamo al <a href="https://www.garanteprivacy.it">Garante per la protezione dei dati personali</a>, o all'autorità del Paese dell'Unione europea in cui vivi.</p>
+<p>I dati sul tuo dispositivo li controlli solo tu. Noi non li abbiamo, quindi non possiamo recuperarli o cancellarli al posto tuo.</p>
 
 <h2>Cancellare tutto</h2>
 <ul>
 <li><b>Dal sito:</b> Menu, «Impostazioni», «I tuoi dati», «Cancella tutto». Fallo anche quando finisci su un computer non tuo. Se l'hai messo sulla schermata Home dell'iPhone, elimina anche l'icona.</li>
-<li><b>Dal computer:</b> se hai collegato ChatGPT, prima premi «Esci». Poi disinstalla il programma (sul Mac spostalo nel Cestino) e cancella la cartella «VivaVoce» che trovi nella tua cartella personale. Claude Code, se l'hai installato, si toglie a parte.</li>
-<li><b>Una materia sola:</b> se la elimini dal programma, i testi restano ancora nelle sue copie automatiche, una per ognuno degli ultimi 7 giorni di uso.</li>
-<li><b>Le copie che hai salvato tu</b> restano dove le hai messe.</li>
+<li><b>Dal computer:</b> se hai collegato ChatGPT, prima premi «Esci». Poi disinstalla il programma (sul Mac spostalo nel Cestino) e cancella la cartella «VivaVoce» nella tua cartella personale. Claude Code, se l'hai installato, si toglie a parte.</li>
+<li><b>Una materia sola:</b> se la elimini dal programma, i testi restano nelle sue copie automatiche, una per ognuno degli ultimi 7 giorni di uso.</li>
 <li><b>Le chiavi:</b> le togli dalle Impostazioni. Puoi anche annullarle sul sito di chi te le ha date.</li>
 </ul>
+<p>Le copie che hai salvato tu restano dove le hai messe.</p>
 
-<h2>Domande</h2>
-<p>Scrivi nelle <a href="__VV_REPO__/issues">segnalazioni su GitHub</a>. Sono pubbliche: non metterci dati personali.</p>
-<p class="nota">Aggiornata il 29 dicembre 2026.</p>
+<h2>Se questa pagina cambia</h2>
+<p>Se cambia qualcosa di importante te lo diciamo nell'app, prima che valga.</p>
+<p class="nota">Versione __VV_VERSIONE__, del __VV_DATA__.</p>
 </main>
-<footer><nav aria-label="Altre pagine"><a href="../">Pagina iniziale</a><a href="../licenze/">Codice e licenze</a></nav></footer>
+<footer>
+<p>Gestito da __VV_TITOLARE__. <a href="mailto:__VV_CONTATTO__">__VV_CONTATTO__</a></p>
+<nav aria-label="Altre pagine"><a href="../">Pagina iniziale</a><a href="../privacy/" aria-current="page">Privacy</a><a href="../condizioni/">Condizioni d'uso</a><a href="../licenze/">Codice e licenze</a></nav>
+</footer>
 </body>
 </html>

@@ -41,6 +41,14 @@ def front(name, **values):
 print("== chi gestisce il sito, in un punto solo")
 empty, full = front("vuoto"), front("pieno", **FULL)
 ok(not any("__VV" in t for t in [*empty.values(), *full.values()]), "nelle pagine non resta nessun segnaposto")
+ok(all(nome.TITOLARE in t and "da completare" in t and "mailto:" not in t for t in empty.values()), "senza i dati si legge «da completare», e nessun link va a un indirizzo vuoto")
+ok(all('<a href="mailto:prova@example.org">prova@example.org</a>' in t and "da completare" not in t for t in full.values()), "con i dati c'è l'indirizzo vero, che si apre")
+ok("Posta &lt;Finta&gt; &amp; C." in full["privacy/index.html"] and "1 gennaio 2030" in full["privacy/index.html"], "anche il fornitore della posta e la data, con i caratteri speciali al sicuro")
+
+links = ("privacy/", "condizioni/", "licenze/")
+ok(set(full) == {"index.html", "404.html", *(f"{x}index.html" for x in links)} and all(f'{x}"' in t.split("<footer>")[1] and "Gestito da " in t.split("<footer>")[1] for t in full.values() for x in links),
+   "in fondo a ogni pagina: chi gestisce il sito, Privacy, Condizioni d'uso, Codice e licenze")
+ok(all(f"Versione {nome.VERSIONE_LEGALE}, del 1 gennaio 2030." in full[f"{x}index.html"] for x in links[:2]), "Privacy e Condizioni dicono la loro versione")
 
 print("== una pagina con un campo vuoto non si pubblica")
 code = "import sys; sys.path[:0] = ['.', 'sito']; from vv import nome; vars(nome).update({}); sys.argv[0] = 'sito/costruisci.py'; import runpy; runpy.run_path('sito/costruisci.py', run_name='__main__')"

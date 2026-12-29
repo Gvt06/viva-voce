@@ -12,6 +12,7 @@ TITOLARE = "Gaetano Vassallo Todaro"
 CONTATTO = ""  # l'indirizzo e-mail
 FORNITORE_MAIL = ""  # chi gestisce quella casella di posta
 DATA_LEGALE = ""  # da quando vale questa versione delle pagine, per esempio «10 gennaio 2027»
+VERSIONE_LEGALE = 1  # sale quando in Privacy o Condizioni cambia qualcosa di importante: l'app lo dice una volta a chi la usa già
 
 
 def missing() -> list[str]:
@@ -23,7 +24,7 @@ def fill(page: str) -> str:
     """Una pagina con il nome e chi la gestisce al posto dei segnaposto. Quello che non c'è ancora si legge «da completare», senza link."""
     if not CONTATTO:
         page = page.replace('<a href="mailto:__VV_CONTATTO__">__VV_CONTATTO__</a>', "__VV_CONTATTO__")
-    for k, v in {"NAME": NOME, "TITOLARE": TITOLARE, "CONTATTO": CONTATTO, "FORNITORE_MAIL": FORNITORE_MAIL, "DATA": DATA_LEGALE}.items():
+    for k, v in {"NAME": NOME, "TITOLARE": TITOLARE, "CONTATTO": CONTATTO, "FORNITORE_MAIL": FORNITORE_MAIL, "DATA": DATA_LEGALE, "VERSIONE": str(VERSIONE_LEGALE)}.items():
         page = page.replace(f"__VV_{k}__", escape(v or "da completare"))
     return page
 

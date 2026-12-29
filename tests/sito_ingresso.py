@@ -21,9 +21,9 @@ ticks = lambda p: p.evaluate("[...document.querySelectorAll('#d-punti input')].m
 
 def files(home, out):
     """Quello che si vede senza aprire un browser: collegamenti, nome, intestazioni."""
-    pages = {n: (out / n / "index.html").read_text("utf-8") for n in ("", "privacy", "licenze")}
+    pages = {n: (out / n / "index.html").read_text("utf-8") for n in ("", "privacy", "condizioni", "licenze")}
     ok(all(NOME in t and "__VV" not in t for t in pages.values()), "il nome viene da vv/nome.py e non restano segnaposti")
-    gone = [h for n, t in pages.items() for h in re.findall(r'(?:href|src)="([^"#]+)', t) if not h.startswith("https://")
+    gone = [h for n, t in pages.items() for h in re.findall(r'(?:href|src)="([^"#]+)', t) if not h.startswith(("https://", "mailto:"))
             and not ((out / n / h) / "index.html" if h.endswith("/") else out / n / h).resolve().is_file()]
     ok(not gone, f"tutti i collegamenti interni esistono {gone or ''}")
     asks = [(q, len(re.findall(r"^\s+\['", block, re.M))) for q, block in re.findall(r"\{id: '(\w+)'(.+?)\n    \]\}", (out / "domande.js").read_text("utf-8"), re.S)]
@@ -34,7 +34,7 @@ def files(home, out):
     names = [f"{NOME} {x}" for x in ("Setup.exe", "Mac Apple Silicon.dmg", "Mac Intel.dmg")]
     ok([n for _, n in links] == [n.replace(" ", ".") for n in names] and all(n.removeprefix(NOME) in published or "Mac Intel" in n for n in names),
        "i pulsanti scaricano l'ultima versione, con i nomi dei file che pubblica GitHub")
-    for path in ("", "privacy/", "licenze/", "app/"):
+    for path in ("", "privacy/", "condizioni/", "licenze/", "app/"):
         with urllib.request.urlopen(home + path) as r:
             csp = r.headers.get_all("Content-Security-Policy") or []
         ok(len(csp) == 1 and "default-src 'none'" in csp[0] and ("connect-src" in csp[0]) == (path == "app/"), f"/{path}: una sola CSP, e solo l'app parla con altri siti")
@@ -134,10 +134,13 @@ def phone():
         p.evaluate("() => { navigator.share = undefined; Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true}); }")
         p.click("#manda-b")
         until(lambda: home + "#pc" in text(p, "#manda"), "se il browser non sa condividere, il link si legge")
-        for n in ("privacy", "licenze"):
+        for n in ("privacy", "condizioni", "licenze"):
             p.click(f"footer [href='{n}/']")
             until(lambda: p.url == f"{home}{n}/", n)
-            ok(wide(p) <= 0 and p.is_visible("h1"), f"{n}: niente esce dai bordi")
+            ok(wide(p) <= 0 and p.is_visible("h1") and p.locator("footer nav a").count() == 4, f"{n}: niente esce dai bordi, e in fondo ci sono le altre pagine")
+            for q in range(3):  # solo con la tastiera: ogni link si raggiunge e si vede dove si è
+                p.keyboard.press("Tab")
+            ok(WHICH == "webkit" or p.evaluate("document.activeElement.localName === 'a' && getComputedStyle(document.activeElement).outlineStyle !== 'none'"), f"{n}: si usa da tastiera")
             p.click("footer [href='../']")
             until(lambda: p.url == home, "si torna indietro")
         ok(all(u.startswith((home, "data:", "blob:")) for u in asked), f"nessuna richiesta ad altri siti {[u for u in asked if not u.startswith(home)][:3] or ''}")

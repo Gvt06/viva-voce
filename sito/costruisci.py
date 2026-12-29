@@ -118,10 +118,10 @@ def pages(app: Path) -> None:
 
 
 def front(out: Path) -> None:
-    """La pagina di ingresso (/), la privacy e le licenze. I pulsanti scaricano sempre l'ultima versione: il nome dei file non cambia (costruisci.yml)."""
+    """La pagina di ingresso (/), la privacy, le condizioni d'uso, le licenze e la 404. I pulsanti scaricano sempre l'ultima versione: il nome dei file non cambia (costruisci.yml)."""
     shutil.copytree(HERE / "ingresso", out, dirs_exist_ok=True)
     words = {"__VV_REPO__": f"https://github.com/{GITHUB}", "__VV_DOWNLOAD__": f"{RELEASES}latest/download/{NOME.replace(' ', '.')}."}
-    for f in (out / "index.html", out / "privacy" / "index.html", out / "licenze" / "index.html"):
+    for f in [out / "index.html", out / "404.html", *(out / n / "index.html" for n in ("privacy", "condizioni", "licenze"))]:
         text = fill(f.read_text("utf-8"))
         for k, v in words.items():
             text = text.replace(k, v)
