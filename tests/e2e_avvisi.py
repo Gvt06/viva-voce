@@ -17,6 +17,8 @@ import fake_openai
 import ui
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from vv.nome import NOME  # noqa: E402
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 TMP = Path(tempfile.mkdtemp(prefix="vv-e2e-avvisi-"))
 KEY, PORT = "sk-or-v1-finta-abcdef0123456789", 8848
@@ -203,6 +205,10 @@ def written(page):
         told(page, f"verbale {sid}", act)
         ok(page.is_visible(f"#v-report .wine >> text={VOTE}"), "verbale: vicino al voto c'è scritto che lo ha dato un'AI")
     clear(page, "#v-report .known", "avviso nel verbale")
+    page.click("#v-report [data-act=repCopy]")
+    page.wait_for_selector("#note:has-text('Verbale copiato')")
+    copied = page.evaluate("navigator.clipboard.readText()").splitlines()
+    ok(copied[0].startswith("Verbale") and copied[-1] == f"Testo generato con un'AI da {NOME}.", f"verbale copiato: l'ultima riga dice chi l'ha scritto {copied[-1]!r}")
     req("PUT", "api/settings", {"openrouterKey": ""})
     page.goto(isola.door(URL))
     ui.home(page)
@@ -233,7 +239,7 @@ try:
     orr["wait"] = 0.4  # il tempo di guardare la schermata prima della domanda
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        page = b.new_context(viewport={"width": 375, "height": 812}, has_touch=True).new_page()
+        page = b.new_context(viewport={"width": 375, "height": 812}, has_touch=True, permissions=["clipboard-read", "clipboard-write"]).new_page()
         page.set_default_timeout(15000)
         page.on("pageerror", lambda e: errs.append(str(e)))
         try:

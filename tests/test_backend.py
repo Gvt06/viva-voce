@@ -306,6 +306,7 @@ try:
         pk = json.loads(z.read("pacchetto.json"))
         ok(not pk["figure"] and not any(n.startswith("figure/") for n in z.namelist()) and not any(a["figures"] for a in pk["argomenti"]),
            "senza scelta esplicita i grafici delle slide restano fuori")
+        ok(pk["generatoConAI"] is True, "nel pacchetto c'è scritto che le domande le ha fatte un'AI")
         ok(pk["materia"]["domande_vere"] == ["Mi parli del diagramma di Wiggers", "Cos'è la legge di Frank-Starling?"],
            "le domande vere viaggiano nel pacchetto, anche senza slide")
     s, b = call("POST", "/api/import", raw=plain)

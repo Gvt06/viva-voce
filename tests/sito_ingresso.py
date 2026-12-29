@@ -5,6 +5,7 @@ import subprocess
 import urllib.request
 
 from sito_base import ROOT, browser, end, ok, seen, site, sys, until, watch
+import etichetta
 from vv.nome import NOME
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
@@ -29,6 +30,7 @@ def files(home, out):
     asks = [(q, len(re.findall(r"^\s+\['", block, re.M))) for q, block in re.findall(r"\{id: '(\w+)'(.+?)\n    \]\}", (out / "domande.js").read_text("utf-8"), re.S)]
     mute = [n for n in ["bene", *(q for q, _ in asks), *(f"{q}-{i + 1}" for q, n in asks for i in range(n))] if not (out / "audio" / f"{n}.mp3").is_file()]
     ok(len(asks) == 3 and sum(n for _, n in asks) == 13 and not mute, f"ogni domanda e ogni insistenza del docente ha la sua voce {mute or ''}")
+    ok(all(etichetta.SAYS.encode() in etichetta.split(f.read_bytes())[0] for f in (out / "audio").glob("*.mp3")), "nei file audio c'è scritto che la voce è sintetica (python sito/etichetta.py)")
     published = (ROOT / ".github/workflows/costruisci.yml").read_text("utf-8")
     links = re.findall(r'href="(https://github\.com/[^"]+/releases/latest/download/([^"]+))"', pages[""])
     names = [f"{NOME} {x}" for x in ("Setup.exe", "Mac Apple Silicon.dmg", "Mac Intel.dmg")]

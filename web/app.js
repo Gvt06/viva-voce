@@ -3474,6 +3474,7 @@ async function copyReport(d) {
   if (r.args.length) { L.push('Argomenti:'); r.args.forEach(a => { L.push(`- ${a.title}: ${a.score}%${a.comment ? '. ' + a.comment : ''}`); a.gaps.forEach(g => L.push(`  · da ripassare: ${g}`)); }); L.push(''); }
   const sec = (t, xs) => { if (xs.length) { L.push(t + ':'); xs.forEach(x => L.push('- ' + x)); L.push(''); } };
   sec('Punti di forza', r.forza); sec('Da ripassare', r.ripasso); sec('Come esporre meglio', r.espo); sec('Domande per esercitarti', r.domande);
+  L.push(`Testo generato con un'AI da ${NAME}.`);
   const text = L.join('\n').trim();
   try { await navigator.clipboard.writeText(text); note('Verbale copiato.'); }
   catch { openModal(`<h2 id="m-title">Copia il verbale</h2><label class="sr" for="cp">Verbale</label><textarea id="cp" rows="14" readonly>${esc(text)}</textarea><div class="row end"><button class="btn pri" type="button" data-act="close">Chiudi</button></div>`); $('#cp').select(); }

@@ -331,7 +331,7 @@ class App:
         places = self.arrange()["places"]
         fkey = {f["id"]: f"f{k + 1}" for k, f in enumerate(figs)}
         pack = {
-            "formato": PACK_FORMAT, "versione": 1, "app": VERSION,
+            "formato": PACK_FORMAT, "versione": 1, "app": VERSION, "generatoConAI": True,
             "materia": {**{k: subj.get(k, "") for k in ("name", "notes", "style")}, "domande_vere": real},
             "collegamenti": _links_out(subj, real, tpos),  # facoltativo: le versioni prima della 1.5.4 lo ignorano
             # lezioni: facoltative come sopra, le versioni prima della 1.7.0 non le guardano
