@@ -11,7 +11,7 @@ La 1.8.0 è pubblicata (29 dicembre). Questo lavoro sta sul ramo `lavoro-in-cors
 | 5 | Caricamento, età, aiuto; le pagine anche nel programma | fatta |
 | 6 | «Arrivi da Astra AI?» solo con fatti verificabili; `SECURITY.md` | fatta |
 | 7 | Un collaudo tiene d'accordo Privacy e codice | fatta |
-| 8 | Suite completa, schermate, rilettura di un agente, prova su GitHub | in corso |
+| 8 | Suite completa, schermate, rilettura di un agente, prova su GitHub | sul PC fatta: 44 collaudi e il sito in tre browser; su GitHub in corso |
 
 **Da vedere con Gaetano**
 

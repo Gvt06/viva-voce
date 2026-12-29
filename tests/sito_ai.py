@@ -62,7 +62,7 @@ def keys(page, url, bad):
     page.goto(url)
     ready(page)
     home = page.inner_text("#v-home")
-    ok("Su cosa la interrogo?" in home and not any(w in home for w in ("AI", "OpenRouter", "Groq", "ChatGPT", "Claude")), f"la prima schermata non parla di AI: si comincia dalle slide ({home[:90]!r})")
+    ok("Su cosa la interrogo?" in home and home.count("AI") == home.count("Un'AI ti interroga a voce.") == 1 and not any(w in home for w in ("OpenRouter", "Groq", "ChatGPT", "Claude")), f"la prima schermata dice che interroga un'AI, ma non ne fa collegare una: si comincia dalle slide ({home[:90]!r})")
     topics(page)
     page.reload(); ready(page)
     page.click("#v-home [data-act=first]")
