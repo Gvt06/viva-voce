@@ -47,6 +47,18 @@ Richiesta di Gaetano, dopo aver provato il sito come uno studente che arriva dal
 - «Interrogami su questa», con una domanda d'esame sola, è un allenamento: con una risposta il voto non ci sarebbe.
 - Una copia con un'interrogazione a metà danneggiata si rifiuta prima di scrivere qualunque cosa (`HALF` in `vv/copia.py`).
 
+### Revisione di sicurezza di tutto il progetto (29 dicembre 2026)
+
+Richiesta di Gaetano: programma, file, AI, sito, scaricamenti, GitHub e privacy. Chi potrebbe fare danni e come, e che cosa lo ferma: `PIANO.md`, «Tappa 4».
+
+- La finestra del programma si apre con un codice che vale una volta; un secondo avvio riconosce solo il proprio programma.
+- File, pacchetti e copie si leggono con le stesse regole e gli stessi limiti. Un pacchetto o una copia entra tutto o niente.
+- Appunti, schede e risposte arrivano all'AI come materiale. Il voto finale segue i punteggi delle risposte.
+- Sito: «Cancella tutto» in «I tuoi dati», per chi usa un computer non suo.
+- La voce di Sara e Nicola è la stessa, presa da indirizzi che non cambiano contenuto (395 MB invece di 375): stessi modello e voci, stessi dati di pronuncia dell'italiano, controllati file per file.
+- Installatori con Python 3.14 (prima 3.12) e librerie a impronta fissa. Le azioni di GitHub sono fissate a un commit.
+- La pagina Privacy e l'app dicono chi trascrive la voce, da dove si scarica e che cosa resta.
+
 ## Versione 1.7.0 (25 dicembre 2026)
 
 Richiesta di Gaetano: tanti PDF, o uno molto grosso, per ogni materia, senza un elenco infinito da scorrere.
