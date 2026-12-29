@@ -204,7 +204,7 @@ try:
         asked = {q for q in REAL if (state()["subjects"][0]["realLinks"].get(" ".join(re.sub(r"[^\w]+", " ", q.lower()).split())) or {}).get("asked")}
         ok(asked == set(first[:3]), f"only the questions really asked count as done ({asked})")
         page.click("#v-home [data-act=resumeDrop]")
-        page.click("#a-yes")
+        page.click("#a-yes"); page.wait_for_selector("#v-home [data-act=resumeDrop]", state="detached")
         apri()
         page.click("#sj-top [data-act=custom]")
         ui.picks(page, "tops"); page.click("#qt-una")

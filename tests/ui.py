@@ -5,8 +5,10 @@ STEP = ".view:not([hidden]) .step"
 # Prima di alzare un limite rileggi «Semplicità» in CLAUDE.md. I numeri di prima e di dopo sono in PIANO.md.
 LIMITS = {"prima apertura": (40, 4, 1), "file letto": (55, 7, 1.1), "prepara": (15, 3, 1), "pronto": (30, 5, 1), "materie": (45, 9, 1.2), "materia": (45, 11, 1.1),
           "scegli le domande": (50, 11, 1.15), "impostazioni": (35, 6, 1), "storico": (55, 8, 1.2)}
-# quello che si vede davvero: niente testi solo per il lettore di schermo, niente parti chiuse; con una finestra aperta conta solo quella
+# quello che si vede davvero: niente testi solo per il lettore di schermo, niente parti chiuse; con una finestra aperta conta solo quella.
+# L'altezza si misura con lo stesso carattere su ogni sistema (Liberation Sans è largo come Arial): con i loro, una riga in più dipenderebbe dal computer
 COUNT = """() => {
+  document.body.style.fontFamily = 'Arial, "Liberation Sans"';
   const box = document.querySelector('#modal:not([hidden]) #m-body'), parts = box ? [box] : [document.querySelector('.top'), ...document.querySelectorAll('.view:not([hidden]), #avvisi')];
   const seen = e => e.checkVisibility({visibilityProperty: true}) && !e.closest('.sr');
   let words = 0, things = 0;
@@ -15,7 +17,9 @@ COUNT = """() => {
     while (w.nextNode()) if (seen(w.currentNode.parentElement)) words += w.currentNode.data.split(/\\s+/).filter(x => /[\\p{L}\\p{N}]/u.test(x)).length;
     things += [...p.querySelectorAll('button, a[href], input:not([type=file]), select, textarea, summary, label:has(input[type=file])')].filter(seen).length;
   }
-  return [words, things, (box || document.documentElement).scrollHeight / innerHeight];
+  const tall = (box || document.documentElement).scrollHeight / innerHeight;
+  document.body.style.fontFamily = '';
+  return [words, things, tall];
 }"""
 
 
