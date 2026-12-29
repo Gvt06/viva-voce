@@ -64,6 +64,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("domande vere collegate agli argomenti", ["e2e_collegate.py", shots]))
     steps.append(("scelta delle domande: quattro subito, poi per capitolo e argomento", ["e2e_scelta.py", shots]))
     steps.append(("le schermate non ricrescono: parole, cose da toccare, altezza", ["e2e_misure.py", shots]))
+    steps.append(("prima di cominciare si sa che il docente è un'AI, da ogni strada", ["e2e_avvisi.py", shots]))
     steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
     steps.append(("argomenti per lezione: 600 pagine, 400 schede", ["e2e_lezioni.py", shots]))
     steps.append(("tanti file, correzioni delle lezioni, pacchetto", ["e2e_tanti_file.py", shots]))

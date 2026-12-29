@@ -158,9 +158,9 @@ footer nav a{display:inline-flex;align-items:center;min-height:44px;font-weight:
 .telefono .b.primo,.dal-telefono .b.primo{width:100%}
 }
 @media(max-width:759px) and (max-height:620px){  /* i tre pulsanti stanno nella prima schermata anche su un iPhone piccolo, con le barre di Safari */
-.saluto{margin-bottom:42px}
-.saluto .onda{margin-top:4px}
-.invito nav{margin-top:14px}
+.saluto{margin-bottom:38px;padding-top:18px}
+.saluto .onda{margin-top:0;width:52%}
+.invito nav{margin-top:10px}
 .invito .primo{min-height:60px}
 }
 @media(max-width:759px){

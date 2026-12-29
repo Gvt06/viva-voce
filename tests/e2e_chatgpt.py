@@ -65,7 +65,7 @@ try:
         page.wait_for_selector("#v-home [data-step=ai]", timeout=20000)
         said = page.inner_text("#v-home")
         ok("Ho letto il suo testo" in said and "Collega l'AI gratuita" in said and "Non è andata" not in said, "the text is read: it says so, and what comes next")
-        ok(page.locator("#v-home .btn.pri").count() == 1 and page.locator("#v-home .btn.pri").get_attribute("data-act") == "connectOr" and "ChatGPT Plus o Pro, o Claude Pro" in said
+        ok(page.locator("#v-home .btn.pri").count() == 1 and page.locator("#v-home .btn.pri").get_attribute("data-act") == "connectOr" and "ChatGPT Plus o Claude Pro" in said
            and page.inner_text("#v-home [data-act=connectGpt]") == "Continue with ChatGPT", "one big button, the free AI; below, who already has a plan: ChatGPT with the official label, and Claude")
         page.screenshot(path=str(OUT / "c1-primo-avvio.png"), full_page=True)
 

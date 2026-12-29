@@ -83,7 +83,7 @@ HEAD = f"""<link rel="stylesheet" href="style.css">
 <meta name="apple-mobile-web-app-title" content="{html.escape(NOME)}">
 <meta name="theme-color" content="#fff8f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#150b24" media="(prefers-color-scheme: dark)">
-<meta name="description" content="Il docente ti interroga a voce sulle tue slide e sbobine. Gratis, senza installare.">"""
+<meta name="description" content="Un docente AI ti interroga a voce sulle tue slide e sbobine. Gratis, senza installare.">"""
 OURS = ("db.js", "ponte.js", "voce.js", "pagina.js")
 SCRIPTS = "\n".join(f'<script src="{n}"></script>' for n in (*OURS, "app.js"))
 

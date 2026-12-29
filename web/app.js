@@ -25,13 +25,13 @@ const figUrl = f => 'figure/' + encodeURIComponent(f.file);
 /* ================================================================ configurazione */
 const DEF = {tts: true, voice: '', rate: 1, autoSend: true, tier: 'quick', provider: 'auto'};
 const MODES = {
-  esame: {name: 'Esame', sub: 'Come il giorno vero, con il voto', n: 4, follow: 2, model: false, min: 3,
+  esame: {name: 'Esame', sub: 'Con il voto', n: 4, follow: 2, model: false, min: 3,
     rules: "SIMULAZIONE D'ESAME REALE. Non dare feedback espliciti, non spiegare, non dire se una risposta è giusta o sbagliata: al massimo reazioni brevi e neutre (\"Va bene\", \"Mm, e poi?\", \"D'accordo, andiamo avanti\").",
     idk: 'puoi dare un piccolo indizio una sola volta; se ancora non sa, passa oltre.'},
   allenamento: {name: 'Allenamento', sub: 'Ti aiuta dopo ogni risposta', n: 4, follow: 2, model: true, min: 4,
     rules: 'ALLENAMENTO GUIDATO. Dopo ogni risposta, nella parte DOCENTE fai prima un commento a voce di una o due frasi (cosa andava bene, cosa mancava o era sbagliato), poi la domanda successiva. Se il punteggio è sotto 6 non andare avanti: rifai la domanda sul punto mancante formulandola in un altro modo, al massimo due volte, poi passa oltre.',
     idk: 'spiega in due frasi il concetto chiave e rifai la domanda in forma più semplice.'},
-  flash: {name: 'Domande flash', sub: 'Brevi, una dopo l’altra', n: 12, follow: 0, model: true, min: 0.5,
+  flash: {name: 'Domande flash', sub: 'Brevi, di fila', n: 12, follow: 0, model: true, min: 0.5,
     rules: "DOMANDE FLASH. Fai domande brevi e precise (definizioni, classificazioni, caratteristiche, nomi, valori, lettura di un grafico) a cui si risponde in una o due frasi, una per punto chiave, senza approfondimenti: ogni domanda è una domanda principale. Dopo ogni risposta, nella parte DOCENTE di' solo \"Giusto\", \"Quasi\" o \"No\", la risposta corretta in una frase se serve, poi la domanda successiva.",
     idk: "di' la risposta corretta in una frase e passa alla domanda successiva."},
   lacune: {name: 'Ripasso lacune', sub: 'I punti che hai sbagliato o saltato', n: 4, follow: 2, model: true, min: 4,
@@ -1568,7 +1568,7 @@ function fitTurns(turns) {
 function askOpen(o) {
   const live = o === S.sess;
   return new Promise(res => {
-    openModal(`<h2 id="m-title">Hai un'interrogazione a metà</h2><p>${esc(o.subjectName)} · ${esc(MODES[o.cfg?.mode]?.name || '')} · ${given(o)}. Se ne inizi una nuova, quella si perde e le risposte non vengono valutate.</p>
+    openModal(`<h2 id="m-title">Hai un'interrogazione a metà</h2><p>${esc(o.subjectName)} · ${esc(MODES[o.cfg?.mode]?.name || '')} · ${given(o)}. Se ne inizi una nuova, quella si perde e le risposte non vengono valutate.</p>${AI_SAYS}
       <div class="row end"><button class="btn" type="button" id="o-new">Inizia una nuova</button><button class="btn pri" type="button" id="o-old">${live ? 'Torna a quella' : 'Riprendi quella'}</button></div>`);
     modalEnd = () => res('');  // Escape: non cambia niente
     $('#o-new').onclick = () => { modalEnd = null; closeModal(); res('new'); };
@@ -2004,7 +2004,7 @@ function closeModal(force) {
 function micCheck(then) {
   openModal(`<h2 id="m-title">Proviamo il microfono</h2>
   <p>Premi «Prova» e di' subito una frase, per esempio «Il cuore ha quattro camere».</p>
-  ${dictOn() ? `<p class="small mute">${HEARD}</p>` : ''}
+  ${dictOn() ? `<p class="small mute">${HEARD}</p>` : ''}${then ? AI_SAYS : ''}
   <span class="lvl big" id="mc-lvl" aria-hidden="true"><i id="mc-level"></i></span>
   <p class="mc-out" id="mc-out" aria-live="polite"></p>
   <div class="row end"><button class="btn" type="button" id="mc-skip">${then ? 'Salta' : 'Chiudi'}</button><button class="btn pri" type="button" id="mc-try">Prova</button><button class="btn pri" type="button" id="mc-go" hidden>${then ? 'Inizia l\'interrogazione' : 'Fatto'}</button></div>`);
@@ -2592,7 +2592,7 @@ async function modalSettings(pane = '', free = false) {
 const inSettings = () => $('#m-title')?.dataset.set !== undefined;
 
 /* ================================================================ collegare un'AI, dal punto in cui serve */
-const SUB_BTNS = `<div class="subs"><p>Hai già ChatGPT Plus o Pro, o Claude Pro?</p><div class="row"><button class="btn" type="button" data-act="connectGpt">${GPT_BTN}</button><button class="btn" type="button" data-act="connectClaude">Collega Claude</button></div></div>`;
+const SUB_BTNS = `<div class="subs"><p>Hai ChatGPT Plus o Claude Pro?</p><div class="row"><button class="btn" type="button" data-act="connectGpt">${GPT_BTN}</button><button class="btn" type="button" data-act="connectClaude">Collega Claude</button></div></div>`;
 /* Il passo che manca: uguale nella pagina e nella finestra. */
 const OR_CALM = `Non paghi niente: lascia il resto com'è.${SITE ? '' : ` Se leggi «127.0.0.1», è ${NAME}.`}`;
 function aiStep() {
@@ -2600,7 +2600,7 @@ function aiStep() {
   const or = orCard();
   if (or?.login === 'waiting') return {text: `<b>Nel browser premi la G di Google, poi «Authorize».</b> ${OR_CALM} Qui riparto da solo.`, bar: progBar('Aspetto che autorizzi'),
     more: `<a class="btn line" id="or-reopen" href="${esc(or.loginUrl || '')}" target="_blank" rel="noopener">Riapri la pagina</a>`, links: [['Incolla una chiave', 'orKey']]};
-  return {text: `<b>Collega l'AI gratuita</b> che fa le domande${SITE ? `. Nel suo sito, in inglese, ${PHONE ? 'tocca' : 'premi'} la G di Google, poi «Authorize». Non devi compilare altro: torni subito qui.` : ': nel browser premi la G di Google, poi «Authorize» e nient\'altro.'}`,
+  return {text: `<b>Collega l'AI gratuita</b> che fa le domande${SITE ? `. Nel suo sito, in inglese, ${PHONE ? 'tocca' : 'premi'} la G di Google, poi «Authorize». Non devi compilare altro: torni subito qui.` : ': nel browser premi la G di Google, poi «Authorize».'}`,
     go: ['Collega gratis', 'Si apre OpenRouter', 'connectOr'], more: SITE ? '' : SUB_BTNS, links: [['Altre AI', 'freeAI']]};
 }
 /* Per quello che lo studente ha chiesto serve un'AI, e non c'è ancora. then: da dove si riparte, un'interrogazione (cfg) o un'azione {act, id}. */
@@ -2623,11 +2623,13 @@ function aiDone(k) {
   S.quickAI = false;
   if (cfg?.act) { ACT[cfg.act](null, cfg.id); return; }
   if (!S.subjects.has(cfg?.subjectId)) { if (!onStep() || !(S.job || queueOf()[0] || listed())) note(`${AI_NAMES[k]}: collegata.`); return; }
-  openModal(`<h2 id="m-title">Collegata. Cominciamo?</h2><p>${esc(S.subjects.get(cfg.subjectId).name)}, ${(MODES[cfg.mode] || MODES.esame).name.toLowerCase()}.</p><div class="row end"><button class="btn" type="button" data-act="close">Non ora</button><button class="btn pri" type="button" id="r-go">Inizia l'interrogazione</button></div>`);
+  openModal(`<h2 id="m-title">Collegata. Cominciamo?</h2><p>${esc(S.subjects.get(cfg.subjectId).name)}, ${(MODES[cfg.mode] || MODES.esame).name.toLowerCase()}.</p>${AI_SAYS}<div class="row end"><button class="btn" type="button" data-act="close">Non ora</button><button class="btn pri" type="button" id="r-go">Inizia l'interrogazione</button></div>`);
   $('#r-go').onclick = () => { closeModal(true); startSession(cfg); }; $('#r-go').focus();
 }
 
 /* ================================================================ la prossima cosa da fare */
+/* Va detto prima di cominciare, in ogni punto da cui si comincia (articolo 50 della legge europea sull'AI): lo controlla tests/e2e_avvisi.py. */
+const AI_SAYS = '<p class="known">Il docente è un\'AI e può sbagliare.</p>', STARTS = ['first', 'quick', 'resume'];
 const link = (label, act, data = '') => `<button class="linkbtn" type="button" data-act="${act}"${data}>${label}</button>`;
 const big = (label, sub, act, data = '') => `<button class="btn pri big" type="button" data-act="${act}"${data}><span>${label}</span>${sub ? ` <small>${sub}</small>` : ''}</button>`;
 const item = (label, sub, act, data = '', ok) => `<button class="item" type="button" data-act="${act}"${data}><span><b>${label}</b>${sub ? ` <small${ok ? ' class="ok-t"' : ''}>${sub}</small>` : ''}</span></button>`;
@@ -2637,7 +2639,7 @@ const progBar = (label, pct) => pct == null ? `<div class="busybar" role="progre
   : `<div class="pbar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span style="width:${Math.round(pct)}%"></span></div>`;
 const partPct = j => j.i > 0 && j.n > 1 ? j.i * 100 / j.n : null;
 const timeTxt = min => { min = Math.max(1, Math.round(min)); return min < 60 ? plural(min, 'minuto', 'minuti') : `${plural(Math.floor(min / 60), 'ora', 'ore')}${min % 60 >= 5 ? ` e ${min % 60} minuti` : ''}`; };
-const QUICK_SUB = `${MODES.esame.n} domande con il voto, circa ${timeTxt(MODES.esame.n * MODES.esame.min)}`, TRIAL = 2;
+const QUICK_SUB = `${MODES.esame.n} domande con voto, circa ${timeTxt(MODES.esame.n * MODES.esame.min)}`, TRIAL = 2;
 /* Una cosa per volta: a che punto è la materia sid. {k, say: che cosa dice il docente, text, bar, html, go: il solo pulsante corallo [nome, sotto, azione, dati],
    more: altri modi di fare la stessa cosa, links: [[nome, azione, dati]], need: aspetta lo studente}. Riempie la schermata (stepHTML) finché non ci sono
    argomenti; dopo è una riga sopra l'elenco (lineHTML). «Più tardi» toglie dalla home quel passo, non i seguenti. */
@@ -2666,9 +2668,9 @@ function stepOf(sid) {
   if (wait || left) return {k: 'go', need: true, say: read, text: `${held ? plural(s.todo.length, 'argomento', 'argomenti') + ': p' : 'P'}reparo le domande?`, go: ['Prepara le domande', 'Circa un minuto', 'prepare', id], links: [...drop, later]};
   return null;
 }
-const fileStep = sid => ({k: 'empty', drop: true, sid, say: 'Su cosa la interrogo?', text: 'Scegli le tue slide: il docente fa le domande e tu rispondi a voce.',
+const fileStep = sid => ({k: 'empty', drop: true, sid, say: 'Su cosa la interrogo?', text: "Un'AI ti interroga a voce.",
   more: `<label class="btn pri big"><input type="file" id="h-files" multiple accept="${ACCEPT}"><span>Scegli slide e sbobine</span> <small>PDF, Word, foto o testo</small></label>`, links: [['Non ho i file', 'noFiles', idOf(sid)]]});
-const cmdHTML = st => `${st.go ? big(...st.go) : ''}${st.more || ''}${st.links?.length ? `<p class="links">${st.links.map(x => link(...x)).join('')}</p>` : ''}`;
+const cmdHTML = st => `${STARTS.includes(st.go?.[2]) ? AI_SAYS : ''}${st.go ? big(...st.go) : ''}${st.more || ''}${st.links?.length ? `<p class="links">${st.links.map(x => link(...x)).join('')}</p>` : ''}`;
 /* top: quello che sta sopra (indietro, «Altro»); foot: una riga piccola in fondo; small: nella home, con le materie sotto */
 const stepHTML = (st, {top = '', foot = '', small = false} = {}) => `<section class="band wine step${small ? ' small' : ''}"${st.drop ? ` id="h-drop"${idOf(st.sid)}` : ''} data-step="${st.k}"><div class="wrap">${top}
   <div class="say"><h1 tabindex="-1">${st.say}</h1>${small ? '' : WAVE}${st.drop && !S.subjects.size ? STAMP : ''}</div>
@@ -2817,7 +2819,7 @@ function nextStep(subs) {
   if (!ready.length) { const x = at[0]?.[1] || stepOf(subs[subs.length - 1].id); return at.length ? x : {...x, links: (x.links || []).filter(l => l[1] !== 'later')}; }
   const rank = s => { const x = subjStats(s.id), due = examPast(s) ? 0 : x.due; return [due ? 0 : 1, x.exam ? x.exam.days : 1e4, -due, -last(s)]; };
   const [s] = ready.map(s => [s, rank(s)]).sort(([, a], [, b]) => a.map((v, i) => v - b[i]).find(Boolean) || 0)[0], ts = topicsOf(s.id), due = !examPast(s) && ts.some(isDue), more = examLine(s);
-  return {k: 'next', say: `${due ? 'Ripassiamo' : ts.some(t => t.attempts) ? 'Continuiamo con' : 'Cominciamo con'} ${esc(s.name)}?`, text: `${countLine(ts, s)}${due ? ' oggi' : ''}.${more ? ' ' + more : ''}`,
+  return {k: 'next', say: `${due ? 'Ripassiamo' : ts.some(t => t.attempts) ? 'Continuiamo con' : 'Cominciamo con'} ${esc(s.name)}?`, text: more,
     go: ['Interrogami', QUICK_SUB, 'quick', idOf(s.id)], links: [['Scegli tu le domande', 'custom', idOf(s.id)]]};
 }
 function renderHome() {
@@ -3005,7 +3007,7 @@ function realBox(s) {
     ${busy ? '<div class="prog"><p class="small" role="status">Collego le domande agli argomenti…</p><div class="busybar" role="progressbar" aria-label="Collego le domande agli argomenti"></div></div>' : ''}
     ${off && !soon ? `<details class="rq-loose"${S.looseOpen ? ' open' : ''}><summary>In attesa di una lezione (${st.loose.length})</summary><p class="small mute">Nessun argomento caricato finora ne parla. Quando aggiungi la lezione giusta si collegano da sole; fino ad allora non escono in Esame. Se un argomento c'è già, collegale tu.</p><ul>${st.loose.map((q, k) => `<li><span>${esc(q)}</span>${tops.length ? `<button class="btn sm" type="button" data-act="looseHand" data-n="${k}" data-k="${esc(realKey(q))}" aria-label="Collega a mano «${esc(q)}»">Collega a mano</button>` : ''}</li>`).join('')}</ul>
       <p class="small">${tops.length ? 'Hai già caricato tutte le lezioni?' : 'Vuoi iniziare prima delle lezioni?'} <button class="linkbtn" type="button" data-act="looseSheets">Prepara questi argomenti dai manuali</button></p></details>` : ''}
-    <div class="row">${on ? '<button class="btn pri" type="button" data-act="realQuiz">Interrogami su ' + (on === 1 ? 'questa' : 'queste') + '</button>' : ''}<button class="btn${on ? '' : ' pri'}" type="button" data-act="realOpen">Aggiungi domande</button>${n ? `<button class="btn" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn" type="button" data-act="realCopy">Copia (${n})</button>` : ''}</div></section>`;
+    ${on ? AI_SAYS : ''}<div class="row">${on ? '<button class="btn pri" type="button" data-act="realQuiz">Interrogami su ' + (on === 1 ? 'questa' : 'queste') + '</button>' : ''}<button class="btn${on ? '' : ' pri'}" type="button" data-act="realOpen">Aggiungi domande</button>${n ? `<button class="btn" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn" type="button" data-act="realCopy">Copia (${n})</button>` : ''}</div></section>`;
 }
 function modalRealAdd() {
   const s = S.subjects.get(S.subj); if (!s) return;
@@ -3066,8 +3068,8 @@ function moreHTML(s, btn) {
 function topHTML(s, all) {
   const due = !examPast(s) && all.some(isDue), exam = examPast(s) ? `L'esame era il ${fdate(new Date(s.exam + 'T12:00').getTime())}: i ripassi sono in pausa. ${link('Nuova data', 'examAgain', idOf(s.id))}` : examLine(s);
   return `${backTo('Materie', 'home')}<h1 tabindex="-1">${esc(s.name)}</h1>
-    <p class="cnt">${countLine(all, s)}${due ? ' oggi' : ''}</p>${exam ? `<p class="small exam">${exam}</p>` : ''}
-    ${all.length ? big('Interrogami', QUICK_SUB, 'quick', idOf(s.id)) + `<button class="btn line wide" type="button" data-act="custom"${idOf(s.id)}>Scegli tu le domande</button>` : ''}`;
+    <p class="cnt">${due ? `${all.filter(isDue).length} da ripassare oggi` : countLine(all, s)}</p>${exam ? `<p class="small exam">${exam}</p>` : ''}
+    ${all.length ? AI_SAYS + big('Interrogami', QUICK_SUB, 'quick', idOf(s.id)) + `<button class="btn line wide" type="button" data-act="custom"${idOf(s.id)}>Scegli tu le domande</button>` : ''}`;
 }
 /* Il materiale. Con tanti file si vedono solo quello che si prepara e quelli che aspettano te: gli altri sono raccolti in una riga. */
 function matsHTML(s, all) {
@@ -3122,7 +3124,7 @@ function secHTML(s, g, i, all, les, full) {  // full: con quanti ne sono rimasti
   const k = esc(g.key), n = g.ts.length, own = !les && s.groups?.[g.all[0].id], {mastery} = tally(g.all);
   return `<section class="sec"><h2><button class="gt" type="button" data-act="sec" data-k="${k}" aria-expanded="${g.open}"><span><b>${esc(g.name)}</b>${g.file ? ` <small class="gf">${esc(g.file)}</small>` : ''}
       <small>${full && n < g.all.length ? `${n} di ` : ''}${countLine(g.all, s)}</small></span>${full && g.all.some(t => t.attempts) ? `${barHTML(mastery)}<span class="pc">${mastery}%</span>` : ''}</button></h2>
-    ${g.open ? `<div class="gb"><div class="row"><button class="btn sm" type="button" data-act="quickSec" data-k="${k}">Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>${own ? `<button class="linkbtn" type="button" id="gn-${i}" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>${topRows(g.ts, all, les)}</div>` : ''}</section>`;
+    ${g.open ? `<div class="gb"><div class="row"><button class="btn sm" type="button" data-act="quickSec" data-k="${k}">Interrogami su quest${g.mat ? 'a lezione' : 'i'}</button>${own ? `<button class="linkbtn" type="button" id="gn-${i}" data-act="grpName" data-id="${i}" data-k="${k}" aria-label="Rinomina ${k}">Rinomina</button>` : ''}</div>${AI_SAYS}${topRows(g.ts, all, les)}</div>` : ''}</section>`;
 }
 /* Di tutti i giorni: le sezioni chiuse; se gli argomenti sono pochi, direttamente loro. */
 function dayHTML(s, all) {
@@ -3142,7 +3144,7 @@ function sheetHTML(t, all, les) {
       <button class="th" type="button" data-act="toggle"${id} aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${[esc(status(t)), figs.length && plural(figs.length, 'grafico', 'grafici'), t.gaps?.length && plural(t.gaps.length, 'lacuna', 'lacune'), esc(also)].filter(Boolean).join(', ')}</small></span>${t.attempts ? `${barHTML(t.mastery)}<span class="pc">${t.mastery || 0}%</span>` : ''}</button>
       ${open ? `<div class="tb">
         <div class="row"><button class="btn sm" type="button" data-act="one"${id}>Interrogami su questo, senza voto</button><button class="btn sm" type="button" data-act="explain"${id}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button>
-          <details class="more"><summary class="btn sm" aria-label="Altro per ${esc(t.title)}">Altro</summary><div class="menu">${!les && all.length >= GROUP_MIN ? `<button type="button" data-act="grpMove"${id}>Sposta in un altro capitolo</button>` : ''}<button type="button" data-act="delTop"${id}>Elimina l'argomento</button></div></details></div>
+          <details class="more"><summary class="btn sm" aria-label="Altro per ${esc(t.title)}">Altro</summary><div class="menu">${!les && all.length >= GROUP_MIN ? `<button type="button" data-act="grpMove"${id}>Sposta in un altro capitolo</button>` : ''}<button type="button" data-act="delTop"${id}>Elimina l'argomento</button></div></details></div>${AI_SAYS}
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
         ${figs.length ? `<div><h3>Grafici</h3>${figGrid(figs)}</div>` : ''}
         ${t.gaps?.length ? `<div><h3>Lacune dall'ultima interrogazione</h3><ul class="gaps">${t.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
@@ -3220,7 +3222,7 @@ function sumHTML(c, b) {
   const base = c.mode === 'flash' ? chosenRows(c, b).length && c.n : c.qty === 'rec' ? makePlan(realCfg(c, b)).length : planOf(c, b).length, n = base + (base && c.mode === 'esame' && c.free ? 1 : 0), min = n * MODES[c.mode].min;
   const tip = !base ? 'Spunta almeno una domanda.' : c.mode === 'esame' && n < MIN_GRADED ? `Per avere il voto servono almeno ${MIN_GRADED} domande: aggiungi un altro argomento.`
     : min > 75 ? 'È lunga: puoi fermarti quando vuoi e riprenderla, oppure finire prima e avere il verbale.' : '';
-  return `${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}<p class="su-big"><b id="su-n">${n}</b> ${n === 1 ? 'domanda' : 'domande'}${n ? `<small>circa ${timeTxt(min)}</small>` : ''}</p>
+  return `${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}<p class="su-big"><b id="su-n">${n}</b> ${n === 1 ? 'domanda' : 'domande'}${n ? `<small>circa ${timeTxt(min)}</small>` : ''}</p>${AI_SAYS}
     <button class="btn pri go" type="button" id="su-go" data-act="start"${base ? '' : ' disabled aria-describedby="su-tip"'}>Inizia</button>`;
 }
 /* Che cosa c'è adesso, scritto accanto al nome di ogni voce. */
@@ -3255,7 +3257,7 @@ function renderSetup(force) {
     : `Una ${thing} a caso per ogni ${c.qty === 'gruppo' ? grp : 'argomento'}${b.gaps ? '' : ', prima quelle mai fatte'}.`;
   const seg = (label, act, cur, xs) => `<div class="seg2" role="group" aria-label="${label}">${xs.map(([k, v, id]) => `<button type="button" id="${id}" data-act="${act}" data-k="${k}" aria-pressed="${String(cur) === String(k)}">${v}</button>`).join('')}</div>`;
   const pick = (k, name, val, body) => `<details class="pick" data-pick="${k}"${c.picks[k] ? ' open' : ''}><summary><b>${name}</b> <span id="pv-${k}">${val}</span></summary><div class="pb">${body}</div></details>`;
-  const sub = k => k !== 'lacune' ? esc(MODES[k].sub) : gaps ? `${plural(gaps, ...NTOP)} da riprendere` : 'Per ora niente da riprendere';
+  const sub = k => k !== 'lacune' ? esc(MODES[k].sub) : gaps ? `${plural(gaps, ...NTOP)} da riprendere` : 'Niente da riprendere';
   steady(el, () => { el.innerHTML = `<section class="band"><div class="wrap setup"><div>
     ${backTo(s.name, 'open', idOf(s.id))}<h1 tabindex="-1">Come vuoi farla?</h1>
     <div class="modes" role="group" aria-label="Modalità">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="mode" id="md-${k}" data-act="mode" data-k="${k}" aria-pressed="${c.mode === k}"${k === 'lacune' && !gaps ? ' disabled' : ''}><b>${esc(v.name)}</b> <span>${sub(k)}</span></button>`).join('')}</div>
@@ -3376,12 +3378,12 @@ function renderReport() {
     <div>${S.repUp ? backTo('Storico e progressi', 'hist') : S.subjects.has(d.subjectId) ? backTo(d.subjectName, 'open', idOf(d.subjectId)) : backTo('Materie', 'home')}
     <h1 tabindex="-1">${title}</h1>
     <p class="small">${esc(d.subjectName)}, ${esc(m.name.toLowerCase())}, ${fdate(d.at)}, ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')}, ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
-    ${why}${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
+    ${hasGrade ? "<p class=\"known\">Voto dato da un'AI: è indicativo.</p>" : ''}${why}${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
     ${hasGrade && d.report2 ? (farApart(r, d.report2)
       ? `<p class="appeal" tabindex="-1" role="status"><b>Due correzioni diverse.</b> Prima correzione: ${esc(bandOf(r))}. Seconda correzione, fatta da capo: ${esc(bandOf(d.report2))}. Tienile presenti entrambe; la padronanza degli argomenti resta quella della prima.</p>${d.report2.giudizio ? `<p class="small">Seconda correzione: ${esc(d.report2.giudizio)}</p>` : ''}`
       : `<p class="appeal" tabindex="-1" role="status">Seconda correzione, fatta da capo: ${esc(bandOf(d.report2))}, in linea con la prima.</p>`) : ''}
     ${nextLine}
-    <div class="sf">${lac.length ? big('Ripassa subito le lacune', plural(Math.min(lac.length, 5), ...NTOP), 'repGaps') : S.subjects.has(d.subjectId) ? big("Un'altra interrogazione", QUICK_SUB, 'quick', idOf(d.subjectId)) : ''}
+    <div class="sf">${lac.length || S.subjects.has(d.subjectId) ? AI_SAYS : ''}${lac.length ? big('Ripassa subito le lacune', plural(Math.min(lac.length, 5), ...NTOP), 'repGaps') : S.subjects.has(d.subjectId) ? big("Un'altra interrogazione", QUICK_SUB, 'quick', idOf(d.subjectId)) : ''}
     <p class="links">${S.subjects.has(d.subjectId) ? link(lac.length ? 'Nuova interrogazione' : 'Scegli tu le domande', 'repNew') : ''}${link('Copia il verbale', 'repCopy')}${S.appealing === d.id ? '<span role="status">Seconda correzione in corso…</span>' : appealable(d) && !d.report2 ? link("Non sono d'accordo", 'repAppeal') : ''}</p></div></div>
   </div></section>
   ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${esc(a.score)}%</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<p class="k mid">Mancava</p><ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
@@ -3404,13 +3406,13 @@ function renderHistory() {
     ${done.length ? `<p class="kpi">${ring(avg, 84)}<span><b>Padronanza media</b><br>${done.length} di ${plural(all.length, ...NTOP)} già provati</span></p>` : ''}
     ${tr.length > 1 ? `<div class="trend" role="img" aria-label="Andamento degli ultimi voti">${tr.map(s => { const v = s.report?.voto || 0; return `<div style="height:${Math.max(4, v / 30 * 100)}%;background:${v >= 18 ? 'var(--wine)' : 'var(--hot)'}" title="${esc(s.subjectName)}, ${fdate(s.at)}"><span>${esc(s.report.lode ? '30L' : s.report.voto < 18 ? '<18' : bandOf(s.report))}</span></div>`; }).join('')}</div>` : ''}
     ${ss.length ? `<h2>Interrogazioni</h2><div class="items">${ss.map(s => item(`${esc(s.subjectName)}, ${esc((MODES[s.mode] || MODES.esame).name.toLowerCase())}${graded(s) || s.mode === 'esame' ? ` <em class="${gradeCls(s)}">${esc(gradeTxt(s))}</em>` : ''}`, `${fdate(s.at)}, ${new Date(s.at).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'})}`, 'openRep', idOf(s.id))).join('')}</div>` : ''}
-    ${worst.length ? `<h2>Da ripassare</h2><div class="items">${worst.map(t => item(esc(t.title), `${esc(S.subjects.get(t.subjectId).name)}, ${esc(status(t)[0].toLowerCase() + status(t).slice(1))}`, 'one', idOf(t.id))).join('')}</div>` : ''}`}
+    ${worst.length ? `<h2>Da ripassare</h2>${AI_SAYS}<div class="items">${worst.map(t => item(esc(t.title), `${esc(S.subjects.get(t.subjectId).name)}, ${esc(status(t)[0].toLowerCase() + status(t).slice(1))}`, 'one', idOf(t.id))).join('')}</div>` : ''}`}
   </div></section>`;
 }
 /* spiegazione con i grafici */
 function renderExplainBody(text, figCodes) {
   const box = $('#ex-body'); if (!box) return;
-  box.textContent = '';
+  box.textContent = ''; $('#ex-ai').hidden = !String(text).trim();
   let list = null;
   for (const raw of String(text).split('\n')) {
     const line = raw.trim();
@@ -3446,9 +3448,9 @@ async function openExplain(tid, regenerate) {
   $('#v-explain').innerHTML = `<section class="band"><div class="wrap ex">
     ${backTo(subj.name, 'open', idOf(subj.id))}
     <h1>${esc(t.title)}</h1>
-    <p class="small mute" id="ex-state">${t.explain && !regenerate ? 'Spiegazione salvata il ' + fdate(t.explain.at) + '.' : 'Il docente prepara la spiegazione' + (figs.length ? ' guardando i grafici' : '') + '…'}</p>
+    <p class="small mute"><span id="ex-ai" hidden>Scritta da un'AI.</span> <span id="ex-state">${t.explain && !regenerate ? 'Spiegazione salvata il ' + fdate(t.explain.at) + '.' : 'Il docente prepara la spiegazione' + (figs.length ? ' guardando i grafici' : '') + '…'}</span></p>
     <div class="ex-body" id="ex-body"></div>
-    <div class="row" style="margin-top:22px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo, senza voto</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button>${vctl('explain', 'Leggimela', 'btn', 'ex-vc')}</div>
+    <div style="margin-top:22px">${AI_SAYS}</div><div class="row" style="margin-top:10px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo, senza voto</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button>${vctl('explain', 'Leggimela', 'btn', 'ex-vc')}</div>
   </div></section>`;
   if (t.explain && !regenerate) { renderExplainBody(t.explain.text, t.explain.figCodes || figCodes); return; }
   $('#ex-regen').disabled = true;
