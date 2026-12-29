@@ -2245,12 +2245,12 @@ function modalGroup(title, cur, ts, pick) {
   };
   $('#gr-ok').onclick = save; $('#gr-name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(); } };  // altrimenti lo stesso Invio riapre la finestra
 }
-/* «Controlla»: le lezioni trovate in uno o più file. Ogni correzione si salva subito e resta anche dopo «Rianalizza». */
+/* «Controlla»: le lezioni trovate in uno o più file. Ogni correzione si salva subito e resta anche dopo «Prepara di nuovo». */
 const lessonsOf = m => m?.lessons?.list || [];
 const canCut = m => m.kind === 'pdf' && m.pages > 1 || m.kind !== 'pacchetto' && (lessonsOf(m).length > 0 || !!m.lessons?.hand);
 function modalLessons(ids) {
   openModal(`<h2 id="m-title" tabindex="-1">Lezioni</h2>
-  <p class="small mute">Puoi cambiare i nomi, unire due lezioni o farne cominciare una a un'altra pagina. Si salva da solo e resta così anche dopo «Rianalizza».</p>
+  <p class="small mute">Puoi cambiare i nomi, unire due lezioni o farne cominciare una a un'altra pagina. Si salva da solo e resta così anche dopo «Prepara di nuovo».</p>
   <div id="ls-body"></div><p class="fmsg" id="f-msg" role="status"></p>
   <div class="row end"><button class="btn pri" type="button" data-act="close">Fatto</button></div>`);
   $('#ls-body').dataset.ids = ids.join(' ');

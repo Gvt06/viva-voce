@@ -247,6 +247,8 @@ try:
         pid = next(m["id"] for m in mats("w") if m["kind"] == "pdf")
         apri("w")
         lezioni(pid)
+        named = re.findall("«(.+?)»", page.inner_text("#modal p.small"))
+        ok(named and all(page.locator(f".mat .menu button:text-is('{n}')").count() for n in named), f"the window names buttons that are really in the file's menu ({named})")
         inp = lambda i: page.locator("#ls-body input[type=text]").nth(i)
         inp(0).fill("Le basi"); inp(0).press("Tab")
         until(lambda: "Le basi" in sez("w"), "nome nuovo salvato")

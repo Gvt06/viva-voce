@@ -298,7 +298,7 @@ class App:
         return {"ready": True}
 
     def edit_lessons(self, mid: str, op: dict) -> dict:
-        """Una correzione dalla finestra «Controlla». Resta anche dopo «Rianalizza»: da qui in poi decide lo studente."""
+        """Una correzione dalla finestra «Controlla». Resta anche dopo «Prepara di nuovo»: da qui in poi decide lo studente."""
         with self.store.lock:
             mat = self.store.get("materials", mid)
             if not mat or mat.get("kind") not in ("pdf", "docx", "testo"):
