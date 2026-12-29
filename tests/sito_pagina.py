@@ -147,6 +147,17 @@ def wipe(ctx, page, url, out):
     page.goto(url)
     home(page)
     ok(not call(page, "GET", "/api/state")[1]["subjects"] and page.is_visible("#h-files, .step"), "e riaprendolo si comincia da capo")
+    call(page, "PUT", "/api/doc/subjects/s1", BASE)
+    page.reload()
+    home(page)
+    ctx.set_offline(True)
+    ui.settings(page, "dati")
+    page.click("#m-body [data-act=wipe]")
+    page.click("#a-yes")
+    until(lambda: "non resta niente" in page.inner_text("body"), "senza rete lo dice")
+    now = page.evaluate(LEFT)
+    ok(not any(now.values()) and "Fisiologia" not in page.content(), f"senza rete lo stesso, e lo dice ({page.inner_text('body')!r}, {now})")
+    ctx.set_offline(False)
 
 
 def notices(ctx, page, url, out):

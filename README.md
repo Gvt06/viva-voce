@@ -115,7 +115,7 @@ In alternativa ci sono Sara e Nicola, che si scaricano e parlano anche senza int
 
 Una materia già preparata, con i suoi argomenti, si può passare agli amici.
 
-- **Per mandarla:** apri la materia, premi «Altro» e poi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti, le domande e le domande vere degli esami; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
+- **Per mandarla:** apri la materia, premi «Altro» e poi «Esporta per gli amici». Nella cartella Download trovi un file `.vivavoce` da mandare a chi vuoi. Contiene gli argomenti, le domande, le domande vere degli esami, le tue note sul docente e i nomi dei tuoi file; i tuoi progressi e i tuoi voti no. I grafici, ritagliati dalle slide del corso, entrano solo se spunti «Includi anche i grafici»: fallo solo se hai il permesso di condividere le slide.
 - **Per riceverla:** nel Menu premi «Carica una copia o una materia» e scegli il file. Ci si può far interrogare subito, senza aspettare l'analisi e senza consumare l'AI.
 
 ## Il sito
@@ -133,10 +133,10 @@ I dati sono nella cartella `VivaVoce`, dentro la tua cartella utente. Per un bac
 
 ## Cosa esce dal computer
 
-- **All'AI che hai scelto** (Anthropic, OpenAI, Google, Groq oppure OpenRouter): i testi del materiale, le immagini dei grafici, le domande, i file con le domande d'esame che le dai da leggere (con i nomi che ci sono scritti) e le tue risposte. Ognuna li tratta secondo le sue condizioni. In ogni caso non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni fornitori possono conservarli e usarli per addestrare l'AI.
+- **Alle AI che hai collegato** (Anthropic, OpenAI, Google, Groq oppure OpenRouter; se la prima non risponde si continua con le altre): i testi del materiale, le immagini dei grafici, le domande, quello che scrivi sulla materia, i file con le domande d'esame che le dai da leggere (con i nomi che ci sono scritti) e le tue risposte. Ognuna li tratta secondo le sue condizioni. In ogni caso non caricare dati di pazienti. A OpenRouter Viva voce chiede solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni ([pagina di OpenRouter](https://openrouter.ai/google/gemma-4-31b-it:free), letta il 25 dicembre 2026). Se accendi tu «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni fornitori possono conservarli e usarli per addestrare l'AI.
 - **Al servizio di dettatura del browser**: l'audio della tua voce, che Google (Chrome), Microsoft (Edge) o Apple (Safari) trascrivono.
 - **Il testo che il docente legge ad alta voce**: a Microsoft con le voci naturali (Edge o Azure); con la voce del browser, spesso al servizio di sintesi di Google, Microsoft o Apple. Resta sul computer solo con la voce offline (Sara e Nicola).
-- **Agli amici**, solo se esporti una materia: argomenti e domande. I grafici delle slide entrano solo se lo scegli.
+- **Agli amici**, solo se esporti una materia: argomenti, domande, le tue note sul docente e i nomi dei tuoi file. I grafici delle slide entrano solo se lo scegli.
 
 Una volta al giorno il programma guarda su GitHub se c'è una versione nuova: si può spegnere nelle Impostazioni.
 

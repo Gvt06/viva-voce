@@ -41,6 +41,7 @@ ok(asked == {"pyinstaller", "pymupdf", "python-docx"} and asked <= {n for n, *_ 
 builds = [n for n, body in JOBS.items() if "PyInstaller" in body]
 ok(len(builds) == 3 and all("--require-hashes --only-binary :all: -r packaging/requirements.txt" in JOBS[n] for n in builds), f"used by {builds}")
 ok(not re.search(r"choco install innosetup(?!.*--version=\d)", MAIN), "Inno Setup has a fixed version")
+ok("setup-uv@" in MAIN and not re.search(r"setup-uv@.*\n(?! +with: \{version: \"\d)", MAIN), "uv has a fixed version")
 
 print("== Python")
 want = set(re.findall(r'PYTHON: "(\d\.\d+)"', MAIN))

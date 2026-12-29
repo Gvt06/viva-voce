@@ -82,7 +82,11 @@
       for (const r of await navigator.serviceWorker?.getRegistrations() || []) await r.unregister();
       for (const k of await caches.keys()) await caches.delete(k);
       sessionStorage.clear(); localStorage.clear();
-      location.replace('../');
+      if (navigator.onLine) location.replace('../');
+      else {
+        document.body.innerHTML = '<main class="modal" tabindex="-1"><div class="sheet"><h1>Fatto: qui non resta niente</h1><p>Sei senza rete. Puoi chiudere questa pagina.</p></div></main>';
+        document.body.firstChild.focus();
+      }
     },
     left,  // i file rimasti da leggere quando la pagina si è chiusa: [{key, path}]
     /* Mette da parte un file prima di leggerlo: se il telefono chiude la pagina, la lettura riprende. Senza spazio si legge lo stesso. */
