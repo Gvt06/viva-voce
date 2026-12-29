@@ -3294,10 +3294,10 @@ function showFig(fid) {
   box.hidden = !f;
   if (f) { $('#ss-fig-img').src = figUrl(f); $('#ss-fig-img').alt = f.title || 'Figura'; $('#ss-fig-cap').textContent = 'Guardi questa figura'; box.dataset.id = f.id; }
 }
-function setTyping(on) {
+function setTyping(on, asked) {  // asked: l'ha premuto lo studente
   $('#ss-me').classList.toggle('typing', on);
   const b = $('#ss-type'); b.textContent = on ? 'Usa il microfono' : 'Scrivi invece';
-  ansHint(); if (on && S.view === 'session' && !onTop()) $('#ans').focus();
+  ansHint(); if (on && S.view === 'session' && (asked || !onTop())) $('#ans').focus();
 }
 function ansHint() { $('#ans').placeholder = $('#ss-me').classList.contains('typing') ? 'Scrivi qui la risposta.' : 'Qui compare quello che dici.' + (S.settings.autoSend ? '' : ' Puoi correggerlo prima di inviare.'); }
 function updSession() {
@@ -4073,7 +4073,7 @@ $('#modal').addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.dataset.cut) { e.preventDefault(); $(`#ls-body [data-act=lsSplit][data-id="${e.target.dataset.cut}"]`).click(); }
 });
-$('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
+$('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing'), true));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
 $('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? Il voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });
 $('#ss-retry').addEventListener('click', () => { const s = S.sess; if (!s) return; if (s.status === 'repfail') finish(); else if (s.turns[s.turns.length - 1]?.role === 'user') profTurn(); else { s.status = 'answer'; updSession(); } });

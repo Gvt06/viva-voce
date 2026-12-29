@@ -181,7 +181,9 @@ def late(page):
     page.set_input_files(f"{STEP} #h-files", save("Foglietti.txt", good(9)))
     page.wait_for_selector(f"{STEP}[data-step=prep]")
     page.route("**/api/state", hold)
-    while not held:
+    for _ in range(150):
+        if held:
+            break
         page.wait_for_timeout(100)
     empty(page, "Endocrinologia")
     typed(page, "Barocettori")

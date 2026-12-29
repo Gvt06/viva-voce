@@ -265,6 +265,9 @@ try:
             page.wait_for_timeout(300)
             ok(waited and page.evaluate("q => !!document.activeElement.closest(q)", box), f"{what} resta com'è, con il cursore dentro")
             page.keyboard.press("Escape")
+        page.evaluate("""() => { const b = document.querySelector('#ss-type'); if (document.querySelector('#ss-me.typing')) b.click();
+            document.activeElement.blur(); document.querySelector('#menu').open = true; b.click(); }""")  # come in Safari, dove il pulsante premuto non prende il cursore
+        ok(page.evaluate("document.activeElement.id") == "ans", "«Scrivi invece» porta nella casella anche con il Menu aperto")
         DELAY.write_text("0")
 
         print("== modifiche non salvate")
