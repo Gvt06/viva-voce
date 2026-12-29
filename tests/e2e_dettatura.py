@@ -82,6 +82,7 @@ try:
         page.click("#v-subject .th")
         page.click("#v-subject .tb [data-act=one]")
         page.wait_for_selector("#mc-try")
+        ok("Google, Microsoft o Apple" in page.inner_text("#m-body"), "before speaking, who writes down the voice is named")
         page.click("#mc-try")
         page.wait_for_function("document.querySelector('#mc-out').textContent.includes('Ti sento ma la dettatura non scrive')", timeout=15000)
         ok(True, "microphone check: hears the voice, says dictation does not write and what to do")

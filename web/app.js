@@ -773,12 +773,13 @@ async function trFollow() {
   if (!$('#ans').value.trim()) setTyping(false);
   updSession(); note('Fatto: adesso puoi rispondere a voce.');
 }
+const HEARD = 'La tua voce la trascrive chi fa il browser: Google, Microsoft o Apple.';
 const trLine = () => tr.job ? `Scarico: ${tr.pct}%. Intanto puoi usare ${NAME} come sempre.` : tr.err ? tr.err : tr.ready ? 'È nel tuo computer e funziona anche senza rete.'
   : `Si scarica una volta sola: ${tr.mb} MB. Gratis, senza account, anche senza rete. A volte sbaglia una parola: rileggi prima di inviare.`;
 function micSection(st) {
-  if (!SITE) return `<p class="small ${SR ? 'mute' : ''}">${SR ? 'Parli e il testo compare da solo. Serve internet.' : `Questo browser non sa scrivere quello che dici: apri ${NAME} con Chrome o Edge.`}</p>`;
+  if (!SITE) return `<p class="small ${SR ? 'mute' : ''}">${SR ? `Parli e il testo compare da solo, con internet. ${HEARD}` : `Questo browser non sa scrivere quello che dici: apri ${NAME} con Chrome o Edge.`}</p>`;
   const groq = recWays()[0] === 'groq', on = dictOn(), start = on ? 'Se si blocca, registro' : 'Registro';
-  return `<p class="small">${on ? 'Parli e il testo compare da solo.' : SR ? 'La dettatura si è bloccata.' : 'Questo browser non sa scrivere quello che dici.'}
+  return `<p class="small">${on ? `Parli e il testo compare da solo. ${HEARD}` : SR ? 'La dettatura si è bloccata.' : 'Questo browser non sa scrivere quello che dici.'}
     ${groq ? `${start} la risposta e la trascrive Groq, con la tua chiave. La registrazione non si conserva.` : tr.ready ? `${start} la risposta e la trascrivo nel tuo computer.`
       : PHONE ? 'Se si blocca usa il microfono della tastiera.' : tr.supported ? `${on ? 'Se si blocca' : 'Per rispondere a voce'} scarica la trascrizione, qui sotto.` : 'Se si blocca, scrivi la risposta.'}</p>
   ${dictBad ? '<div class="row"><button class="btn sm" type="button" data-act="dictAgain">Riprova la dettatura</button></div>' : ''}
@@ -1986,6 +1987,7 @@ function closeModal(force) {
 function micCheck(then) {
   openModal(`<h2 id="m-title">Proviamo il microfono</h2>
   <p>Premi «Prova» e di' subito una frase, per esempio «Il cuore ha quattro camere».</p>
+  ${dictOn() ? `<p class="small mute">${HEARD}</p>` : ''}
   <span class="lvl big" id="mc-lvl" aria-hidden="true"><i id="mc-level"></i></span>
   <p class="mc-out" id="mc-out" aria-live="polite"></p>
   <div class="row end"><button class="btn" type="button" id="mc-skip">${then ? 'Salta' : 'Chiudi'}</button><button class="btn pri" type="button" id="mc-try">Prova</button><button class="btn pri" type="button" id="mc-go" hidden>${then ? 'Inizia l\'interrogazione' : 'Fatto'}</button></div>`);
@@ -2298,7 +2300,7 @@ function voiceSite(st) {
     <div class="row">${kv.job ? '<button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button>'
       : kv.ready ? `<button class="btn sm" type="button" data-act="kvDrop">Togli e libera ${kv.mb} MB</button>`
       : `<button class="btn sm pri" type="button" data-act="kvGet">${kv.err ? 'Riprova' : `Scarica (${kv.mb} MB)`}</button>`}</div>${kv.ready || kv.job ? '' : `<p class="small mute">${KV_TERMS}</p>`}</div>`
-    : voices.some(NATURAL) ? '<p class="small mute">In Edge il docente parla con le voci naturali di Microsoft, gratis e senza account. Quello che dice passa dai server di Microsoft, le tue risposte no.</p>' : ''}
+    : voices.some(NATURAL) ? '<p class="small mute">In Edge il docente parla con le voci naturali di Microsoft, gratis e senza account. Quello che dice passa dai server di Microsoft.</p>' : ''}
   <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
   ${kvChoice() === 'browser' || !kv.ready ? '<label>Voce italiana del dispositivo<select id="st-voice"></select></label>' : ''}
   <div class="row">${vctl('modal', 'Ascolta', 'btn sm', 'st-vc')}</div>
@@ -2311,7 +2313,7 @@ function voiceSection(st) {
   return `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
   <div class="ai-pick" role="group" aria-label="Voce del docente">${Object.keys(EDV).map(k => vOpt(k, nat(k))).join('')}${kv.supported ? vOpt('sara', ko) + vOpt('nicola', ko) : ''}${vOpt('browser', synth ? 'sempre pronta' : 'non disponibile')}</div>
   ${vl ? `<p class="small mute" role="status">${esc(vl)}</p>` : ''}
-  ${ed.ok ? '<p class="small mute" id="ed-line">Isabella, Diego, Elsa e Giuseppe sono già pronte: le legge Microsoft Edge, senza aprire finestre. Gratis, senza account e senza chiavi. Quello che dice il docente passa dai server di Microsoft, le tue risposte no.</p>'
+  ${ed.ok ? '<p class="small mute" id="ed-line">Isabella, Diego, Elsa e Giuseppe sono già pronte: le legge Microsoft Edge, senza aprire finestre. Gratis, senza account e senza chiavi. Quello che dice il docente passa dai server di Microsoft.</p>'
     : ed.can ? `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
       <p class="small ${ed.err ? 'err-t' : 'mute'}">${ed.job ? `Preparo la voce naturale: <span class="ed-pct">${ed.pct || 0}%</span>. Intanto puoi usare ${NAME} come sempre.` : ed.err ? esc(ed.err) : 'Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge: ne scarico una copia solo per la voce, circa 450 MB. Senza account.'} ${edTerms}</p>
       <div class="row">${ed.job ? '<button class="btn sm" type="button" data-act="edCancel">Annulla</button>' : `<button class="btn sm${own ? '' : ' pri'}" type="button" data-act="edGet">Prepara la voce naturale</button>`}</div></div>`

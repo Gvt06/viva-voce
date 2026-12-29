@@ -20,7 +20,7 @@
 
 <h2>Che cosa esce, e a chi va</h2>
 <ul>
-<li><b>All'AI che colleghi.</b> Riceve il testo delle slide, i grafici, le domande e le tue risposte: senza, non potrebbe interrogarti. A OpenRouter chiediamo solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni. Se accendi «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni possono conservarli e usarli per addestrarla: è spento finché non lo scegli tu.</li>
+<li><b>All'AI che colleghi.</b> Riceve il testo delle slide, i grafici, le domande e le tue risposte: senza, non potrebbe interrogarti. Se le dai da leggere un file con le domande d'esame, riceve anche quello, con i nomi che ci sono scritti. A OpenRouter chiediamo solo fornitori che non usano i testi per addestrare l'AI. Qualcuno può conservarli per un po': Google, per i modelli Gemma, fino a 55 giorni. Se accendi «Usa anche i modelli che possono usare i tuoi testi per addestrarsi», alcuni possono conservarli e usarli per addestrarla: è spento finché non lo scegli tu.</li>
 <li><b>La tua voce, se rispondi parlando.</b> Con la dettatura del browser l'audio va di solito a chi fa il browser: Google per Chrome, Apple per Safari, Microsoft per Edge. Nel sito, se la dettatura manca o si blocca, su un computer puoi scaricare la trascrizione: la risposta si registra, la scrive il tuo computer e l'audio non esce. Se invece hai collegato Groq, la trascrive Groq, con la tua chiave. Noi non conserviamo registrazioni.</li>
 <li><b>Le frasi del docente.</b> Alcune voci del browser, di Edge e di Azure preparano il suono sui server di Google, Microsoft o Apple. Con la voce che scarichi non esce niente.</li>
 <li><b>I link di Google</b> con le domande d'esame: il documento passa da Google al tuo browser, non da noi.</li>
@@ -29,7 +29,9 @@
 
 <h2>Che cosa sa il sito di te</h2>
 <p>Il sito sta sui server di Cloudflare, che vede il tuo indirizzo IP e le pagine che apri e li tratta secondo le <a href="https://www.cloudflare.com/privacypolicy/">sue regole</a>. Noi non li usiamo per riconoscerti.</p>
-<p>Il programma per PC chiede a GitHub, al massimo una volta al giorno, se c'è una versione nuova: non dice niente di te, e si può spegnere.</p>
+
+<h2>Che cosa scarica il programma per PC</h2>
+<p>Una volta al giorno chiede a GitHub se c'è una versione nuova: si può spegnere. La voce che funziona senza internet arriva da GitHub, Hugging Face e PyPI, solo se la chiedi. Su un Mac senza Microsoft Edge ne scarica da solo una copia da Microsoft, per la voce del docente: puoi annullare. Come per ogni pagina che apri, questi siti vedono il tuo indirizzo IP, e nient'altro di te.</p>
 
 <h2>Pazienti</h2>
 <p>Non caricare mai nomi, referti o altri dati di pazienti: finirebbero all'AI che usi.</p>
@@ -37,13 +39,15 @@
 <h2>Cancellare tutto</h2>
 <ul>
 <li><b>Dal sito:</b> Menu, «Impostazioni», «I tuoi dati», «Cancella tutto». Fallo anche quando finisci su un computer non tuo. Se l'hai messo sulla schermata Home dell'iPhone, elimina anche l'icona.</li>
-<li><b>Dal computer:</b> disinstalla il programma, poi cancella la cartella «VivaVoce» che trovi nella tua cartella personale.</li>
+<li><b>Dal computer:</b> se hai collegato ChatGPT, prima premi «Esci». Poi disinstalla il programma (sul Mac spostalo nel Cestino) e cancella la cartella «VivaVoce» che trovi nella tua cartella personale. Claude Code, se l'hai installato, si toglie a parte.</li>
+<li><b>Una materia sola:</b> se la elimini dal programma, i testi restano ancora nelle sue copie automatiche, una per ognuno degli ultimi 7 giorni di uso.</li>
+<li><b>Le copie che hai salvato tu</b> restano dove le hai messe.</li>
 <li><b>Le chiavi:</b> le togli dalle Impostazioni. Puoi anche annullarle sul sito di chi te le ha date.</li>
 </ul>
 
 <h2>Domande</h2>
 <p>Scrivi nelle <a href="__VV_REPO__/issues">segnalazioni su GitHub</a>. Sono pubbliche: non metterci dati personali.</p>
-<p class="nota">Aggiornata il 28 dicembre 2026.</p>
+<p class="nota">Aggiornata il 29 dicembre 2026.</p>
 </main>
 <footer><nav aria-label="Altre pagine"><a href="../">Pagina iniziale</a><a href="../licenze/">Codice e licenze</a></nav></footer>
 </body>
