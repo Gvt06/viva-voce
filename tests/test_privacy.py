@@ -65,6 +65,56 @@ ok(re.search(r"\n  pubblica:.*?run: python3 vv/nome\.py\n.*?action-gh-release", 
 r = subprocess.run([sys.executable, "vv/nome.py"], cwd=ROOT, capture_output=True)
 ok(bool(r.returncode) == bool(nome.missing()), "e si ferma solo se manca qualcosa")
 
+print("== chi riceve qualcosa è scritto nella Privacy")
+privacy = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", (ROOT / "sito/ingresso/privacy/index.html").read_text("utf-8")))
+services = privacy[privacy.index("Che cosa esce, e a chi va"):privacy.index("A chi diamo i dati")]
+# fine dell'indirizzo: come si chiama nella Privacy. Un servizio nuovo si aggiunge qui e, nello stesso commit, in quella pagina
+WHO = {"openrouter.ai": "OpenRouter", "groq.com": "Groq", "claude.ai": "Claude (Anthropic)", "openai.com": "ChatGPT (OpenAI)", "chatgpt.com": "ChatGPT (OpenAI)", "googleapis.com": "Gemini (Google)",
+       "aistudio.google.com": "Gemini (Google)", "docs.google.com": "Google Documenti", "googleusercontent.com": "Google Documenti", "github.com": "GitHub", "huggingface.co": "Hugging Face",
+       "files.pythonhosted.org": "PyPI", "microsoft.com": "Microsoft", "azure.com": "Microsoft"}
+SPEC = {"schemas.openxmlformats.org"}  # il nome di un formato, non un indirizzo che si apre
+HERE_ONLY = {"127.0.0.1", "localhost", "registry.npmjs.org", "cdn.jsdelivr.net"}  # gli ultimi due: solo chi costruisce il sito
+ADDRESS = re.compile(r"(?:https?|wss?)://((?:[\w{}*-]|\\?\.)+)")
+BUILD = {"costruisci.py", "pacchi.py", "riduci.py", "servi.py", "etichetta.py"}
+
+
+def hosts(text):
+    return {h.replace("\\", "").strip(".").lower() for h in ADDRESS.findall(text)} - SPEC - HERE_ONLY
+
+
+def unnamed(found):
+    """Gli indirizzi che la Privacy non nomina."""
+    return {h for h in found if not any((h == end or h.endswith("." + end)) and name in services for end, name in WHO.items())}
+
+
+rules = (ROOT / "sito/_headers").read_text("utf-8")
+app_csp = re.search(r"^/app/\*\n\s+Content-Security-Policy: (.+)$", rules, re.M)[1]
+files = [ROOT / "vivavoce.py", *(ROOT / "vv").glob("*.py"), *(ROOT / "web").glob("*.js"), *(ROOT / "web").glob("*.html"),
+         *(f for f in (ROOT / "sito").rglob("*") if f.suffix in (".py", ".js", ".mjs") and f.name not in BUILD)]
+found = hosts(app_csp).union(*(hosts(f.read_text("utf-8")) for f in files))
+bad = unnamed(found)
+ok({"openrouter.ai", "api.groq.com", "docs.google.com", "*.googleusercontent.com", "{region}.tts.speech.microsoft.com", "api.github.com", "auth.openai.com"} <= found, f"gli indirizzi si trovano nel codice ({len(found)})")
+ok(not bad, f"ogni indirizzo contattato ha il suo nome nella Privacy{'. Aggiorna la pagina Privacy: ' + ', '.join(sorted(bad)) if bad else ''}")
+ok(unnamed(hosts('BASE = "https://api.nuovo-servizio.example/v1"')) and unnamed(hosts("connect-src https://groq.com.example.org")), "un servizio nuovo, o uno che gli somiglia, fa fallire questo collaudo")
+
+print("== i numeri e i fatti scritti lì sono quelli del codice")
+store = (ROOT / "vv/store.py").read_text("utf-8")
+kept = int(re.search(r"for o in olds\[:-(\d+)\]", store)[1])
+ok(f"una per ognuno degli ultimi {kept} giorni di uso" in privacy, f"copie automatiche: {kept}")
+from vv import novita, store as store_mod  # noqa: E402
+asked = []
+was, novita._latest = novita._latest, lambda: asked.append(1) or {}
+try:
+    for d in ("", "backup", "figure", "materiali", "sessioni"):
+        (TMP / "dati" / d).mkdir(parents=True, exist_ok=True)
+    box = store_mod.Store(TMP / "dati")
+    novita.news(box, "1.0"), novita.news(box, "1.0")
+finally:
+    novita._latest = was
+ok(len(asked) == 1 and "una versione nuova, una volta al giorno (si può spegnere)" in privacy, f"controllo della versione: una volta al giorno {len(asked)}")
+prompt = (ROOT / "web/app.js").read_text("utf-8").split("function promptExam")[1].split("\nfunction ")[0]
+ok("subj.notes" in prompt and "note sulla materia e sul docente" in services.split("Quando prepari una materia")[0], "le note sul docente vanno all'AI (promptExam), e la Privacy lo dice")
+
 print("== nel programma le stesse pagine, dagli stessi file")
 from vv import server  # noqa: E402
 spec = (ROOT / "packaging/vivavoce.spec").read_text("utf-8")

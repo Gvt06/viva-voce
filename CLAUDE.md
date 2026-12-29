@@ -19,6 +19,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - `tests/test_lezioni.py`, `tests/e2e_lezioni.py` (600 pagine, 400 schede) e `tests/e2e_tanti_file.py` (venti file, correzioni, pacchetto) controllano le lezioni. Nei testi finti la riga `§L titolo :: punto; punto` diventa una scheda con pagina e frase (`tests/fake_brain.py`).
   - `tests/test_nome.py`, `tests/test_segnala.py` (chiavi finte da non trovare mai), `tests/test_novita.py` con il GitHub finto (`tests/fake_github.py`) ed `tests/e2e_segnala.py` controllano il nome, le segnalazioni e l'avviso di versione nuova.
+  - `tests/test_privacy.py` tiene d'accordo le pagine legali e il codice; `tests/e2e_avvisi.py` percorre ogni strada per cominciare e cerca l'avviso «è un'AI»; `tests/e2e_legali.py` apre le pagine legali dal programma.
   - `tests/e2e_coda.py` controlla quello che aspetta il suo turno: file ed elenchi di materie diverse, «Annulla», «Ferma», la materia eliminata a metà.
   - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
   - `tests/finestra_vera.py` apre davvero Chrome e Safari: gira solo sul Mac di GitHub.
@@ -165,6 +166,11 @@ A ogni push su `main` la Release della versione corrente viene aggiornata. Un nu
   - Se nel computer c'è `ANTHROPIC_API_KEY` o `ANTHROPIC_AUTH_TOKEN`, non si toglie di nascosto: lo studente sceglie «Usa il mio piano» o «Usa la chiave (a consumo)» (`claudeAuth`, legata all'impronta della chiave). Le regole di Anthropic vietano di disattivare un metodo di accesso di Claude Code.
   - Non usare `--bare`.
   - Riferimento: https://code.claude.com/docs/en/legal-and-compliance
+- **Privacy e avvisi sull'AI**:
+  - Chi aggiunge un servizio esterno, o cambia che cosa riceve uno che c'è già, aggiorna `sito/ingresso/privacy/` nello stesso commit. `tests/test_privacy.py` trova gli indirizzi nuovi, non i dati in più che si mandano.
+  - Privacy, Condizioni e Licenze sono un file solo per sito e programma (`legal` in `vv/server.py` le apre senza internet). Il senso dei testi lo decide Gaetano.
+  - Se cambia qualcosa di importante sale `VERSIONE_LEGALE` in `vv/nome.py`: chi usa già l'app vede una riga con i collegamenti, una volta (`legalLine`, `legalSeen`).
+  - Ogni pulsante nuovo da cui parte un'interrogazione ha accanto `AI_SAYS`, prima della prima domanda (`tests/e2e_avvisi.py` si ferma se manca). Dove si caricano file c'è `ONLY_YOURS`, dove si collega un'AI c'è `AGE`.
 - **Sicurezza** (chi potrebbe fare danni e come: `PIANO.md`, tappa 4):
   - Quello che arriva da file, pacchetti, copie e AI è testo di altri. Nella pagina passa sempre da `esc`; nelle istruzioni all'AI da `flat` o `flats` (`_flat` nel server), con `DATA_RULE` che dice che è materiale e non istruzioni.
   - Il voto resta vicino ai punteggi delle risposte (`voteRange`): non lo decide da sola l'AI. Un punteggio si legge con `markOf`; se manca è `null`, non zero. «Non sono d'accordo» non ha questo limite, apposta: il primo voto resta visibile.
