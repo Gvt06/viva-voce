@@ -214,7 +214,8 @@ try:
         ok(until(lambda: MORE in page.inner_text("#ss-full")) and chosen() is False, "«Lascia stare»: privacy first again, and the choice is still there")
         orr["vieta"] = False; orr["per"] = dict(ONLY_MORE)
         page.click("#ss-full [data-act=fullWait]"); page.click("#ss-full [data-act=fullNow]"); turn()
-        page.evaluate("fetch('/api/current', {method: 'DELETE', headers: {'X-VV-Token': sessionStorage.getItem('vv-token')}})")
+        page.goto("about:blank")  # aperta, la prima finestra può salvare ancora la sua interrogazione
+        urllib.request.urlopen(urllib.request.Request(URL + "api/current", method="DELETE", headers={"X-VV-Token": tok})).read()
 
         full()
         slow = ctx.new_page(); slow.clock.install(); slow.goto(isola.door(URL)); ui.ready(slow); ui.later(slow)
