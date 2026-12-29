@@ -10,7 +10,8 @@ GRUPPI = (("Batteri Gram negativi", r"shigella|salmonella|escherichia|klebsiella
 
 def docente(system: str, text: str) -> str:
     """Il docente con le domande già decise: legge la parte ADESSO e va avanti di una domanda a ogni risposta.
-    FAKE_DOCENTE_FILE cambia carattere: «insiste» (approfondisce finché può), «numeri» (sbaglia il numero), «saluta» (chiude troppo presto)."""
+    FAKE_DOCENTE_FILE cambia carattere: «insiste» (approfondisce finché può), «numeri» (sbaglia il numero), «saluta» (chiude troppo presto),
+    «a parole» (scrive i punteggi come capita), «senza punteggi», «distratto» (giudica solo la prima risposta, e le dà zero)."""
     f = os.environ.get("FAKE_DOCENTE_FILE")
     mood = open(f, encoding="utf-8").read().strip() if f and os.path.exists(f) else ""
     now = system.split("\nADESSO\n", 1)[1]
@@ -30,6 +31,8 @@ def docente(system: str, text: str) -> str:
     valuta = {  # anche dopo «Non è finita»: un'AI vera può rivalutare la risposta di prima, e l'app non deve contarla due volte
         "punteggio": 5 if k == 1 else 8, "corretto": ["Ha citato le fasi"], "mancante": ["Apertura della valvola aortica"] if k == 1 else ["Un dettaglio"], "errori": [],
         "risposta_modello": "La risposta modello della domanda precedente.", "figura_spiegazione": (re.search(r"^\[(G\d+)\]", now, re.M) or [None, None])[1]}
+    valuta["punteggio"] = {"a parole": ["8,5", "9/10", "8 su 10", "85%"][k % 4], "senza punteggi": None, "distratto": 0}.get(mood, valuta["punteggio"])
+    valuta = None if mood == "distratto" and k > 1 else valuta
     left = int(re.search(r"ancora possibili su questa domanda: (\d+)", now).group(1))
     if mood == "insiste" and left:
         return "DOCENTE: E mi sa dire altro?\n<<<JSON>>>\n" + json.dumps({"valuta": valuta, "azione": "approfondimento", "principale": k, "figura": None, "fine": False}, ensure_ascii=False)

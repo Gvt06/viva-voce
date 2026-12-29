@@ -260,6 +260,18 @@ try:
             last = state()["sessions"][0]
             answers = sum(i["who"] == "stu" for i in last["items"])
             ok(len(last["evals"]) == answers, f"one mark for each answer ({len(last['evals'])} for {answers})")
+
+        print("== il voto segue i punteggi che ci sono: quelli scritti male si leggono, quelli che mancano non valgono zero")
+        for mood, marks in (("a parole", [9, 8, 9, 9, 9, 8]), ("senza punteggi", [None] * 6), ("distratto", [0])):
+            MOOD.write_text(mood, "utf-8")
+            choose()
+            page.click("#qt-una")
+            play()
+            last = state()["sessions"][0]
+            got = [e["score"] for e in last["evals"]]
+            ok(got == marks and last["report"]["voto"] == 26 and page.inner_text("#v-report .stamp b") == "24-27", f"teacher «{mood}»: {got}, grade {last['report']['voto']}")
+            asked = [x["text"] for x in map(json.loads, LOG.read_text("utf-8").splitlines()) if "Hai appena interrogato" in x.get("text", "")][-1]
+            ok(("A1: senza punteggio" in asked) == (mood == "senza punteggi") and "null" not in asked.split("Rispondi solo con")[0], f"teacher «{mood}»: the report is told when a mark is missing")
         MOOD.write_text("", "utf-8")
 
         print("== corso intero: ogni battuta resta leggera, il verbale pure")

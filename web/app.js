@@ -1363,6 +1363,7 @@ function nowBlock(s, tight) {  // tight: per un'AI che legge poco per volta, fig
 }
 /* Al docente bastano le battute della domanda in corso e di quella prima, più un riassunto: rimandare ogni volta tutto, con sessanta
    domande, consumerebbe molto di più e con le AI gratuite non ci starebbe. */
+const markTxt = e => e.score == null ? 'senza punteggio' : `${e.score}/10`;
 const WIN_CHARS = 9000, GROQ_CHARS = 21000;  // il secondo è Groq.MAX_CHARS in vv/gratuite.py
 function winTurns(s, max = WIN_CHARS) {
   const T = s.turns; let from = T.findIndex(x => (x.pr || 1) >= s.principale - 1); if (from < 0) from = T.length - 1;
@@ -1371,7 +1372,7 @@ function winTurns(s, max = WIN_CHARS) {
   while (from < T.length - 2 && size > max * 1.5) size -= T[from++].content.length;  // risposte lunghissime: bastano le ultime due battute
   if (from <= 0) return T.map(({role, content}) => ({role, content}));
   const by = new Map(); for (const e of s.evals) if (e.pr && e.pr < s.principale) by.set(e.pr, e);
-  const done = [...by].slice(-6).map(([pr, e]) => `${pr}. ${S.topics.get(planAt(s, pr)?.id)?.title || 'argomento a piacere'}: ${e.score} su 10`).join('; ');
+  const done = [...by].slice(-6).map(([pr, e]) => `${pr}. ${flat(S.topics.get(planAt(s, pr)?.id)?.title) || 'argomento a piacere'}: ${markTxt(e)}`).join('; ');
   const recap = `[L'interrogazione è già cominciata.${done ? ` Ultime domande principali fatte: ${done}.` : ''} Queste sono le battute più recenti.]`;
   const out = T.slice(from).map(({role, content}) => ({role, content}));
   if (out[0].role === 'user') out[0].content = recap + '\n\n' + out[0].content; else out.unshift({role: 'user', content: recap});
@@ -1397,7 +1398,7 @@ function reportText(subj, s, short) {  // short: caratteri per risposta nella ve
   const crop = x => flat(short && x.length > short ? x.slice(0, short) + '…' : x);
   const tr = s.items.filter(i => i.who !== 'fb').map(i => i.who === 'prof' ? `Docente${i.arg ? ` [${i.arg}]` : ''}: ` + crop(i.text) + (i.fig && fcode[i.fig] ? ` [mostra la figura ${fcode[i.fig]}]` : '')
     : i.kind === 'idk' ? 'Studente: (dice di non saperlo)' : i.kind === 'rephrase' ? 'Studente: (chiede di riformulare)' : `Studente [${i.secs} s, ${i.words} parole]: ${crop(i.text)}`).join('\n');
-  const ev = s.evals.map(e => `${e.arg || 'A0'}: ${e.score}/10${e.miss.length ? '; mancava: ' + (short ? e.miss.slice(0, 2) : e.miss).map(flat).join(', ') : ''}${e.wrong.length ? '; errori: ' + (short ? e.wrong.slice(0, 2) : e.wrong).map(flat).join(', ') : ''}`).join('\n');
+  const ev = s.evals.map(e => `${e.arg || 'A0'}: ${markTxt(e)}${e.miss.length ? '; mancava: ' + (short ? e.miss.slice(0, 2) : e.miss).map(flat).join(', ') : ''}${e.wrong.length ? '; errori: ' + (short ? e.wrong.slice(0, 2) : e.wrong).map(flat).join(', ') : ''}`).join('\n');
   const extra = s.cfg.mode === 'flash' ? 'Erano domande flash: il voto riflette soprattutto la percentuale di risposte corrette e la loro precisione.' : s.cfg.mode === 'esame' ? '' : 'Durante la sessione lo studente ha ricevuto correzioni: pesa soprattutto le risposte date prima di ogni correzione.';
   return [
 `Hai appena interrogato lo studente all'esame orale di «${flat(subj.name)}» (Medicina e Chirurgia). Stile del docente: ${(STYLES[s.cfg.style] || STYLES.equilibrato)[1]}. Modalità: ${m.name}. ${extra}`,
@@ -1419,7 +1420,7 @@ ${short ? '' : ' "argomenti": [{"id": "A1", "punteggio": 70, "commento": "una o 
 /* Sessione lunga: punteggio e lacune di ogni scheda vengono dalle valutazioni date risposta per risposta. */
 function argsFromEvals(s) {
   const by = new Map();
-  for (const e of s.evals) if (e.topicId) by.has(e.topicId) ? by.get(e.topicId).push(e) : by.set(e.topicId, [e]);
+  for (const e of s.evals) if (e.topicId && e.score != null) by.has(e.topicId) ? by.get(e.topicId).push(e) : by.set(e.topicId, [e]);
   return [...by].map(([id, es]) => {
     const last = new Map(es.map(e => [e.pr || 0, e]));  // cosa manca ancora dopo l'ultimo approfondimento di ogni domanda
     return {code: es[0].arg, topicId: id, title: S.topics.get(id)?.title || es[0].arg, asked: true, score: Math.round(es.reduce((a, e) => a + e.score, 0) / es.length * 10), comment: '',
@@ -1517,14 +1518,17 @@ async function applyMastery(rep) {
   }
 }
 /* Il voto lo propone l'AI e resta vicino ai punteggi dati risposta per risposta: di ogni domanda il peggiore per il minimo (zero se non è stata
-   fatta) e il migliore per il massimo. */
+   fatta) e il migliore per il massimo. Una risposta rimasta senza punteggio può valere da zero a dieci. */
 const VOTE_GAP = 6;
 function voteRange(s) {
-  const by = new Map(); for (const e of s.evals) by.set(e.pr, [...(by.get(e.pr) || []), +e.score || 0]);
-  const mean = (pick, n) => [...by.values()].reduce((a, x) => a + pick(...x), 0) / n * 3;
-  return by.size ? [clamp(Math.ceil(mean(Math.min, Math.max(by.size, s.cfg.n || 0)) - VOTE_GAP), 0, 30), clamp(Math.floor(mean(Math.max, by.size) + VOTE_GAP), 0, 30)] : [0, 30];
+  const by = new Map(); let pr;
+  for (const i of s.items) if (i.who === 'prof') pr = i.pr; else if (i.who === 'stu' && i.kind !== 'rephrase') by.set(pr, []);
+  for (const e of s.evals) if (e.score != null) by.set(e.pr, [...(by.get(e.pr) || []), +e.score]);
+  const mean = (pick, none, n) => [...by.values()].reduce((a, x) => a + (x.length ? pick(...x) : none), 0) / n * 3;
+  return by.size ? [clamp(Math.ceil(mean(Math.min, 0, Math.max(by.size, s.cfg.n || 0)) - VOTE_GAP), 0, 30), clamp(Math.floor(mean(Math.max, 10, by.size) + VOTE_GAP), 0, 30)] : [0, 30];
 }
-function normReport(r, s, again) {  // again: la seconda correzione, che non sa niente della prima
+/* again: la seconda correzione, che non sa niente della prima. Non è legata ai punteggi: si chiede proprio quando sembrano sbagliati, e il primo voto resta visibile. */
+function normReport(r, s, again) {
   r = r && typeof r === 'object' ? r : {};
   let voto = Math.round(parseFloat(r.voto)); if (!isFinite(voto)) voto = 0; voto = clamp(voto, ...(again ? [0, 30] : voteRange(s)));
   const asked = new Set();
@@ -1532,7 +1536,7 @@ function normReport(r, s, again) {  // again: la seconda correzione, che non sa 
   s.evals.forEach(e => { if (e.topicId) asked.add(e.topicId); });
   const args = (Array.isArray(r.argomenti) ? r.argomenti : []).map(a => {
     const code = String(a?.id || a?.argomento || '').trim(), topicId = s.map[code] || null;
-    return {code, topicId, title: S.topics.get(topicId)?.title || code, asked: asked.has(topicId), score: clamp(Math.round(Number(a?.punteggio) || 0), 0, 100), comment: String(a?.commento || '').trim(), gaps: arr(a?.lacune).slice(0, 10)};
+    return {code, topicId, title: S.topics.get(topicId)?.title || code, asked: asked.has(topicId), score: clamp(Math.round(parseFloat(String(a?.punteggio).replace(',', '.')) || 0), 0, 100), comment: String(a?.commento || '').trim(), gaps: arr(a?.lacune).slice(0, 10)};
   }).filter(a => a.topicId);
   if (!args.length && s.cfg?.plan) args.push(...argsFromEvals(s));
   return {voto, lode: voto === 30 && (r.lode === true || r.lode === 'true'), giudizio: String(r.giudizio || '').trim(), args,
@@ -1596,9 +1600,14 @@ async function startSession(cfg) {
   go('session'); renderLog(); showFig(null);
   profTurn();
 }
+/* Un punteggio da 0 a 10, comunque l'AI lo scriva: 8, «8,5», «9/10», «85%». null: manca o non si capisce, e allora non conta. */
+function markOf(x) {
+  const m = String(x ?? '').replace(',', '.').match(/^\s*(\d+(?:\.\d+)?)\s*(?:(?:\/|su)\s*(\d+)|(%))?/), v = m && m[1] * 10 / (m[3] ? 100 : +m[2] || 10);
+  return m && v <= 10 ? Math.round(v) : null;
+}
 function addEval(s, v) {  // giudica la risposta alla domanda in corso: l'argomento lo sa il programma
   const code = s.cfg.plan ? codeAt(s, s.principale) : String(v.argomento || '').trim();
-  const e = {arg: code, topicId: s.map[code] || null, pr: s.principale, score: clamp(Math.round(Number(v.punteggio) || 0), 0, 10), ok: arr(v.corretto), miss: arr(v.mancante), wrong: arr(v.errori),
+  const e = {arg: code, topicId: s.map[code] || null, pr: s.principale, score: markOf(v.punteggio), ok: arr(v.corretto), miss: arr(v.mancante), wrong: arr(v.errori),
     model: String(v.risposta_modello || '').trim(), fig: s.figs[String(v.figura_spiegazione || '').trim().toUpperCase()] || null};
   s.evals.push(e);
   if (s.cfg.mode !== 'esame') s.items.push({who: 'fb', ...e});
@@ -3320,7 +3329,7 @@ function updSession() {
 function fbHTML(e) {
   const L = (k, cls, xs) => xs?.length ? `<div><span class="k ${cls}">${k}</span><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const f = e.fig && S.figures.get(e.fig);
-  return `<li class="fb"><div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${Math.round(e.score * 10)}%</b>${barHTML(e.score * 10)}</div>${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
+  return `<li class="fb">${e.score == null ? '' : `<div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${Math.round(e.score * 10)}%</b>${barHTML(e.score * 10)}</div>`}${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
 }
 function logHTML(items) {
   return items.map(i => {
@@ -3346,7 +3355,7 @@ function renderReport() {
   const title = hasGrade ? (r.lode ? 'Trenta e lode' : pass ? 'Esame superato' : 'Esame non superato')
     : d.mode === 'esame' ? 'Esame senza voto' : `${m.name}: fatto`;
   const why = !hasGrade && d.mode === 'esame' ? `<p class="small">Il voto c'è solo con almeno ${MIN_GRADED} risposte: qui ${answers === 1 ? 'ne hai data una' : `ne hai date ${answers}`}.</p>` : '';
-  const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length}, ` : '';
+  const marked = (d.evals || []).filter(e => e.score != null), flashOk = d.mode === 'flash' && marked.length ? `${marked.filter(e => e.score >= 6).length} risposte giuste su ${marked.length}, ` : '';
   const lac = r.args.filter(a => a.gaps.length && S.topics.has(a.topicId));
   const L = xs => xs.map(x => `<li>${esc(x)}</li>`).join('');
   // cosa succede dopo: il prossimo ripasso degli argomenti di questa interrogazione (lo ricorda la home).
@@ -3685,7 +3694,7 @@ const ACT = {
     const s = S.subjects.get(S.subj); if (!s) return;
     const nf = [...S.figures.values()].filter(f => f.subjectId === s.id).length;
     openModal(`<h2 id="m-title">Esporta per gli amici</h2>
-      <p>Il file contiene gli argomenti con le loro domande, e le domande d'esame che hai aggiunto. I tuoi progressi e i tuoi voti no.</p>
+      <p>Il file contiene gli argomenti con le loro domande, le domande d'esame che hai aggiunto, le tue note sul docente e i nomi dei tuoi file. I tuoi progressi e i tuoi voti no.</p>
       ${nf ? `<label class="check"><input type="checkbox" id="ex-figs"> Includi anche i grafici (${nf})</label>
       <p class="small mute">I grafici sono ritagliati dalle slide del tuo corso: includili solo se hai il permesso di condividerle.</p>` : ''}
       <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="exportGo">Esporta</button></div>`);

@@ -34,7 +34,7 @@ BROKEN = "Questa copia è rovinata o incompleta: non ho cambiato niente. Prova a
 NUM, FLAG = (int, float), (bool, int)
 MARK = {"who": str, "text": str, "az": str, "arg": str, "topicId": ID, "pr": NUM, "fig": ID, "kind": str, "secs": NUM, "words": NUM, "score": NUM, "ok": [str], "miss": [str],
         "wrong": [str], "model": str}
-EVAL = {**MARK, "score!": NUM, "miss!": [str], "wrong!": [str]}
+EVAL = {**MARK, "miss!": [str], "wrong!": [str]}  # «score» può mancare: l'AI non l'ha dato
 CFG = {"subjectId": ID, "mode!": str, "n": NUM, "follow": NUM, "style": str, "tier": str, "topicIds": [ID], "free": FLAG,
        "plan": [{"id!": ID, "k": str, "q!": str, "code": str, "item": str, "fig": ID, "cov": FLAG}]}
 # un'interrogazione a metà (saveCurrent in app.js): entra solo se la pagina può riprenderla
@@ -232,7 +232,7 @@ def _join(app, z, names: set, head: dict, theirs: dict, made: list, before: list
 
 def _readable(name: str, raw: bytes) -> bool:
     try:
-        x = raw.decode("utf-8") if name.endswith(".txt") else json.loads(raw)
+        x = raw.decode("utf-8") if name.endswith(".txt") else read_json(raw)
     except ValueError:
         return False
     return not name.endswith(".pagine.json") or isinstance(x, list) and all(isinstance(p, str) for p in x)
