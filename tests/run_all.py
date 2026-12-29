@@ -61,6 +61,7 @@ if "--no-ui" not in sys.argv:
     steps.append(("sequenze di un semestre nel browser", ["e2e_sequenze.py", shots]))
     steps.append(("argomenti per lezione: 600 pagine, 400 schede", ["e2e_lezioni.py", shots]))
     steps.append(("tanti file, correzioni delle lezioni, pacchetto", ["e2e_tanti_file.py", shots]))
+    steps.append(("quello che aspetta il suo turno: file ed elenchi", ["e2e_coda.py", shots]))
 if "--sito" in sys.argv:
     b = (sys.argv[sys.argv.index("--sito") + 1:] or [""])[0]
     if b not in ("chromium", "webkit", "firefox"):

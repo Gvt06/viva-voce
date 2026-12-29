@@ -127,7 +127,7 @@ def exam(ctx, page, url):
     until(lambda: state(page)["materials"] and state(page)["materials"][0]["analyzedAt"], "analisi")
     ui.ready(page); ui.home(page); ui.subject(page, "Cuore")
     page.click("#sj-top [data-act=custom]")
-    ui.picks(page, "tops"); page.click("#qt-tutte")
+    ui.picks(page, "tops"); ui.every(page)
     page.click("#su-go")
     until(lambda: page.inner_text("#ss-state") == "Tocca a te", "prima domanda")
     seen = False
@@ -169,10 +169,10 @@ def questions(ctx, page, url):
     ui.subject(page, "Fisiologia"); ui.pane(page, "real")
 
     def read(doc):
-        if not page.is_visible("#rq-url"):
+        if not page.is_visible("#rq-text"):
             page.click("#v-subject [data-act=realOpen]")
-        page.fill("#rq-url", f"https://docs.google.com/document/d/{doc}/edit?usp=sharing")
-        page.press("#rq-url", "Enter")
+        page.fill("#rq-text", f"https://docs.google.com/document/d/{doc}/edit?usp=sharing")
+        page.click("#m-body [data-act=realText]")
     read("PUBBLICO-documento-finto-000")
     until(lambda: page.query_selector(".rq-prev li"), "l'anteprima")
     got = page.eval_on_selector_all(".rq-prev li", "x => x.map(l => l.querySelector('input:not([type=checkbox]),textarea')?.value || l.innerText)")
@@ -185,9 +185,9 @@ def questions(ctx, page, url):
     page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     read("LENTO-documento-finto-000000")
-    page.wait_for_selector("#rq-p2 [data-act=realStop]")
+    page.wait_for_selector("#rq-p [data-act=realStop]")
     page.wait_for_timeout(1500)
-    page.click("#rq-p2 [data-act=realStop]")
+    page.click("#rq-p [data-act=realStop]")
     ok("annullata" in until(lambda: page.inner_text("#note"), "lo dice"), "«Annulla» ferma la lettura e lo dice")
     if WHICH != "firefox":  # Firefox, dopo un rinvio, non chiude il collegamento nemmeno quando la pagina ha smesso di leggere
         until(lambda: LEFT, "Google smette di mandare", 15)

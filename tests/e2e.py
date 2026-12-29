@@ -89,7 +89,7 @@ try:
         ui.chip(page, "Claude Code")
         print("1 home + AI detection")
         ok(page.inner_text("#v-home h1") == "Su cosa la interrogo?" and page.locator("#v-home .btn").count() == 1 and page.is_visible("#v-home label.btn.pri"), "empty state: one question and one big button")
-        ok(not page.is_visible("#menu nav") and page.locator("#menu nav button").count() == 5 and page.locator("header button:visible").count() == 1, "everything else waits in the Menu, closed")
+        ok(not page.is_visible("#menu nav") and page.locator("#menu nav button:not([hidden])").count() == 5 and page.locator("header button:visible").count() == 1, "everything else waits in the Menu, closed")
         ok(page.text_content("#ai-chip") == "AI: Claude Code", "Claude Code detected automatically")
         page.screenshot(path=str(OUT / "01-home-empty.png"))
         page.keyboard.press("Tab"); page.keyboard.press("Tab"); page.keyboard.press("Enter")
@@ -160,7 +160,7 @@ try:
         ui.back(page)
         page.click("#v-subject .th:has-text('Ciclo cardiaco')")
         pts = page.inner_text("#v-subject .pts")
-        ok("pagina 2" in pts and "Le valvole si aprono" in pts and "fonte non trovata" in pts, "each point shows its page and exact phrase, or «fonte non trovata»")
+        ok("pagina 2" in pts and "Le valvole si aprono" in pts and "da verificare" in pts, "each point shows its page and exact phrase, or «da verificare»")
         page.screenshot(path=str(OUT / "02b-fonti.png"), full_page=True)
         page.click("#v-subject .th:has-text('Ciclo cardiaco')")
 
@@ -226,7 +226,7 @@ try:
         ok(page.evaluate("document.activeElement.id") == "ans" and page.locator("#ss-me.typing").count() == 1
            and page.inner_text("#ss-type") == "Usa il microfono", "«Scrivi invece» opens the keyboard box")
         page.click("#ss-type")
-        page.click("#mic")
+        page.click("#mic-l")  # anche la scritta sotto accende il microfono
         page.wait_for_function("document.querySelector('#ans').value.includes('Wiggers')", timeout=5000)
         page.click("#mic")
         turn_ready(page, 2)
@@ -248,6 +248,8 @@ try:
         ok(page.locator("#v-report .arg").count() == 2, "unknown topic code dropped")
         ok(page.locator("[data-act=repGaps]").count() == 1, "review-gaps button")
         ok("Prossimo ripasso" in page.inner_text("#v-report"), "report says when the next review is")
+        ok(page.is_visible("#v-report .log .fb") and "%" in page.locator("#v-report .log .fb .sc").first.inner_text() and "/10" not in page.inner_text("#v-report"),
+           "training: every answer is corrected in sight, on the same scale as the rest of the report")
         page.screenshot(path=str(OUT / "08-report.png"), full_page=True)
 
         print("5 mastery, history, resume after reload")
@@ -312,7 +314,8 @@ try:
         sysp = [x["system"] for x in map(json.loads, Path(HOME, "claude.log").read_text("utf-8").splitlines()) if "conduce l'esame orale" in x.get("system", "")]
         ok("Domanda vera numero" not in sysp[-1], "real questions waiting for their lesson are not used in Exam")
         page.fill("#ans", "prima risposta")
-        page.click("#send")
+        clock = page.evaluate("() => { const t = document.querySelector('#ss-timer'); t.textContent = '0:34'; document.querySelector('#send').click(); return t.textContent; }")
+        ok(clock == "0:00", f"while the professor thinks, the clock does not show the time of the answer before ({clock})")
         turn_ready(page, 2)
         time.sleep(0.4)
         page.reload()
@@ -358,7 +361,8 @@ try:
         page.screenshot(path=str(OUT / "08c-seconda-correzione.png"), full_page=True)
         ui.menu(page, "history")
         ok(page.locator("#v-history [data-act=openRep]").count() == 2, "two reports in history")
-        ok("senza voto" in page.inner_text("#v-history .items") and "24-27" in page.inner_text("#v-history .items"), "history: band for the exam, «senza voto» for training")
+        rows = page.inner_text("#v-history .items")
+        ok("Fisiologia, allenamento" in rows and "Fisiologia, esame 24-27" in rows, f"history: what it was, and the band only for the exam ({rows!r})")
         last_day = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
         dues = page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}}).then(r => r.json()).then(s => s.topics.map(t => t.due).filter(Boolean))")
         ok(dues and all(d <= last_day for d in dues), f"spaced review never after the day before the exam: {dues}")
@@ -426,6 +430,11 @@ try:
         ok(len(rows) == 5 and "Claude Code, collegata" in rows[0] and "voce del browser" in rows[1], f"settings: five rows, each with its state ({[r.replace(chr(10), ': ') for r in rows]})")
         page.click("#m-body [data-act=setPane][data-k=voce]")
         ok(page.locator("#st-voice option").count() == 3, "Italian voices listed (2 + automatic)")
+        if page.locator("[data-act=kvPick][data-k=nicola]").count():
+            was = page.get_attribute("[data-act=kvPick][aria-pressed=true]", "data-k")
+            page.click("[data-act=kvPick][data-k=nicola]")
+            ok(page.evaluate("document.activeElement.dataset.act") == "kvGet" and "Nicola" in page.inner_text("#m-body [role=status]"), "a voice still to be downloaded: the button to get it is right there")
+            page.click(f"[data-act=kvPick][data-k={was}]")
         page.click("#m-body [data-act=setPane].back")
         ok(page.locator("#m-body .item").count() == 5 and page.evaluate("document.activeElement.dataset.k") == "voce", "«Impostazioni» goes back to the rows, on the one just seen")
         page.click("#m-body [data-act=setPane][data-k=ai]")

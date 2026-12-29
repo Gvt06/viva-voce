@@ -61,11 +61,34 @@ Su PC stessa semplicità, usando bene la larghezza. La pagina di ingresso, «Pro
 
 Alla fine: app e sito aperti sul PC, una pagina con le schermate prima e dopo, e un messaggio breve con cosa è pronto, cosa devo provare passo passo e cosa decidiamo insieme. Non toccare main, non pubblicare, non mettere online, non creare account, nessun costo. Non leggere e non mostrare le mie chiavi.
 
+**TAPPA 4. Revisione di sicurezza di TUTTO il progetto** (richiesta del 29 dicembre 2026, di notte: «Finisci prima la tappa 3. Poi, stanotte, fai la TAPPA 4: revisione di sicurezza di TUTTO il progetto, non solo delle modifiche. Io dormo: lavora da solo, decidi tu i dettagli e scrivi lo stato in PIANO.md.»)
+
+Prova tutto solo su copie locali, con dati e chiavi finti. Non attaccare siti di altri. Non leggere e non mostrare le mie chiavi, i miei accessi e ~/VivaVoce.
+
+1. Scrivi chi potrebbe fare danni e come: un sito aperto nello stesso browser, un file caricato, un pacchetto .vivavoce o una copia di un compagno, un'altra persona sullo stesso PC o sulla stessa rete, un fornitore di AI, una libreria compromessa.
+2. Programma per PC: token e server locale (Origin, Host, DNS rebinding, CSRF), percorsi dei file, comandi eseguiti, permessi della cartella dati, chiavi nei registri e nelle segnalazioni, chiusura e aggiornamenti.
+3. File: PDF, Word, immagini, link Google, .vivavoce e copie. Prova zip bomb, percorsi che escono dalla cartella, file enormi o rotti, XML malevolo, HTML e script nei nomi e nei testi.
+4. AI: istruzioni nascoste nelle slide che provano a cambiare il voto, far uscire dati o inserire codice nella pagina. Tutto quello che arriva dall'AI va trattato come testo non fidato.
+5. Sito: XSS, CSP e intestazioni, service worker, chiave di OpenRouter nel browser, ritorno PKCE, clickjacking, link esterni, dati che restano su un PC condiviso.
+6. Scaricamenti e GitHub: HTTPS e SHA256 di voci e modelli, dipendenze con falle note, versioni fissate, permessi e segreti dei workflow, azioni fissate al commit, segreti finiti per sbaglio in tutta la storia di git.
+7. Privacy: controlla che la pagina dica il vero su cosa esce, verso chi e cosa resta, compresa la voce mandata a Google dalla dettatura di Chrome.
+
+Usa le skill e gli agenti già presenti, come ecc:security-reviewer. Puoi usare strumenti gratuiti e noti (per esempio pip-audit, bandit, gitleaks) solo dalla fonte ufficiale, in un ambiente temporaneo, senza account e senza mandare fuori codice o dati. Una skill nuova solo se è indispensabile, con le regole già scritte in PIANO.md.
+
+Per ogni difetto: gravità, prova che è reale, collaudo che prima fallisce, correzione, collaudo verde. Correggi tutti i gravi e i medi. Fai rivedere il risultato a un agente che non ha scritto le correzioni. Non complicare l'interfaccia, non togliere funzioni e non rompere i dati di chi usa già l'app.
+
+GitHub è pubblico: se un difetto riguarda anche la 1.7.0 già scaricabile, non descriverlo in file, commit o messaggi pubblici. Mettilo in un file locale fuori da git e dimmelo alla fine. Se trovi una chiave vera nella storia, non mostrarla: dimmi solo dove e che va annullata.
+
+Un commit per gruppo di correzioni. Alla fine suite completa, sito nei tre browser e prova su GitHub del solo ramo lavoro-in-corso: per questa hai il mio sì. Non toccare main, non pubblicare, non mettere online, non creare account, nessun costo.
+
+Se finisce il piano, salva lo stato in PIANO.md. Alla fine un messaggio breve: cosa era grave, cosa hai corretto, cosa resta, cosa devo decidere io.
+
 | Tappa | Cosa | Stato |
 |---|---|---|
 | 1 | L'AI si collega davvero | fatta (28 dicembre): riuscita con l'account vero di Gaetano |
 | 2 | Tutto semplice | fatta (28 dicembre) |
-| 3 | Controlli, revisione, prova su GitHub | da fare |
+| 3 | Controlli, revisione, prova su GitHub | fatti i controlli e la revisione (29 dicembre); suite completa e prova su GitHub in corso |
+| 4 | Revisione di sicurezza di tutto il progetto | da fare, dopo la 3 |
 
 **Richieste vere alle AI in questo lavoro: 12 su 12, finite.** Non farne altre.
 
@@ -91,7 +114,7 @@ Alla fine: app e sito aperti sul PC, una pagina con le schermate prima e dopo, e
 | Passo | Che cosa si vede |
 |---|---|
 | Prima apertura | «Su cosa la interrogo?», «Scegli slide e sbobine», «Non ho i file». Il resto è nel Menu |
-| File letto, senza AI | «Ho letto le sue slide. Manca un passo.», «Collega gratis», «Altre AI», «Più tardi». Nel programma per PC anche ChatGPT e Claude |
+| File letto, senza AI | «Ho letto le sue slide.», «Collega gratis», «Altre AI», «Più tardi». Nel programma per PC anche ChatGPT e Claude |
 | AI collegata | riparte da solo: «Preparo le domande», a che punto è, «Ferma» |
 | Domande pronte | «Sono pronto. Cominciamo?»: due domande di prova, senza voto |
 
@@ -100,7 +123,7 @@ Alla fine: app e sito aperti sul PC, una pagina con le schermate prima e dopo, e
 - «Più tardi» rimanda solo quel passo, e resta solo finché la pagina è aperta: alla riapertura si propone di nuovo. Se intanto c'è un'AI, il file che aspetta parte da solo, anche riaprendo la pagina.
 - L'interrogazione non parte mai da sola dopo un cambio di pagina: il browser vuole un tocco per far sentire la voce.
 - Una materia appena creata mostra gli argomenti dopo «Più tardi» o dopo la prima interrogazione; da «Altro» ci si arriva sempre.
-- La materia di tutti i giorni è una schermata: «Interrogami» (4 domande), «Scegli tu le domande», i capitoli chiusi, «Aggiungi lezioni», «Altro». In «Altro» ci sono «File e lezioni», «Domande d'esame» e «Argomenti e progressi», ognuna con la sua pagina.
+- La materia di tutti i giorni è una schermata: «Interrogami» (4 domande), «Scegli tu le domande», i capitoli chiusi, «Aggiungi lezioni», «Altro». In «Altro» ci sono «File e lezioni», «Domande d'esame» e «Tutti gli argomenti», ognuna con la sua pagina.
 - Le parole: «capitolo» e «argomento», al posto di «argomento» e «sottoargomento». I dati salvati non cambiano.
 - «Scegli tu le domande» parte da 4 consigliate: quello che sai meno e i ripassi di oggi. «Argomenti» e «Docente» dicono la scelta di adesso e si aprono con un tocco; ricerca, argomento a piacere e domande singole sono dentro «Argomenti», ritmo e voce dentro «Docente». Sul telefono «Inizia» resta sempre in vista, senza coprire niente.
 - Impostazioni: cinque righe con lo stato (AI, voce, microfono, dati, aiuto). Ognuna si apre.
@@ -117,14 +140,43 @@ Il sito su un iPhone finto, con 14 argomenti. Parole e cose da toccare che si ve
 | Schermata | Prima: parole, cose | Schermate | Adesso: parole, cose | Schermate |
 |---|---|---|---|---|
 | Prima apertura | 292, 12 | 3,0 e 3,8 | 43, 5 (senza la riga dell'iPhone 37, 4) | 1 e 1 |
-| File letto, senza AI | 122, 20 | 1,9 e 2,4 | 34, 5 | 1 e 1 |
+| File letto, senza AI | 122, 20 | 1,9 e 2,4 | 43, 5 | 1 e 1 |
 | Tornato con l'AI collegata | 89, 16 | 1,6 e 2,1 | 22, 5 | 1 e 1 |
-| Materie (tre) | 136, 25 | 2,5 e 3,3 | 39, 8 | 1 e 1,2 |
-| Materia | 239, 43 | 4,1 e 5,3 | 38, 10 | 1 e 1,1 |
-| Scegli le domande | 297, 77 | 4,6 e 5,9 | 43, 10 | 1 e 1,1 |
-| Impostazioni | 428, 24 | 3,7 e 4,9 | 30, 6 | 0,7 e 0,9 |
+| Materie (tre) | 136, 25 | 2,5 e 3,3 | 42, 8 | 1 e 1,2 |
+| Materia | 239, 43 | 4,1 e 5,3 | 41, 10 | 1 e 1,1 |
+| Scegli le domande | 297, 77 | 4,6 e 5,9 | 45, 10 | 1 e 1,1 |
+| Impostazioni | 428, 24 | 3,7 e 4,9 | 29, 6 | 0,7 e 0,9 |
 
 I limiti stanno in `LIMITS` (`tests/ui.py`) e li controllano `tests/e2e_misure.py` (programma, tutte e due le misure), `tests/sito_nuovo.py` (primo percorso) e `tests/sito_telefono.py` (360×640, 40 argomenti con nomi lunghi).
+
+### Tappa 3, com'è andata
+
+**Lo studente nuovo.** Un agente che non conosce il progetto, e vede solo le schermate, ha provato il percorso quattro volte: due sul telefono, due sul PC. All'ultimo giro di ognuno è arrivato in fondo da solo.
+
+| Dove | Dal vuoto alla prima domanda | Il giorno dopo |
+|---|---|---|
+| Sito, telefono | quattro tocchi più l'accesso a OpenRouter | ripreso da solo |
+| Programma, PC | 7 clic, OpenRouter compreso | un capitolo solo: 6 clic; la domanda di un compagno: 7; il verbale di ieri: 3; un'altra voce: 5; passare a un altro PC: 2 |
+
+Che cosa lo faceva esitare, e com'è adesso:
+
+- le frasi che non dicevano che cosa sarebbe successo: ora «Le domande sono pronte.», «premi «Scarica Sara e Nicola» qui sotto», «Il docente te le fa quando ti interroga su quelli»;
+- «Authorize» accanto a «Credit limit», sulla pagina di OpenRouter: ora diciamo di premere «Authorize» e nient'altro;
+- nel verbale quello che mancava si capiva solo dal colore: ora c'è scritto «Mancava»;
+- una domanda d'esame sola finiva «senza voto»: «Interrogami su questa» ora è un allenamento;
+- due pulsanti corallo nella scelta della voce: ora uno, quello della voce scelta;
+- il tempo passato fuori dall'interrogazione contava: ora l'orologio si ferma, anche se si riprende il giorno dopo.
+
+**Difetti trovati dalla revisione e dai collaudi nuovi** (tutti corretti, ognuno con un collaudo che prima falliva):
+
+- un elenco di argomenti scritto a mano mentre un'altra materia era in lettura restava fermo o ripartiva da solo quando non doveva;
+- riaprire la finestra mentre si autorizza OpenRouter o ChatGPT nel browser: l'attesa non ripartiva;
+- «Aggiungi domande» con un link e un file insieme perdeva il link;
+- una copia con un'interrogazione a metà danneggiata fermava la home a ogni apertura;
+- la copia pronta chiudeva una finestra con un testo non salvato;
+- nel sito, un ritorno senza «state» rifiutato da OpenRouter consumava il tentativo in corso.
+
+**Chi usa già l'app** ritrova materie, voti, domande scelte e impostazioni: lo prova `tests/sito_dati.py`, `tests/test_sequenze.py` e un giro con dati scritti dalla versione di prima e riaperti con questa.
 
 ## Da vedere con Gaetano
 
@@ -138,6 +190,9 @@ I limiti stanno in `LIMITS` (`tests/ui.py`) e li controllano `tests/e2e_misure.p
 7. **Idea, non fatta:** la risposta registrata e trascritta da Groq quando la dettatura tace c'è solo nel sito. Si può portare anche nel programma per PC, se ti serve.
 8. **La chiave di OpenRouter nel sito.** La loro guida sconsiglia di tenere le chiavi nell'archivio del browser. Un sito senza server non ha altro posto: per questo la pagina accetta solo codice nostro (CSP) e la chiave non esce mai da lì. **Proposta:** va bene così finché i modelli sono gratuiti; chi ha messo soldi su OpenRouter può dare alla chiave un limite di spesa dal loro sito.
 9. **Il nome della voce sulla pagina Privacy di OpenRouter** si vede solo dopo l'accesso. Il testo parla di «free» e «train»: se quando ci passi leggi parole diverse, dimmele.
+10. **La data dell'esame** ora si può mettere, ma nessuno la chiede. **Proposta:** chiederla una volta, dopo la prima interrogazione finita, con «Più tardi».
+11. **Uscire dall'interrogazione.** Chi prova l'app cerca una parola come «Esci»; adesso c'è il Menu, e l'interrogazione resta a metà da riprendere. Non l'ho cambiata perché quella schermata è il modello.
+12. **«Continua sul telefono».** Quando il sito è online, il programma può proporre la copia per il telefono con un QR. Non fatto: serve l'indirizzo.
 
 ---
 

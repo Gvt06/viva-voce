@@ -61,7 +61,7 @@ Con un account ChatGPT gratuito OpenAI rifiuta il collegamento: Viva voce te lo 
 
 Ne basta una, ma conviene averne due: se una è piena o non risponde, Viva voce continua da sola con l'altra, dallo stesso punto dell'interrogazione, e te lo dice in una riga.
 
-- **OpenRouter:** premi «Collega gratis», accedi e autorizza. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: circa quattro interrogazioni da 4 domande, oppure una o due da 10. I suoi modelli gratuiti sono spesso pieni. Se succede Viva voce te lo dice lì, senza perdere niente, e scegli tu: aspettare, oppure usare anche i modelli che possono conservare i tuoi testi e usarli per addestrarsi. Questa seconda strada è spenta finché non la scegli, e si cambia idea dalle Impostazioni.
+- **OpenRouter:** premi «Collega gratis». Il suo sito è in inglese: premi la G di Google per entrare con il tuo account, poi «Authorize» per dare il permesso. Non si paga niente: lascia il resto com'è. Nessuna chiave da copiare. Dà 50 richieste gratis al giorno: circa quattro interrogazioni da 4 domande, oppure una o due da 10. I suoi modelli gratuiti sono spesso pieni. Se succede Viva voce te lo dice lì, senza perdere niente, e scegli tu: aspettare, oppure usare anche i modelli che possono conservare i tuoi testi e usarli per addestrarsi. Questa seconda strada è spenta finché non la scegli, e si cambia idea dalle Impostazioni.
 - **Groq** (facoltativa, in «Altre AI»): premi «Prendi la chiave gratis», crea la chiave sul sito di Groq e copiala, poi premi «Incolla e prova». È la più veloce, senza carta di credito: 100 richieste al giorno per ogni modello, di solito tre o quattro interrogazioni di 10 domande. La sua pagina si apre in una finestra in incognito, per evitare vecchi accessi rimasti a metà. Il suo sito a volte non fa entrare: se succede usa OpenRouter, Viva voce funziona tutta anche senza Groq.
 
 I limiti di OpenRouter e Groq sono quelli pubblicati sui loro siti, controllati il 25 dicembre 2026: possono cambiare.
@@ -73,7 +73,7 @@ Con «Prova tutte le AI» ognuna riceve una domanda vera, e vedi chi risponde e 
 ## Come si usa
 
 1. **Scegli le tue slide.** Vanno bene PDF di slide e sbobine, immagini di grafici (PNG o JPG), file Word e testo. La materia prende il nome dal file. Non hai file? Con «Non ho i file» scrivi gli argomenti o incolli un testo.
-2. **Viva voce prepara le domande.** L'AI divide il materiale in argomenti d'esame, con i punti attesi, poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «fonte non trovata», e conviene controllare il punto sulle slide.
+2. **Viva voce prepara le domande.** L'AI divide il materiale in argomenti d'esame, con quello che c'è da dire, poi descrive ogni grafico e lo collega all'argomento giusto. Sotto ogni punto vedi da quale pagina viene e la frase esatta del materiale. Viva voce controlla che quella frase ci sia davvero; se non la trova scrive «da verificare», e conviene controllare il punto sulle slide.
 3. **Cominciamo.** La prima volta sono due domande di prova, senza voto. Rispondi a voce con il microfono grande al centro; se preferisci, premi «Scrivi invece».
 4. **Leggi il verbale.** Contiene le lacune di ogni argomento e cosa ripassare. In Esame, con almeno 4 risposte, c'è anche una fascia di voto (per esempio 24-27). Se non sei d'accordo, premi «Non sono d'accordo»: il verbale viene corretto di nuovo da capo, una volta sola, e se le due correzioni sono lontane le vedi entrambe.
 
@@ -83,7 +83,7 @@ Il resto sta in «Altro», nella pagina della materia.
 
 - **File e lezioni.** Se un file contiene più lezioni, Viva voce le riconosce da sola: qui puoi cambiare i nomi, unirle, dividerle a una pagina o scegliere «Non dividere».
 - **Domande d'esame.** Sono quelle che il professore ha fatto davvero: Viva voce le collega da sola agli argomenti e il docente le usa per prime. Le scrivi una per riga, oppure le prendi da un PDF, un Word, un Excel, un file di testo, una foto, o da un link di Google Documenti o Fogli condiviso con «Chiunque abbia il link». Prima di aggiungerle vedi l'anteprima. Il file non viene conservato, ma il suo testo va all'AI che hai collegato. Con «Copia le domande» le mandi agli amici, anche senza le slide.
-- **Argomenti e progressi.** Tutti gli argomenti con la tua padronanza, la ricerca, e la scelta «Per lezione» o «Per capitolo».
+- **Tutti gli argomenti**, con la tua padronanza, la ricerca, e la scelta «Per lezione» o «Per capitolo».
 - **Nome, esame e docente.** La data dell'esame, e come interroga il tuo professore: se lo scrivi, il docente lo imita.
 
 Su ogni argomento trovi anche «Spiegamelo con i grafici».

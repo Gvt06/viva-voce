@@ -129,6 +129,8 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         if existing:
             out["aggiorna"] = [{"argomento": existing[0], "punti_nuovi": ["Punto aggiunto dalle slide"], "figure": figs[-1:]}]
         return json.dumps(out, ensure_ascii=False)
+    if "VOCI DEL PROGRAMMA" in text and "§rotto" in text:  # un elenco che l'AI non sa leggere
+        return '{"argomenti": []}'
     if "VOCI DEL PROGRAMMA" in text:
         return "```json\n" + json.dumps({"argomenti": [{"titolo": "Regolazione della pressione arteriosa", "sintesi": "Barocettori e sistema RAA.",
                                                        "punti": ["Barocettori carotidei e aortici", "Sistema renina-angiotensina-aldosterone"],

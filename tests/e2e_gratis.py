@@ -88,12 +88,12 @@ try:
         page.click("#v-home [data-act=first]")
         page.wait_for_selector("#m-body [data-need]")
         said = page.inner_text("#m-body")
-        ok("Ci siamo quasi" in said and "Manca un passo" in said and "Gemini" not in said and page.locator("#m-body .btn.pri").count() == 1 and "Collega gratis" in page.inner_text("#m-body .btn.pri"),
+        ok("Ci siamo quasi" in said and "Collega l'AI gratuita" in said and "Gemini" not in said and page.locator("#m-body .btn.pri").count() == 1 and "Collega gratis" in page.inner_text("#m-body .btn.pri"),
            "«Cominciamo» without an AI: one step is missing, with one big button; free Gemini is not proposed")
         page.screenshot(path=str(OUT / "g0-primo-avvio.png"))
         page.click("#m-body [data-act=connectOr]")
         page.wait_for_selector("#or-reopen", timeout=15000)
-        ok("premi «Autorizza»" in page.inner_text("#m-body") and page.is_visible("#m-body [data-act=orKey]"), "one click: OpenRouter's page opens and Viva voce waits, with another way out")
+        ok("premi la G di Google, poi «Authorize»" in page.inner_text("#m-body") and page.is_visible("#m-body [data-act=orKey]"), "one click: OpenRouter's page opens and Viva voce waits, with another way out")
         page.screenshot(path=str(OUT / "g1-attesa.png"))
         orr["mode"] = "codice scaduto"
         other = ctx.new_page()
@@ -163,6 +163,17 @@ try:
         until(lambda: page.is_checked("#or-more") and warn())
         page.click("[data-act=keyDel][data-k=openrouter]")
         ok(until(lambda: page.is_visible("[data-act=orLogin]")) and quiet() and not page.is_visible("#or-more"), "«Scollega»: the privacy choice goes back to the start")
+
+        print("== collegata mentre si scrive in una finestra")
+        page.click("[data-act=orLogin]")
+        page.wait_for_selector("#or-reopen", timeout=15000); link = page.get_attribute("#or-reopen", "href")
+        page.goto(URL); ui.ready(page); ui.later(page); ui.subject(page); ui.pane(page, "real"); page.click("#v-subject [data-act=realOpen]")
+        page.fill("#rq-text", "Mi parli dello shock settico")
+        other = ctx.new_page(); other.goto(link); other.close()
+        ui.chip(page, "AI: OpenRouter")
+        ok(page.is_visible("#rq-text") and page.input_value("#rq-text") == "Mi parli dello shock settico", "the window stays open, with what was being written")
+        page.fill("#rq-text", ""); page.click("#m-body [data-act=close]"); ui.settings(page, "ai"); page.wait_for_selector("#or-more")
+
         put("api/settings", {"openrouterKey": "sk-or-finta-1234"}); page.click("[data-act=provRefresh]")
         ok(until(lambda: page.is_visible("#or-more")) and not page.is_checked("#or-more"), "connected again: the switch is off")
 

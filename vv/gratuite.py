@@ -630,7 +630,7 @@ class OpenRouter(Compat):
         return e
 
     async def status(self, refresh: bool = False) -> dict:
-        if self.login.get("status") and time.time() - self._try["at"] > self.LOGIN_S:
+        if self._try and self.login.get("status") and time.time() - self._try["at"] > self.LOGIN_S:  # niente _try: il codice si sta scambiando con la chiave
             self._failed("late")
         st = await super().status(refresh)
         if not self.key():
@@ -665,7 +665,7 @@ class OpenRouter(Compat):
 
     async def finish_login(self, state: str, code: str) -> str:
         """Scambia il codice con una chiave; la restituisce. Se manca lo «state» (OpenRouter non lo riporta a chi nega il permesso) basta che ci sia un
-        tentativo in corso: il codice di un altro non passa lo stesso, perché la prova (il verifier) ce l'ha solo chi lo ha chiesto."""
+        tentativo in corso: un codice chiesto da un altro OpenRouter lo rifiuta, perché la prova (il verifier) è la nostra."""
         t = self._try
         if not t:
             raise self._failed("no_try")
@@ -689,6 +689,8 @@ class OpenRouter(Compat):
                 raise self._failed("offline", f"{host}: nessuna risposta") from None
             said = _said(e.raw, code, t["verifier"])
             why = "upstream" if e.http == 429 or e.http >= 500 else "late" if "expired" in said.lower() else "refused"
+            if not state:  # forse non era il ritorno vero, che può ancora arrivare
+                self._try = t
             raise self._failed(why, f"{host}, HTTP {e.http}: {said}".rstrip(": ")) from None
         except (ValueError, AttributeError):
             key = ""

@@ -1305,9 +1305,11 @@ def make_handler(app: App):
             if path == "/api/ping":
                 return self._json({"app": "vivavoce", "version": VERSION})
             m = re.match(r"^/openrouter/ritorno/([\w-]{0,60})$", path)
+            if m and self.headers.get("Sec-Fetch-Dest", "document") != "document":  # si torna aprendo la pagina: mai di nascosto da un altro sito, per esempio con un'immagine
+                return self._err(403, "Richiesta non autorizzata.", "forbidden")
             if m:  # il ritorno dalla pagina di OpenRouter: lo riconosce lo «state» di questo tentativo, che vale una volta
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
-                r = await app.openrouter_back({"state": m.group(1) or q.get("state"), "code": q.get("code"), "names": list(q)})
+                r = await app.openrouter_back({"state": m.group(1) or q.get("state") or "manca", "code": q.get("code"), "names": list(q)})  # qui c'è sempre: è nel nostro indirizzo
                 self.send_response(303)  # il codice esce dalla barra dell'indirizzo
                 self.send_header("Location", "/openrouter/" + ("fatto" if r["ready"] else "no"))
                 self.send_header("Referrer-Policy", "no-referrer")

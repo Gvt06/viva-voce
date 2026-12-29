@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from copia_finta import DAY, KEYS, T0, TOKEN, app, dump, exam, fill, load, png, same, save, topic  # noqa: E402
+from copia_finta import DAY, HALF, KEYS, T0, TOKEN, app, dump, exam, fill, load, png, same, save, topic  # noqa: E402
 from vv import copia, server  # noqa: E402
 
 FAILS = []
@@ -161,6 +161,14 @@ e = app()
 load(e, with_file(data, dati_json=json.dumps(docs).encode()))
 ok(nasty not in json.dumps(dump(e), default=str) and set(dump(e)["sessions"]) == {"v1", "v2", "v3", "v4", "v5", "x1"} and dump(e)["sessions"]["x1"] == good,
    "una copia preparata apposta non mette codice al posto di voti e pagine; il resto entra")
+docs, stuck = json.loads(z.read("dati.json")), []
+for k, v in [("items", [None]), ("items", None), ("items", [{"who": "stu", "text": 5}]), ("turns", None), ("turns", ["testo"]), ("evals", [{"score": nasty}]), ("map", []), ("figs", None),
+             ("system", 5), ("cfg", {"plan": [None]}), ("principale", nasty), ("subjectId", "altra")]:
+    docs["current"], e = {**HALF, k: v}, app()
+    load(e, with_file(data, dati_json=json.dumps(docs).encode()))
+    if e.store.current or set(dump(e)["topics"]) != {"t1", "t2"}:
+        stuck.append((k, v))
+ok(not stuck, f"un'interrogazione a metà che la pagina non saprebbe riprendere resta fuori, il resto entra {stuck}")
 e = fill(app())
 was = dump(e)
 docs = json.loads(z.read("dati.json"))

@@ -67,7 +67,7 @@ def keys(page, url, bad):
     page.reload(); ready(page)
     page.click("#v-home [data-act=first]")
     need = page.inner_text("#modal")
-    ok("Manca un passo" in need and "Collega gratis" in need and "Altre AI" in need and "Più tardi" in need and "Groq" not in need and page.query_selector("#modal [data-act=connectClaude], #modal [data-act=connectGpt]") is None,
+    ok("Collega l'AI gratuita" in need and "Collega gratis" in need and "Altre AI" in need and "Più tardi" in need and "Groq" not in need and page.query_selector("#modal [data-act=connectClaude], #modal [data-act=connectGpt]") is None,
        f"l'AI si chiede quando serve: gratis, con «Altre AI» e «Più tardi»; non Groq, e non gli accessi a Claude e ChatGPT ({need!r})")
     page.keyboard.press("Escape")
 
@@ -226,7 +226,7 @@ def reasons(page, url, bad):
     page.fill("#key-openrouter", OR_KEY)
     page.click("#modal [data-act=keySave]")
     on(page, "con la chiave incollata")
-    ok(until(lambda: page.is_hidden("#modal"), "la finestra si chiude"), "«Incolla una chiave» porta alla casella giusta, e si collega")
+    ok(until(lambda: page.is_visible("#r-go"), "la proposta") and not page.locator("#key-openrouter").count(), "«Incolla una chiave» porta alla casella giusta, si collega, e si riparte da quello che si voleva fare")
 
     said = call(page, "POST", "/api/segnala", {"text": "", "view": "home", "browser": "x", "errors": []})[1]["text"]
     ok("code, state" in said and "HTTP 403" in said and "Authorization code expired" in said, "nella segnalazione ci sono i nomi dei parametri, lo stato e il messaggio")

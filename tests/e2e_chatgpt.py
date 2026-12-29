@@ -64,7 +64,7 @@ try:
         page.click("#f-add")
         page.wait_for_selector("#v-home [data-step=ai]", timeout=20000)
         said = page.inner_text("#v-home")
-        ok("Ho letto il suo testo" in said and "Manca un passo" in said and "Non è andata" not in said, "the text is read: it says so, and what comes next")
+        ok("Ho letto il suo testo" in said and "Collega l'AI gratuita" in said and "Non è andata" not in said, "the text is read: it says so, and what comes next")
         ok(page.locator("#v-home .btn.pri").count() == 1 and page.locator("#v-home .btn.pri").get_attribute("data-act") == "connectOr" and "ChatGPT Plus o Pro, o Claude Pro" in said
            and page.inner_text("#v-home [data-act=connectGpt]") == "Continue with ChatGPT", "one big button, the free AI; below, who already has a plan: ChatGPT with the official label, and Claude")
         page.screenshot(path=str(OUT / "c1-primo-avvio.png"), full_page=True)
@@ -102,6 +102,8 @@ try:
         url = page.locator(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')").get_attribute("href")
         ok(url.startswith(BASE + "/api/accounts/authorize?") and "client_id=oaiapp_" in url and "agent_name_hint" not in url,
            "the page is OpenAI's sign-in, with the client kept from the refused attempt")
+        page.goto(URL)  # la finestra si chiude e si riapre mentre si accede: torna ad aspettare da sola
+        page.wait_for_selector("#v-home [data-act=connectGpt]")
         with urllib.request.urlopen(url, timeout=30) as r:  # lo studente accede e conferma, nel suo browser
             ok("Collegato" in r.read().decode(), "the browser page says it is connected")
         page.wait_for_selector("#m-title:has-text('Stai usando il tuo piano ChatGPT')", timeout=20000)

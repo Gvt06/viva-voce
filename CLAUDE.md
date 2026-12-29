@@ -19,6 +19,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - `tests/e2e_dettatura.py` simula un microfono che parla e una dettatura muta.
   - `tests/test_lezioni.py`, `tests/e2e_lezioni.py` (600 pagine, 400 schede) e `tests/e2e_tanti_file.py` (venti file, correzioni, pacchetto) controllano le lezioni. Nei testi finti la riga `§L titolo :: punto; punto` diventa una scheda con pagina e frase (`tests/fake_brain.py`).
   - `tests/test_nome.py`, `tests/test_segnala.py` (chiavi finte da non trovare mai), `tests/test_novita.py` con il GitHub finto (`tests/fake_github.py`) ed `tests/e2e_segnala.py` controllano il nome, le segnalazioni e l'avviso di versione nuova.
+  - `tests/e2e_coda.py` controlla quello che aspetta il suo turno: file ed elenchi di materie diverse, «Annulla», «Ferma», la materia eliminata a metà.
   - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC.
@@ -81,7 +82,7 @@ Campi da conoscere:
 - argomento: `extra` {materiale: [punti aggiunti]} quando più lezioni parlano dello stesso argomento, `newPoints` i punti mai chiesti;
 - materiale: `digest` (lo stesso file non entra due volte), `queued` (in coda per l'analisi), `lessons` {list: [{k, name, page, at}], hand: corrette dallo studente}, `segStarts` (dove ha tagliato un'analisi interrotta, per riprenderla uguale);
 - materia: `view` ('lezione' o 'argomento', cioè per capitolo), come lo studente guarda l'elenco;
-- materia: `todo` [titoli], gli argomenti scritti a mano che aspettano un'AI, come `queued` per i file.
+- materia: `todo` [titoli], gli argomenti scritti a mano che aspettano un'AI, come `queued` per i file; `hold` se quell'elenco è stato fermato o l'AI non l'ha capito: aspetta «Prepara le domande» e non riparte da solo.
 
 Che cosa si vede lo decide `stepOf` in `web/app.js`: a che punto è la materia, che cosa dice il docente e il solo pulsante corallo. Finché non ci sono argomenti riempie la schermata (`stepHTML`), dopo è una riga (`lineHTML`); `nextStep` sceglie la prossima cosa per la home. Quando serve un'AI si passa da `needAI(da dove riprendere)`: appena è collegata `aiDone` riprende da lì, e i file in coda ripartono da soli (`runQueue`). Un file che c'è già risponde con il codice `twice`: non è un errore.
 
@@ -90,6 +91,8 @@ Le sezioni non si salvano: `GET /api/state` le ricava ogni volta in `sections` {
 La pagina della materia si riscrive a pezzi (`fill`, solo quelli cambiati) dentro `steady`, che tiene fermo il punto che si guarda. Usali per ogni elenco lungo.
 
 Una domanda diventa «già fatta» solo quando il docente la fa davvero (`markAsked`), non quando la si sceglie.
+
+«Indietro» del telefono chiude quello che sta sopra a tutto o torna alla schermata prima, ed esce solo dalle materie (`deep`, `trail`, `shut`). Una schermata o una finestra nuova va contata in `deep()`, altrimenti «indietro» la salta. Lo prova `backs` in `tests/sito_telefono.py`.
 
 Dalla pagina si salvano solo i campi cambiati, con `patch()` (`PUT /api/doc/<raccolta>/<id>?patch=1`): mai l'oggetto intero, perché nel frattempo l'analisi o un'altra finestra possono averlo cambiato. Una finestra con dati non salvati imposta `S.guard`.
 

@@ -255,7 +255,7 @@ try:
         print("== scegli le domande, per lezione")
         page.goto(URL)
         ui.chip(page, "AI:", 30000)
-        page.click("[data-act=resumeDrop]"); page.click("#a-yes")
+        ui.drop(page)
         page.click("#v-home .item[data-act=open][data-id=f]"); page.click("#sj-top [data-act=custom]")
         num = lambda: int(page.inner_text("#su-n"))
         ok(num() == 4 and page.is_visible("#su-go") and not page.is_visible("#su-tree"), "four questions to start with, and the four hundred sheets out of the way")

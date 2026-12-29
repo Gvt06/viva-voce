@@ -28,13 +28,16 @@ FIG_MAX = 20 * 1024 ** 2
 ONE_MAX = 100 * 1024 ** 2   # un file della copia: compresso può sembrare piccolissimo, e poi riempire la memoria
 ALL_MAX = 4 * 1024 ** 3
 PROGRESS = ("mastery", "attempts", "last", "lastAt", "due", "interval", "gaps", "hist")
-NOT_ONE = f"Questo file non è una copia di {NOME}."
+NOT_ONE = f"Questo file non è una copia di {NOME}. La copia si fa sull'altro dispositivo: Menu, «Salva una copia»."
 BROKEN = "Questa copia è rovinata o incompleta: non ho cambiato niente. Prova a scaricarla o a copiarla di nuovo."
 NUM = (int, float)
 MARK = {"who": str, "text": str, "score": NUM, "ok": [str], "miss": [str], "wrong": [str], "model": str, "secs": NUM}
+# un'interrogazione a metà (saveCurrent in app.js): entra solo se la pagina può riprenderla
+HALF = {"subjectId": str, "cfg": {"mode": str, "n": NUM, "follow": NUM, "plan": [{"id": str, "q": str}]}, "map": dict, "figs": dict, "system": str, "turns": [{"role": str, "content": str}],
+        "items": [MARK], "evals": [MARK], "principale": NUM}
 REPORT = {"voto": NUM, "giudizio": str, "forza": [str], "ripasso": [str], "espo": [str], "domande": [str], "args": [{"title": str, "score": NUM, "comment": str, "gaps": [str]}]}
 TYPES = {  # quello che la pagina si aspetta (vedi _fits): un campo di un'altra forma si scarta, così una copia strana non la blocca
-    "subjects": {"name": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": list, "realLinks": dict, "realSeen": dict, "groups": dict, "todo": [str]},
+    "subjects": {"name": str, "notes": str, "style": str, "exam": str, "view": str, "at": NUM, "real": list, "realLinks": dict, "realSeen": dict, "groups": dict, "todo": [str], "hold": bool},
     "materials": {"subjectId": str, "name": str, "kind": str, "digest": str, "chars": NUM, "pages": NUM, "figures": NUM, "at": NUM, "analyzedAt": NUM,
                   "topicCount": NUM, "warnings": list, "lessons": {"list": [{"k": str, "name": str, "page": NUM, "at": NUM}]}, "segStarts": list, "seenTopics": list, "linkedTopics": list},
     "topics": {"subjectId": str, "materialId": str, "title": str, "summary": str, "src": str, "mastery": NUM, "attempts": NUM, "last": NUM, "lastAt": NUM, "due": str,
@@ -140,7 +143,7 @@ def _clean(docs: dict) -> dict:
         out[c] = {k: d for k, d in out[c].items() if d.get("subjectId") in sids}
     out["figures"] = {k: d for k, d in out["figures"].items() if d.get("materialId") in out["materials"] and NAME.match(d.get("file") or "")}
     cur = docs.get("current")
-    ok = isinstance(cur, dict) and isinstance(cur.get("cfg"), dict) and isinstance(cur.get("items"), list) and cur.get("subjectId") in sids
+    ok = _fits(cur, HALF) and all(cur.get(k) is not None for k in HALF) and cur["subjectId"] in sids
     return {**out, "current": cur if ok else None}
 
 

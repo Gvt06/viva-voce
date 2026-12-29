@@ -65,6 +65,9 @@ def demo(p):
     p.fill("#d-risposta", "È la curva di dissociazione; ha forma sigmoide perché il legame è COOPERATIVO. Nel muscolo si sposta a destra.")
     p.click("#d-confronta")
     ok(ticks(p) == [True, True, False, True, False] and text(p, "#d-esito").split() == ["3", "su", "5"], f"scrivendo, i punti detti sono già spuntati {ticks(p)}")
+    p.wait_for_timeout(400)  # il timbro arriva con un piccolo salto
+    ok(p.evaluate("""() => { const t = document.createRange(), s = document.querySelector('#d-esito').getBoundingClientRect(); t.selectNodeContents(document.querySelector('#d-confronto h2'));
+      return [...t.getClientRects()].every(r => r.right <= s.left || r.left >= s.right || r.bottom <= s.top || r.top >= s.bottom); }"""), "il timbro col conto non copre il titolo")
     ok("sigmoide" in text(p, "#d-detto") and not p.is_visible("#d-rispondi"), "la mia risposta resta accanto ai punti attesi")
     ok(p.is_visible("#d-fig text.dopo") and "P50" in text(p, "#d-incalza-t"), "si vede la soluzione, e il docente insiste sul primo punto che manca")
     p.click("#d-punti li:nth-child(3) label")
@@ -80,7 +83,7 @@ def demo(p):
     ok(ticks(p) == [True, True, True, False] and "sinistro" in text(p, "#d-incalza-t"), f"un ramo dimenticato non viene spuntato per sbaglio {ticks(p)}")
     p.click("#d-altra")
     p.click("#d-altra") if not p.is_visible("#d-rispondi") else p.click("#d-confronta")
-    ok(not any(ticks(p)) and "Spunta" in text(p, "#d-aiuto") and not p.is_visible("#d-detto"), "a voce, i punti li spunto io")
+    ok(not any(ticks(p)) and "Spunta" in text(p, "#d-aiuto") and not p.is_visible("#d-detto") and p.evaluate("getComputedStyle(document.querySelector('#d-esito')).opacity") == "0", "a voce, i punti li spunto io, e il conto compare dal primo")
     p.click("#d-altra")
     ok("grafico" in text(p, "#d-testo"), "dopo l'ultima si ricomincia")
 

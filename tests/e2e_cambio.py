@@ -129,12 +129,12 @@ try:
             page.goto(URL); ui.chip(page, "AI: ")
             page.wait_for_selector("#v-home [data-step=half], #v-home [data-step=first], #v-home .item")  # la home è disegnata: se c'è un'interrogazione a metà si vede
             if page.is_visible("[data-act=resumeDrop]"):
-                page.click("[data-act=resumeDrop]"); page.click("#a-yes"); page.wait_for_selector("[data-act=resumeDrop]", state="detached")
+                ui.drop(page)
             if page.is_visible("#v-home [data-act=later]"):
                 ui.later(page)
             page.click(f"#v-home .item[data-act=open][data-id={sid}]"); page.click("#sj-top [data-act=custom]")
             ui.picks(page, "tops"); page.wait_for_selector("#su-tree .tree")
-            page.click("#qt-tutte"); page.click("#su-go")
+            ui.every(page); page.click("#su-go")
 
         def turn(n):
             until(lambda: state() == "Tocca a te" and line().startswith(f"Domanda {n}:"), f"domanda {n}")

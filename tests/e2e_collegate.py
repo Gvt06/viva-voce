@@ -149,8 +149,8 @@ try:
         page.evaluate("() => { const f = window.vv0 = fetch; window.fetch = async (u, o) => { if (o?.method === 'PUT') await new Promise(r => setTimeout(r, 700)); return f(u, o); }; }")  # salvataggio lento
         page.select_option("#v-subject .rq-loose select", "t-mic")
         page.click("#v-subject .rq-loose [data-act=realLinkTo]")
-        page.wait_for_selector("#v-subject .real:has-text('6 domande d')", timeout=5000)
-        ok(page.locator("#v-subject .rq-loose").count() == 0, "«Malaria» linked by hand: nothing left to link")
+        page.wait_for_selector("#v-subject .rq-loose", state="detached", timeout=5000)
+        ok("6 domande d'esame" in page.inner_text("#v-subject .real"), "«Malaria» linked by hand: nothing left to link")
         ui.back(page)
         un = page.locator("#v-subject .topics li:has([data-id=t-mic]) [data-act=realUnlink]").last
         un.focus()
@@ -161,7 +161,7 @@ try:
         page.keyboard.press("Enter")
         ui.pane(page, "real")
         page.wait_for_selector("#v-subject .real:has-text('1 in attesa')", timeout=15000)
-        ok(True, "«Non c'entra» unlinks it again (keyboard)")
+        ok(True, "«Togli da qui» unlinks it again (keyboard)")
         time.sleep(1)
         ok("1 in attesa" in page.inner_text("#v-subject .real") and len(links_calls()) == 2 and "[D2]" not in links_calls()[-1]["text"],
            f"corrections stay; linking by hand only asks which points answer that question ({len(links_calls())} calls)")
@@ -225,14 +225,24 @@ try:
         apri("real")
         page.click("#v-subject .real [data-act=realOpen]")
         page.fill("#rq-text", "Shigella e antibiotici")
-        page.click("[data-act=realText]")
-        page.wait_for_selector("#rp-add", timeout=20000)
-        page.click("#rp-add")
+        page.click("[data-act=realText]")  # una domanda chiara si aggiunge subito
         page.wait_for_selector("#v-subject .real:has-text('7 domande d'):not(:has(.busybar))", timeout=30000)
         page.wait_for_selector("#v-subject .real:has-text('6 collegate')", timeout=30000)
         calls = links_calls()
         ok(len(calls) == 4 and "[D1] Shigella e antibiotici" in calls[-1]["text"] and "[D2]" not in calls[-1]["text"],
            f"only the new question is linked ({len(calls)} calls)")
+        page.click("[data-act=realQuiz]")  # «Interrogami su queste»: subito, senza passare dalla scelta
+        page.wait_for_selector("#v-session:not([hidden]) #send:not([disabled])", timeout=30000)
+        got = [q for q, _ in given()]
+        ok(len(got) == 4 and set(got) <= {*REAL[:5], "Shigella e antibiotici"}, f"«Interrogami su queste»: an exam with four of them ({got})")
+
+        ui.menu(page, "home"); ui.subject(page); page.click("#sj-top [data-act=custom]")
+        ok(page.inner_text("#pv-tops") == "Tutti" and not page.is_checked("#su-only"), "afterwards the choice starts clean: no filter left on behind a closed row")
+        ui.picks(page, "tops"); page.check("#su-only")
+        ok("Solo domande d'esame" in page.inner_text("#pv-tops"), f"with the filter on, the closed row says it ({page.inner_text('#pv-tops')!r})")
+        page.click("#v-setup [data-act=realOpen]")
+        ok(page.is_visible("#rq-text") and page.is_visible("#v-subject .real"), "a question of one's own can be added from here too")
+        page.keyboard.press("Escape")
 
         print("== finestra stretta")
         page.set_viewport_size({"width": 380, "height": 800})
@@ -247,6 +257,20 @@ try:
         page.wait_for_selector("#m-body .rq-modes")
         ok(page.evaluate("document.querySelector('#m-body').scrollWidth <= document.querySelector('#m-body').clientWidth + 1"), "narrow window: the window fits")
         page.screenshot(path=str(OUT / "c4-stretta-finestra.png"))
+
+        print("== una domanda d'esame sola: con una risposta il voto non c'è, e allora si corregge subito")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        put(tok, "subjects", {"id": "una", "name": "Nefrologia", "at": 5, "style": "equilibrato", "notes": "", "real": ["Mi parli della clearance"],
+                              "realLinks": {"mi parli della clearance": {"t": ["t-una"], "p": [], "ok": ["t-una"]}}})
+        put(tok, "topics", {"id": "t-una", "subjectId": "una", "title": "Clearance renale", "points": ["Definizione", "Formula"], "questions": ["Che cos'è la clearance?"]})
+        page.goto(URL); ui.subject(page, "Nefrologia"); ui.pane(page, "real")
+        page.wait_for_selector("#v-subject .real:has-text('collegata al suo argomento'):not(:has(.busybar))", timeout=30000)
+        said = page.inner_text("#v-subject .real")
+        ok("1 domanda d'esame, collegata al suo argomento. Il docente te la fa quando ti interroga su quello." in said, f"detto al singolare: {said[:140]!r}")
+        page.click("[data-act=realQuiz]")
+        page.wait_for_selector("#v-session:not([hidden]) #send:not([disabled])", timeout=30000)
+        ok("Allenamento" in page.inner_text("#v-session"), "«Interrogami su questa» è un allenamento")
+        ui.menu(page, "home"); ui.drop(page)
         ok(not errors, f"no page errors: {errors}")
         b.close()
 finally:

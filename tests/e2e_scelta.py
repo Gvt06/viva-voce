@@ -105,8 +105,7 @@ try:
         def choose(sid="m"):
             home()
             if page.is_visible("[data-act=resumeDrop]"):
-                page.click("[data-act=resumeDrop]")
-                page.click("#a-yes")
+                ui.drop(page)
             page.click(f"#v-home .item[data-act=open][data-id={sid}]")
             page.click("#sj-top [data-act=custom]")
             tree()
@@ -188,13 +187,11 @@ try:
         ok(num() == 2 and half(), f"without Mycology: {num()}, «Tutti» half full")
         page.click("#su-all")
         ok(num() == 3 and page.is_checked("#su-all"), "«Tutti» half full: one click ticks everything")
-        each, tops = set(), set()
-        for _ in range(12):  # «Le scelgo io» parte dalle domande appena sorteggiate: così si vedono
-            page.click("#qt-gruppo"); page.click("#qt-mie")
-            each |= {tuple("1 scelta" in x for x in page.locator("#su-tree .tg > .tr small").all_inner_texts())}
-            tops |= {x.split("\n")[0] for x in page.locator("#su-tree .tg ul > li > .tr label span").all_inner_texts() if "1 di" in x or "scelta" in x}
-        ok(each == {(True, True, False)} and num() == 3, f"twelve draws: always one for each chapter ({each})")  # il terzo ha una scheda sola: è scelto tutto
-        ok(len(tops) >= 3, f"and not always the same topics ({sorted(tops)})")  # Candida e almeno due Gram negativi: pretenderli tutti e tre fallirebbe per caso 6 volte su 100
+        piece = lambda n: re.search(rf"^const {n} = [^\n]*$|^function {n}\(.*?^}}", src, re.M | re.S).group(0) + "\n"  # la regola vera, provata sessanta volte
+        got = page.evaluate("""code => { const planOf = new Function(code + ';return planOf')(), row = (id, ...qs) => ({t: {id}, items: qs.map(q => ({id: 'd:' + q, k: 'lezione', q, asked: 0}))});
+          const gs = [[row('a', '1', '2'), row('b', '3'), row('c', '4')], [row('d', '5'), row('e', '6')], [row('f', '7')]], b = {groups: gs.map(rows => ({rows})), rows: gs.flat()};
+          return Array.from({length: 60}, () => planOf({qty: 'gruppo', mode: 'esame'}, b).map(x => x.id)); }""", "".join(map(piece, ("realKey", "shuffle", "usable", "pickKey", "chosenRows", "pickOne", "planOf"))))
+        ok(all(len(x) == 3 for x in got) and [{x[k] for x in got} for k in range(3)] == [set("abc"), set("de"), set("f")], f"sixty draws: always one for each chapter, and not always the same topic ({got[:3]})")
         page.click("#qt-una")
         ok(num() == 6 and page.is_checked("#su-all"), f"back from «Le scelgo io»: everything is ticked ({num()})")
         page.click("#qt-mie"); page.check("#su-all"); page.uncheck("#su-all")
@@ -236,13 +233,11 @@ try:
         page.click("#su-tree [data-grp='Micologia']")
         ok(num() == 4, f"a whole chapter unticked: {num()}")
         page.click("#qt-mie")
-        ok(num() == 4 and "1 di 3 scelta" in page.inner_text("#su-tree"), "by hand starts from the current choice")
-        page.check("#su-all"); page.uncheck("#su-all")
-        ok(num() == 0 and page.locator("#su-go:disabled").count() == 1 and "Spunta almeno una domanda" in page.inner_text("#su-sum"), "nothing ticked: says what to do")
+        ok(num() == 0 and page.locator("#su-go:disabled").count() == 1 and "Spunta almeno una domanda" in page.inner_text("#su-sum"), "by hand starts from nothing, and says what to do")
         page.locator("#su-tree .tq label", has_text="Tossina Shiga").locator("input").check()
         page.click("[data-act=oneG] >> nth=1")
         ok(num() == 3, f"one question by hand plus one for each in Micologia: {num()}")
-        ok("Con meno di 4 domande" in page.inner_text("#su-tip"), "short exam: says there is no grade")
+        ok("servono almeno 4 domande" in page.inner_text("#su-tip"), "short exam: says there is no grade")
         page.screenshot(path=str(OUT / "sc2-a-mano.png"), full_page=True)
         got = play()
         ok(len(got) == 3 and "Tossina Shiga" in got and "Mughetto" in got and "Che cosa fa Aspergillus nel polmone?" in got, f"the teacher asks exactly those ({got})")
@@ -320,8 +315,8 @@ try:
         tree(); page.click("#qt-una")
         ok(num() == 2, f"gaps: one per topic ({num()})")
         ok(page.inner_text("#su-why").strip() == "Una lacuna a caso per ogni argomento.", f"gaps: only at random, and it says so ({page.inner_text('#su-why')!r})")
-        page.click("#qt-tutte")
-        ok(num() == 3 and page.locator("#su-tree [data-top]").count() == 2, "gaps: all of them, only the topics that have some")
+        page.click("#qt-rec")
+        ok(num() == 3 and page.locator("#su-tree [data-top]").count() == 2 and not page.locator("#qt-tutte").count(), "gaps: all of them, only the topics that have some; «Tutte» would be the same button twice")
         page.screenshot(path=str(OUT / "sc3-lacune.png"), full_page=True)
         got = play()
         ok(sorted(got) == ["Diagnosi", "Meccanismo della tossina", "Terapia"], f"the teacher goes back to each gap ({got})")

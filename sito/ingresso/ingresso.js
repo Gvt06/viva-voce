@@ -68,7 +68,9 @@
   let next = '';
   function count(e) {
     const boxes = $$('#d-punti input'), miss = boxes.findIndex(b => !b.checked), d = DOMANDE[q], seal = $('#d-esito');
-    seal.replaceChildren(Object.assign(document.createElement('b'), {textContent: boxes.filter(b => b.checked).length}), ` su ${boxes.length}`);
+    const got = boxes.filter(b => b.checked).length;
+    seal.classList.toggle('vuoto', !got);  // il timbro arriva con il primo punto: «0 su 5» prima di cominciare non dice niente
+    seal.replaceChildren(Object.assign(document.createElement('b'), {textContent: got}), ` su ${boxes.length}`);
     if (e) { seal.classList.remove('scatta'); void seal.offsetWidth; seal.classList.add('scatta'); hush(); }
     next = miss < 0 ? 'bene' : `${d.id}-${miss + 1}`;
     $('#d-incalza-p').textContent = miss < 0 ? 'Il docente passa oltre:' : 'Su quello che manca, il docente insiste:';

@@ -246,7 +246,7 @@ try:
         return q["state"]
     ok(back(f"{qs['state']}?code=altro")[0] == "no", "lo stesso ritorno non vale due volte")
     ok(back("a" * 32 + "?code=x")[0] == "no" and app.store.settings["openrouterKey"] == "sk-or-finta-1234", "un ritorno inventato non cambia la chiave")
-    for path, what in (("{0}?code=buono", "«state» nel percorso"), ("?code=buono&state={0}", "«state» tra i parametri"), ("?code=buono", "solo il codice"), ("{0}?state={0}&code=buono", "tutti e due")):
+    for path, what in (("{0}?code=buono", "«state» nel percorso"), ("?code=buono&state={0}", "«state» tra i parametri"), ("{0}?state={0}&code=buono", "tutti e due")):
         ok(back(path.format(begin()))[0] == "fatto" and card()["ready"], f"ritorno con {what}: collegato")
     state = begin()
     page = back(f"{state}?code=falso")
@@ -255,16 +255,28 @@ try:
     ok(not st["ready"] and "non ha accettato" in st["loginError"] and st["loginCode"] == "refused" and "openrouterKey" not in app.store.settings, f"e lo dice anche l'app: {st['loginError']}")
     ok(st["loginDetail"] == "127.0.0.1, HTTP 403: Invalid code or code_verifier", f"con i dettagli tecnici: {st['loginDetail']}")
     state = begin()
-    ok(back("b" * 32 + "?code=buono")[0] == "no" and card()["login"] == "waiting", "un ritorno di un altro tentativo non tocca quello in corso")
-    ok(back("?error=access_denied")[0] == "no" and card()["loginCode"] == "denied", f"permesso negato (OpenRouter lo dice senza «state»): {card()['loginError']}")
-    begin()
+    for path in ("b" * 32 + "?code=buono", "?code=buono", "?error=access_denied"):  # qui lo «state» sta nell'indirizzo: torna sempre
+        ok(back(path)[0] == "no" and card()["login"] == "waiting", f"un ritorno che non è di questo tentativo non lo tocca ({path[-24:]})")
+    try:
+        hidden = urllib.request.urlopen(urllib.request.Request(B + "/openrouter/ritorno/?code=buono", headers={"Sec-Fetch-Dest": "image"})).status
+    except urllib.error.HTTPError as e:
+        hidden = e.code
+    ok(hidden == 403 and card()["login"] == "waiting", "un'altra pagina non può fare il ritorno di nascosto, per esempio con un'immagine")
+    half, app.router.openrouter._try = app.router.openrouter._try, None  # mentre il codice si scambia con la chiave il tentativo è già usato
+    ok(card()["login"] == "waiting", "chi guarda proprio mentre arriva la chiave vede ancora l'attesa")
+    app.router.openrouter._try = half
+    ok(back(f"{state}?error=access_denied")[0] == "no" and card()["loginCode"] == "denied", f"permesso negato (OpenRouter lo dice senza ripetere lo «state»): {card()['loginError']}")
+    state = begin()
     orr["mode"] = "giù"
-    ok(back("?code=buono")[0] == "no" and card()["loginCode"] == "offline", f"rete caduta durante lo scambio: {card()['loginError']}")
+    ok(back(f"{state}?code=buono")[0] == "no" and card()["loginCode"] == "offline", f"rete caduta durante lo scambio: {card()['loginError']}")
     orr["mode"] = "ok"
     ok(call("POST", "/api/openrouter/back", {"again": True})[1] == {"ready": True} and card()["ready"], "tornata la rete, «Riprova» riusa lo stesso permesso")
-    begin()
+    state = begin()
+    no, yes = call("POST", "/api/openrouter/back", {"code": "falso"}), call("POST", "/api/openrouter/back", {"state": state, "code": "buono"})
+    ok(no[1].get("ready") is not True and yes[1] == {"ready": True}, f"nel sito un codice senza «state», rifiutato, non consuma il tentativo: il ritorno vero si collega ({no[0]}, {yes})")
+    state = begin()
     app.router.openrouter._try["at"] -= 700
-    ok(back("?code=buono")[0] == "no" and "10 minuti" in card()["loginError"], f"troppo tardi: {card()['loginError']}")
+    ok(back(f"{state}?code=buono")[0] == "no" and "10 minuti" in card()["loginError"], f"troppo tardi: {card()['loginError']}")
     state = begin()
     back(f"?code=segreto-1234567890&state={state}&%3Cb%3E=1&code_challenge=1")
     from vv import segnala

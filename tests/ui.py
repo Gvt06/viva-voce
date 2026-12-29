@@ -48,6 +48,14 @@ def later(page):
     page.click(f"{STEP} [data-act=later]")
 
 
+def drop(page):
+    """«Scarta» l'interrogazione a metà: chiede conferma solo se c'è già una risposta."""
+    page.click("#v-home [data-act=resumeDrop]")
+    if page.is_visible("#a-yes"):
+        page.click("#a-yes")
+    page.wait_for_selector("#v-home [data-act=resumeDrop]", state="detached")
+
+
 def home(page, timeout=30000):
     """La home con le materie: se all'apertura c'è un passo solo, «Più tardi»."""
     page.wait_for_selector("#v-home .item[data-act=open], #v-home [data-act=later]", timeout=timeout)
@@ -85,6 +93,11 @@ def picks(page, k):
     """«Argomenti» (tops) o «Docente» (prof) in «Come vuoi farla?»: aperta."""
     if page.get_attribute(f"#v-setup [data-pick={k}]", "open") is None:
         page.click(f"#v-setup [data-pick={k}] > summary")
+
+
+def every(page):
+    """Tutte le domande: il pulsante c'è solo se sono più di quelle consigliate."""
+    page.click("#qt-tutte" if page.locator("#qt-tutte").count() else "#qt-rec")
 
 
 def settings(page, k=""):

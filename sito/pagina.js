@@ -6,7 +6,7 @@
   const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
   const HOME = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const is = {dentro: /Instagram|FBA[NV]|FB_IAB|musical_ly|Bytedance|TikTok|Snapchat|Pinterest|LinkedInApp|Twitter for|\bLine\//i.test(UA)};
-  const app = () => SITE.app;
+  const app = () => SITE.app, SW = navigator.serviceWorker;
   let waiting = null, reading = 0, awake = null;
 
   /* Quando si vede, testo, pulsante, che cosa fa, come si rimanda. Il primo che vale. */
@@ -28,7 +28,7 @@
   /* La proposta, dentro la pagina delle materie (renderHome in web/app.js) */
   SITE.tip = () => { const k = firstOf(TIPS); return k ? `<section class="tip" data-avviso="${k}">${inside(TIPS[k])}</section>` : ''; };
   /* Una riga nella prima schermata: mentre si prepara, poi, su iPhone, il consiglio che ha senso solo prima di caricare i file. */
-  SITE.riga = () => !app().S.loaded ? is.lento ? `Preparo ${NAME}. La prima volta ci mette un po', poi parte subito, anche senza rete.` : ''
+  SITE.riga = () => !app().S.loaded ? is.lento ? `Preparo ${NAME}.${SW?.controller ? '' : ' La prima volta ci mette un po\', poi parte subito, anche senza rete.'}` : ''
     : IOS && !HOME && !is.dentro ? `<details class="foot"><summary>Su iPhone, prima mettila sulla Home</summary><p>Tocca Condividi <span aria-hidden="true">(il quadrato con la freccia)</span>, poi «Aggiungi alla schermata Home», e apri ${NAME} da lì. Altrimenti Safari può cancellare le tue materie dopo 7 giorni senza uso.</p></details>` : '';
   async function copyOrOpen(b) {
     const here = location.origin + location.pathname;
@@ -79,7 +79,6 @@
   const slow = setTimeout(() => { is.lento = true; app()?.draw(); }, 2500);
 
   /* Una versione nuova si scarica da sola e aspetta: parte quando lo dice lo studente. */
-  const SW = navigator.serviceWorker;
   async function stay() {
     if (!SW) return;
     const old = !!SW.controller, offer = w => { if (w && old) { waiting = w; app()?.draw(); } };

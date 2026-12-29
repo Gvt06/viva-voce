@@ -41,6 +41,11 @@ Richiesta di Gaetano, dopo aver provato il sito come uno studente che arriva dal
 - Le parole «argomento» e «sottoargomento» sono diventate «capitolo» e «argomento». I dati salvati sono gli stessi.
 - Trovato con un clic vero, e non dai collaudi: dopo aver scelto il file la pagina restava ferma, perché il cursore restava sul campo del file.
 - Le schermate sono misurate (`tests/e2e_misure.py`): se una ricresce il collaudo lo dice.
+- Provato da chi non conosce il progetto e vede solo le schermate, sul telefono e sul PC, finché è arrivato in fondo da solo. Che cosa lo faceva esitare e com'è adesso: `PIANO.md`, «Tappa 3, com'è andata».
+- Quello che aspetta il suo turno (file ed elenchi di materie diverse) si può annullare, fermare e riprendere senza perderlo: `tests/e2e_coda.py`.
+- L'orologio dell'interrogazione conta solo il tempo passato lì: chi esce e torna, anche il giorno dopo, ritrova i minuti veri nel verbale.
+- «Interrogami su questa», con una domanda d'esame sola, è un allenamento: con una risposta il voto non ci sarebbe.
+- Una copia con un'interrogazione a metà danneggiata si rifiuta prima di scrivere qualunque cosa (`HALF` in `vv/copia.py`).
 
 ## Versione 1.7.0 (25 dicembre 2026)
 

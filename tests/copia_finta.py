@@ -33,6 +33,12 @@ def topic(tid, **more):
             "at": T0, "sources": {"uno": {"material": "m1", "page": 3, "quote": "àèì «x» 🫀", "found": True}}, **more}
 
 
+HALF = {"id": "x9", "subjectId": "s1", "subjectName": "Fisiologia", "cfg": {"subjectId": "s1", "mode": "esame", "n": 4, "follow": 2, "plan": [{"id": "t1", "k": "vera", "q": "Mi parli del cuore.", "code": "A1"}]},
+        "map": {"A1": "t1"}, "figs": {"G1": "f1"}, "system": "Sei il docente.", "turns": [{"role": "assistant", "content": "DOCENTE: Mi parli del cuore.", "pr": 1}, {"role": "user", "content": "Pompa il sangue.", "pr": 1}],
+        "items": [{"who": "prof", "text": "Mi parli del cuore.", "arg": "A1"}, {"who": "stu", "text": "Pompa il sangue.", "secs": 12}], "evals": [], "principale": 1, "startedAt": T0, "fig": None,
+        "realDone": [1], "nudge": 0, "at": T0}  # un'interrogazione lasciata a metà, come la scrive la pagina
+
+
 def exam(sid, **more):
     """Un'interrogazione finita, con la forma che le dà la pagina (finish e takeEval in app.js)."""
     mark = {"arg": "A1", "topicId": "t1", "score": 7, "ok": ["dice le fasi"], "miss": ["le valvole"], "wrong": [], "model": "Il ciclo ha due fasi.", "fig": None}
@@ -62,7 +68,7 @@ def fill(a):
     (a.root / "materiali" / "m1.segni.json").write_text("{}", "utf-8")
     (a.root / "materiali" / "m1.pdf").write_bytes(b"%PDF-1.7 il file originale")
     s.put_session(exam("x1"))
-    s.set_current({"id": "x9", "subjectId": "s1", "items": [], "cfg": {"mode": "esame"}})
+    s.set_current(HALF)
     s.update_settings({**KEYS, "provider": "groq", "openrouterTry": {"state": "FINTOstato0123456789", "verifier": "FINTOverifier0123456789"}, "azureRegion": "westeurope",
                        "tts": False, "rate": 1.25, "autoSend": False, "tier": "default", "hideDays": True, "claudeAuth": {"x": "FINTAimpronta"}, "voice": "Voce di questo PC"})
     (a.root / "chatgpt").mkdir(exist_ok=True)

@@ -105,7 +105,7 @@ try:
         def paste(title, text):
             ui.pane(page, "files")
             page.click("#sj-mats [data-act=addMat]")
-            page.click("#f-more > summary")
+            page.click("#m-body [data-act=startText]")
             page.fill("#f-mtitle", title)
             page.fill("#f-mtext", text)
             page.click("#f-add")
@@ -136,7 +136,7 @@ try:
         until(lambda: linked()["Candida"], "la domanda della lezione 2 collegata stando in Home")
         ok(True, "la lezione 2 si collega anche se intanto si guarda un'altra pagina")
 
-        print("== «Non c'entra», e poi arriva la lezione giusta")
+        print("== «Togli da qui», e poi arriva la lezione giusta")
         sh = next(t for t in tops() if "Shigella" in t["title"])
         L = subject()["realLinks"]
         req("PUT", "api/doc/subjects/s?patch=1", {"realLinks": {key("Malaria"): {**L[key("Malaria")], "t": [sh["id"]], "p": {sh["id"]: []}}}})  # un collegamento sbagliato
@@ -219,6 +219,28 @@ try:
         page.click("#o-new")
         page.wait_for_selector("#send:not([disabled])", timeout=15000)
         ok(page.locator("#ss-log .ls").count() == 0, "«Inizia una nuova»: si riparte da zero")
+        answer(1)
+        ui.menu(page, "home"); ui.subject(page, "Coda"); page.click("#sj-top [data-act=custom]")
+        ok(page.is_visible("#v-setup .modes") and page.is_visible("#sess-chip"), "«Scegli tu le domande» apre la scelta anche con un'interrogazione a metà, che resta lì da riprendere")
+        page.click("[data-act=start]")
+        ok("1 risposta data" in page.inner_text("#m-body"), "solo quando si inizia chiede che cosa fare di quella")
+        page.click("#o-old")
+        ok(page.is_visible("#v-session") and page.locator("#ss-log .ls").count() == 1, "e ci si torna, con la risposta già data")
+
+        print("== il tempo passato fuori dall'interrogazione non conta")
+        clock = lambda: sum(int(x) * k for x, k in zip(page.inner_text("#ss-timer").split(":"), (60, 1)))  # noqa: E731
+        was = clock()
+        ui.menu(page, "home"); page.wait_for_timeout(4000); page.click("#v-home [data-act=back]")
+        ok(clock() <= was + 2, f"tornando, l'orologio riprende da dov'era ({was} s, poi {clock()} s)")
+        ui.menu(page, "home")
+        cur = state()["current"]; start = cur["startedAt"] - 86_400_000
+        req("PUT", "api/current", {**cur, "startedAt": start, "at": start + 120_000})  # lasciata ieri dopo due minuti
+        page.goto(URL)
+        page.click("#v-home [data-act=resumeEnd]")
+        page.wait_for_selector("#v-report .small:has-text('minut')", timeout=20000)
+        said = page.inner_text("#v-report .small >> nth=0")
+        ok(re.search(r" [23] minuti", said), f"ripresa il giorno dopo: nel verbale i minuti veri ({said!r})")
+        ui.menu(page, "home")
 
         print("== «Interrogami» mentre cerco ancora l'AI")
         held = []
@@ -243,8 +265,7 @@ try:
         page.screenshot(path=str(OUT / "s4-non-salvate.png"))
         page.click(".errbox [data-then=drop]")
         page.click("[data-act=realOpen]")
-        page.fill("#rq-text", "Aspergillus\nNeisseria")
-        page.click("[data-act=realText]")
+        page.set_input_files("#rq-files", [{"name": "appello.txt", "mimeType": "text/plain", "buffer": b"1) Mi parli di Aspergillus\n2) Che cosa sa di Neisseria?\n"}])
         page.wait_for_selector("#rp-add", timeout=20000)
         page.keyboard.press("Escape")
         ok("2 domande trovate si perdono" in page.inner_text("#m-body"), "anche l'anteprima delle domande trovate")

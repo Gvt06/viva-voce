@@ -96,7 +96,7 @@ def exam(page):
     until(lambda: page.inner_text("#ss-state") == "Tocca a te" and page.evaluate("document.querySelectorAll('#ss-log li').length") > said, "la domanda dopo")
     ok(seen(page, "#ss-line"), "dopo la risposta si vede subito la domanda nuova")
     page.click(".brand")
-    ok(until(lambda: page.is_visible("#sess-chip"), "si esce"), "dal nome in alto si torna alle materie, e resta il pulsante per rientrare")
+    ok(until(lambda: page.is_visible("#v-home [data-act=back]"), "si esce") and page.is_hidden("#sess-chip"), "dal nome in alto si torna alle materie, e resta un pulsante solo per rientrare")
     fits(page, "materie con l'interrogazione aperta")
 
 
@@ -129,6 +129,58 @@ def fingers(page, what):
     ok(not low, f"{what}: pulsanti abbastanza grandi per un dito {low}")
 
 
+def backs(page, url):
+    """Il tasto «indietro» del telefono chiude quello che sta sopra, poi risale di una schermata: non si esce mai per sbaglio."""
+    here = lambda: page.evaluate("document.querySelector('.view:not([hidden])').id.slice(2)")
+
+    def back(where, what):
+        page.wait_for_timeout(150); page.evaluate("history.back()"); page.wait_for_timeout(250)  # nessuno preme «indietro» nello stesso istante
+        ok(here() == where, f"indietro: {what} ({here()})")
+
+    page.goto("about:blank"); page.goto(url); loaded(page); ui.home(page)
+    ui.subject(page); page.click("#sj-foot .more > summary")
+    back("subject", "chiude prima «Altro»")
+    ok(not page.is_visible("#sj-foot .menu"), "  e «Altro» è chiuso")
+    ui.pane(page, "find")
+    back("subject", "da «Tutti gli argomenti» alla materia")
+    ok(page.is_visible("#sj-top [data-act=quick]"), "  con «Interrogami» davanti")
+    page.click("#sj-top [data-act=custom]"); page.wait_for_selector("#su-go")
+    back("subject", "dalla scelta delle domande alla materia")
+    back("home", "dalla materia alle materie")
+    ui.menu(page, "history"); page.click("#v-history [data-act=openRep] >> nth=0")
+    back("history", "dal verbale allo storico, se si era aperto da lì")
+    back("home", "dallo storico alle materie")
+    ui.settings(page, "voce")
+    back("home", "da una riga delle Impostazioni")
+    ok(page.locator("#m-body .item[data-act=setPane]").count() == 5, "  alle cinque righe")
+    back("home", "dalle cinque righe")
+    ok(page.is_hidden("#modal"), "  alle materie, a Impostazioni chiuse")
+    for _ in range(3):
+        ui.settings(page); page.click("#m-body [data-act=close]")
+    ui.subject(page)
+    back("home", "le finestre chiuse con «Chiudi» non lasciano tocchi a vuoto")
+    ui.subject(page); ui.pane(page, "real"); page.click("#v-subject [data-act=realOpen]")
+    page.fill("#rq-text", "Una domanda da non perdere")
+    back("subject", "con qualcosa di scritto")
+    ok("Non le hai ancora aggiunte" in page.inner_text("#modal") and page.input_value("#rq-text") == "Una domanda da non perdere", "  chiede, e non perde niente")
+    page.click("#m-body .errbox [data-then=drop]")
+    back("subject", "dalle domande d'esame alla materia")
+    back("home", "e alle materie")
+    page.click("#v-home [data-act=quick]"); until(lambda: page.inner_text("#ss-state") == "Tocca a te", "la prima domanda")
+    back("home", "dall'interrogazione alle materie")
+    ok(page.is_visible("#v-home [data-act=back]"), "  e l'interrogazione resta aperta")
+    back("home", "dalle materie avvisa, prima di uscire")
+    ok("Premi ancora" in page.inner_text("#note") and page.url == url, f"  e lo dice ({page.inner_text('#note')!r})")
+    page.evaluate("window.__qui = 1; setTimeout(() => history.back(), 50)")
+
+    def gone():
+        try:
+            return page.evaluate("!window.__qui")
+        except Exception:  # la pagina se n'è appena andata
+            return False
+    ok(until(gone, "si esce"), "indietro un'altra volta: si esce")
+
+
 phone = {"viewport": {"width": 360, "height": 640}, "has_touch": True}
 with site() as (url, _), browser(WHICH, **phone) as ctx:
     print(f"telefono piccolo, {WHICH}")
@@ -140,5 +192,6 @@ with site() as (url, _), browser(WHICH, **phone) as ctx:
     walk(page)
     exam(page)
     rest(page)
+    backs(page, url)
     ok(not errors, f"nessun errore nella pagina {errors[:3]}")
 end()

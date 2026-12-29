@@ -186,6 +186,7 @@ mode("muto")
 code, out, secs = say(F, n=200)
 ok(code == 502 and out["code"] == "edge_down" and secs < 2.5, f"Edge stays silent: error after {secs:.1f} s")
 mode("")
+edge.START_S = 20  # con il PC carico anche l'Edge finto ci mette un po'
 code, out, _ = say(F, n=201)
 ok(code == 200 and len(log("avvio")) == 2, "the next time Edge starts again")
 mode("guasto")
@@ -203,8 +204,10 @@ call("POST", "/api/edge/pronta", {})
 time.sleep(0.4)
 ok(len(log("avvio")) == n0, "after a failure it is not opened in advance for a minute")
 mode("fermo")
+edge.START_S = 1.5
 code, out, secs = say(F, n=205)
 ok(code == 502 and secs < 3, f"Edge opens and never connects: error after {secs:.1f} s")
+edge.START_S = 20
 os.environ["VIVAVOCE_EDGE"] = json.dumps([str(TMP / "non-esiste")])
 code, out, _ = say(F, n=206)
 ok(code == 502 and out["code"] == "edge_down", "Edge cannot start: plain error")

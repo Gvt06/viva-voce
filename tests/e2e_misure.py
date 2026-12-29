@@ -103,6 +103,9 @@ def every_day(page):
     page.keyboard.press("Escape")
     ui.menu(page, "history")
     sizes(page, "storico")
+    page.evaluate("history.back()")  # anche nel programma: il tasto «indietro» del mouse risale, non esce
+    page.wait_for_selector("#v-home:not([hidden]) .items")
+    ok(page.url == URL, "«indietro» dallo storico torna alle materie")
 
 
 try:

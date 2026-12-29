@@ -55,7 +55,7 @@ const STAMP = '<svg class="lode" viewBox="0 0 128 128" aria-hidden="true"><g tra
 /* ================================================================ stato */
 const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new Map(), figures: new Map(), sessions: new Map(),
   settings: {...DEF}, current: null, prov: null, home: '', view: 'home', subj: null, sess: null, rep: null, job: null, cfg: null,
-  reading: null, jobErr: null, jobAt: '', later: new Map(), pane: '', set: '', then: null, open: new Set(), tf: 'all', find: '', secs: {}, found: {}, auto: {}, matsOpen: null, sections: {}, places: {}, explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
+  reading: null, toRead: [], badIn: '', jobErr: null, jobAt: '', later: new Map(), pane: '', set: '', then: null, open: new Set(), tf: 'all', find: '', secs: {}, found: {}, auto: {}, matsOpen: null, sections: {}, places: {}, explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
 
 /* ================================================================ server locale */
 const TOKEN = $('meta[name="vv-token"]')?.content || '';
@@ -299,7 +299,8 @@ function closeErr() {
 
 const PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 let copyFile = null;  // la copia da salvare o da caricare, finché la finestra è aperta
-const COPY_HOW = `Portala sull'altro dispositivo, per esempio con Drive o una mail a te, e lì premi «Carica una copia». Le chiavi delle AI non ci sono: lì le ricolleghi.`;
+const COPY_HOW = `<ol class="errsteps"><li>Porta il file sull'altro dispositivo, per esempio con Drive o una mail a te.</li><li>Lì apri ${SITE ? `<b>${esc(location.host)}</b>` : NAME}, poi Menu, «Carica una copia o una materia».</li><li>Scegli il file.</li></ol>
+  <p class="small mute">Lì colleghi di nuovo l'AI: per sicurezza non è nella copia.</p>`;
 function copyAsk(f, c) {
   if (S.sess) { note("Prima finisci l'interrogazione in corso.", false, {label: 'Torna lì', act: 'back'}); return; }
   copyFile = f; $('#note').hidden = true;
@@ -766,12 +767,12 @@ async function trFollow() {
 const trLine = () => tr.job ? `Scarico: ${tr.pct}%. Intanto puoi usare ${NAME} come sempre.` : tr.err ? tr.err : tr.ready ? 'È nel tuo computer e funziona anche senza rete.'
   : `Si scarica una volta sola: ${tr.mb} MB. Gratis, senza account, anche senza rete. A volte sbaglia una parola: rileggi prima di inviare.`;
 function micSection(st) {
-  if (!SITE) return `<p class="small ${SR ? 'mute' : ''}">${SR ? 'Dettatura del browser disponibile (serve internet).' : `Questo browser non ha la dettatura: apri ${NAME} con Chrome o Edge.`}</p>`;
+  if (!SITE) return `<p class="small ${SR ? 'mute' : ''}">${SR ? 'Parli e il testo compare da solo. Serve internet.' : `Questo browser non sa scrivere quello che dici: apri ${NAME} con Chrome o Edge.`}</p>`;
   const groq = recWays()[0] === 'groq', on = dictOn(), start = on ? 'Se si blocca, registro' : 'Registro';
-  return `<p class="small">${on ? 'Parli e il testo compare da solo: ci pensa la dettatura del browser.' : SR ? 'La dettatura di questo browser si è bloccata.' : 'Questo browser non sa dettare.'}
+  return `<p class="small">${on ? 'Parli e il testo compare da solo.' : SR ? 'La dettatura si è bloccata.' : 'Questo browser non sa scrivere quello che dici.'}
     ${groq ? `${start} la risposta e la trascrive Groq, con la tua chiave. La registrazione non si conserva.` : tr.ready ? `${start} la risposta e la trascrivo nel tuo computer.`
       : PHONE ? 'Se si blocca usa il microfono della tastiera.' : tr.supported ? `${on ? 'Se si blocca' : 'Per rispondere a voce'} scarica la trascrizione, qui sotto.` : 'Se si blocca, scrivi la risposta.'}</p>
-  ${dictBad ? '<div class="row"><button class="btn sm" type="button" data-act="dictAgain">Riprova la dettatura del browser</button></div>' : ''}
+  ${dictBad ? '<div class="row"><button class="btn sm" type="button" data-act="dictAgain">Riprova la dettatura</button></div>' : ''}
   ${tr.supported && !PHONE && (tr.ready || tr.job || !groq) ? `<div class="prov"><div class="prov-h"><b>Trascrizione nel computer</b>${tr.ready ? '<span class="pill ok">✓ Scaricata</span>' : '<span class="tag free">gratis</span>'}</div>
     <p class="small ${tr.err ? 'err-t' : 'mute'}" id="tr-line">${esc(trLine())}</p>
     <div class="row">${tr.job ? '<button class="btn sm" type="button" data-act="trCancel">Annulla il download</button>' : tr.ready ? `<button class="btn sm" type="button" data-act="trDrop">Togli e libera ${tr.mb} MB</button>`
@@ -826,7 +827,7 @@ function micDenied(code) {
 /* La dettatura del browser si è bloccata: si passa alla registrazione, o si chiede allo studente. */
 function dictSwap() {
   clearInterval(dictT); dictBad = !!taker || recWays().length > 0;  // se non c'è altro resta «Riprova»
-  if (taker) { try { rec?.abort(); } catch {} note('La dettatura del browser non scrive. Continua pure a parlare: registro la risposta e la trascrivo quando finisci.'); return; }
+  if (taker) { try { rec?.abort(); } catch {} note('La dettatura non scrive. Continua pure a parlare: registro la risposta e la trascrivo quando finisci.'); return; }
   micCut();
   if (dictBad) { micStart(); note('La dettatura si è bloccata. Ricomincia a parlare: adesso registro la risposta e la trascrivo quando finisci.'); return; }
   micHelp(PHONE ? 'La dettatura si è bloccata: a volte succede dopo che ha parlato il docente. Riprova, o scrivi con il microfono della tastiera.'
@@ -853,13 +854,13 @@ function micEnd() {  // finito di parlare: la risposta è nella casella, o si tr
   sound.then(write).then(end);
 }
 
-function dictFail(code) {
+function dictFail() {
   if (SITE) { dictSwap(); return; }
   if (S.sess) setTyping(true);
   clearInterval(dictT);
   wantListen = false;
   try { rec?.abort(); } catch {}
-  note(`La dettatura ${IS_EDGE ? 'di Edge' : 'del browser'} non sta trascrivendo${code ? ' (' + code + ')' : ''}. `
+  note(`La dettatura${IS_EDGE ? ' di Edge' : ''} non sta trascrivendo. `
     + (IS_EDGE ? `Installa Google Chrome e riapri ${NAME}: lo userà da solo, ` : 'Riprova tra poco, ') + OS_DICTATION, true);
   $('#ans').focus();
 }
@@ -869,12 +870,12 @@ function dictWatch() {
   dictT = setInterval(() => {
     if (!listening) { clearInterval(dictT); return; }
     const now = performance.now(), heardAt = blind ? soundAt : meter.firstVoiceAt;
-    if (!gotText && heardAt && now - heardAt > DEAF_MS) { seen('dettatura', 'muta'); dictFail(''); }
+    if (!gotText && heardAt && now - heardAt > DEAF_MS) { seen('dettatura', 'muta'); dictFail(); }
     else if (blind) { if (!gotText && now - t0 > SILENT_MS && !silenceHint) { silenceHint = true; micHelp('Ti ascolto, ma non mi arrivano parole. Se stai già parlando, la dettatura si è bloccata: riprova, o scrivi con il microfono della tastiera.', 'micAgain'); } }
     else if (!gotText && meter.stream && !meter.firstVoiceAt && now - t0 > 20000 && !silenceHint) {
       silenceHint = true;
       note(IS_MAC ? 'Non sento la tua voce: controlla il microfono in Impostazioni di Sistema > Suono > Ingresso, e in Privacy e sicurezza > Microfono.'
-        : 'Non sento la tua voce: controlla che il microfono giusto sia quello predefinito (Impostazioni > Sistema > Audio > Input) e che le app possano usarlo (Privacy e sicurezza > Microfono).', true);
+        : 'Non sento la tua voce. Nelle Impostazioni di Windows controlla il microfono predefinito (Sistema > Audio > Input) e che le app possano usarlo (Privacy e sicurezza > Microfono).', true);
     }
   }, 500);
 }
@@ -883,6 +884,7 @@ function dictStart() {
   r.lang = 'it-IT'; r.continuous = !ANDROID; r.interimResults = true; r.maxAlternatives = 1;  // Chrome per Android con «continuous» ripete le parole
   r.onresult = e => {
     if (my !== micN) return;
+    if (!gotText && S.settings.micChecked !== 'ok') saveSettings({micChecked: 'ok'});
     gotText = true; micHelp();
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -898,7 +900,7 @@ function dictStart() {
     if (e.error !== 'aborted' && e.error !== 'no-speech') seen('dettatura', e.error);
     if (e.error === 'not-allowed' && ran && SITE) { micEnd(); micHelp('Il browser ha fermato la dettatura: tocca «Riprova» per continuare a parlare.', 'micAgain'); }
     else if (e.error === 'not-allowed' || e.error === 'audio-capture') micDenied(e.error);
-    else if (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') dictFail(e.error === 'network' ? 'servizio non raggiungibile' : e.error);
+    else if (e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') dictFail();
   };
   r.onend = () => {
     if (my !== micN || taker && dictBad) return;  // spento, oppure la dettatura si è bloccata e la registrazione va avanti
@@ -991,7 +993,7 @@ const realLines = text => {
 /* Domande vere collegate agli argomenti. Le domande arrivano spesso all'inizio del corso e le lezioni dopo: una domanda aspetta
    finché arriva la lezione che ne parla. In subj.realLinks, per ogni domanda (chiave realKey):
    {t: [id degli argomenti], p: {id argomento: [punti attesi che rispondono]}, ok: 1 se è già stata confrontata con gli argomenti,
-    no: [argomenti che lo studente ha escluso con «Non c'entra»], asked: quando il docente l'ha fatta davvero}.
+    no: [argomenti che lo studente ha escluso con «Togli da qui»], asked: quando il docente l'ha fatta davvero}.
    In subj.realSeen, per ogni argomento, l'impronta con cui è stato confrontato. A ogni lezione l'AI guarda solo le domande nuove
    (con tutti gli argomenti) e le altre solo con gli argomenti nuovi o cambiati: i collegamenti già fatti e le correzioni restano. */
 const realLinksOf = subj => subj?.realLinks && typeof subj.realLinks === 'object' ? subj.realLinks : {};
@@ -1279,7 +1281,7 @@ function topicReal(t) {
     const l = L[realKey(q)], pts = (l.p?.[t.id] || []).filter(p => t.points?.includes(p));
     const how = pts.length ? `<ul class="pts">${pts.map(p => `<li>${esc(p)}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>`
       : `<p class="small mute">${!l.p?.[t.id] ? 'Collegata da te: sto cercando nel materiale i punti che rispondono.' : 'Non coperta dal tuo materiale.'}</p>`;
-    return `<li><div class="rqt-h"><b>${esc(q)}</b><button class="btn sm" type="button" data-act="realUnlink" data-k="${esc(realKey(q))}" data-id="${esc(t.id)}">Non c'entra</button></div>${how}</li>`;
+    return `<li><div class="rqt-h"><b>${esc(q)}</b><button class="btn sm" type="button" data-act="realUnlink" data-k="${esc(realKey(q))}" data-id="${esc(t.id)}">Togli da qui</button></div>${how}</li>`;
   }).join('')}</ul></div>`;
 }
 /* Le domande principali le decide il programma (cfg.plan), non l'AI: così escono tutte, una volta sola e nell'ordine giusto anche
@@ -1723,7 +1725,7 @@ async function finish() {
 function quitSession() { const s = S.sess; if (!s) return; try { s.ctl?.abort(); s.rctl?.abort(); } catch {} stopVoice(); S.sess = null; clearCurrent(); go('home'); }
 function resume(evaluate) {
   const c = S.current; if (!c) return;
-  S.sess = {...clone(c), status: 'answer', qAt: Date.now(), err: '', line: [...c.items].reverse().find(i => i.who === 'prof')?.text || ''};
+  S.sess = {...clone(c), status: 'answer', startedAt: c.startedAt + Date.now() - (c.at || Date.now()), qAt: Date.now(), err: '', line: [...c.items].reverse().find(i => i.who === 'prof')?.text || ''};
   if (!S.sess.system) { note('Questa interrogazione viene da una versione precedente: ricominciala da capo.'); S.sess = null; return; }
   go('session'); renderLog(); setLine(S.sess.line, false); showFig(S.sess.fig);
   if (evaluate) { finish(); return; }
@@ -1778,30 +1780,47 @@ async function readFile(path, f, key, got, page) {
     return;
   }
 }
-/* I file si leggono nella pagina, non in una finestra: intanto si può girare. Poi le domande partono da sole. */
+/* I file si leggono nella pagina, non in una finestra: intanto si può girare. Una lettura per volta: le altre (S.toRead) aspettano il loro turno.
+   Poi le domande partono da sole. */
 let reads = Promise.resolve();
-const readInto = (...a) => reads = reads.then(() => readNow(...a));
-async function readNow(s, files, {text = '', title = '', auto = true, isNew = false} = {}) {
+const inTurn = fn => reads = reads.then(fn).catch(e => { S.reading = null; schedule(); note(e.message || 'Errore inatteso.', true); });  // un errore non ferma le letture dopo
+const waits = sid => S.toRead.some(r => r.sid === sid);
+function readInto(s, files, how = {}) {
+  const run = {sid: s.id, text: files.length ? 'i file' : 'il testo', isNew: how.isNew};
+  S.toRead.push(run); schedule();
+  inTurn(() => { S.toRead = S.toRead.filter(r => r !== run); return run.stop ? null : readNow(s, files, how, run); });
+}
+function stopReads(sid) {
+  const own = [S.reading, ...S.toRead].filter(r => r?.sid === sid);
+  for (const r of own) r.stop = true;
+  if (own.includes(S.reading)) S.reading = null;
+  S.toRead = S.toRead.filter(r => !own.includes(r)); schedule();
+  return own;
+}
+async function readNow(s, files, {text = '', title = '', auto = true}, run) {
   if (!S.subjects.has(s.id)) return;
-  const run = S.reading = {sid: s.id, text: files.length ? 'i file' : 'il testo', isNew}; schedule();
+  S.reading = run; schedule();
   const say = (t, pct) => { Object.assign(run, {text: t, pct}); schedule(); };
   let res; try { res = await addMaterials(s, files, text, title, say, run); } catch (e) { res = {made: [], warns: [], fails: [e.message || 'Errore inatteso.']}; }
   if (run.stop) { for (const m of res.made) await del('materials', m.id); return; }
   if (res.made.length) { await afterAdd(res, auto); return; }
   S.reading = null;
   if (!res.fails.length && res.warns.length) { schedule(); note(res.warns.join(' ')); return; }  // c'era già
-  if (isNew) { await del('subjects', s.id); if (S.view === 'subject') go('home', 'new'); }  // niente materia vuota: si sceglie un altro file dallo stesso punto
-  schedule(); badFile(res.fails.join(' ') || 'Il file è vuoto.');
+  if (run.isNew && !waits(s.id)) { await del('subjects', s.id); if (S.view === 'subject' && S.subj === s.id) go('home', 'new'); }  // niente materia vuota: si sceglie un altro file dallo stesso punto
+  schedule(); badFile(res.fails.join(' ') || 'Il file è vuoto.', s.id);
 }
-const badFile = text => fail({title: 'Non riesco a leggere il file', text, actions: [{label: 'Scegli un altro file', act: 'pickFiles', pri: true}]});
+function badFile(text, sid = '') {
+  S.badIn = sid;  // il file che si sceglie al suo posto va nella stessa materia
+  fail({title: 'Non riesco a leggere il file', text, actions: [{label: 'Scegli un altro file', act: 'pickFiles', pri: true}]});
+}
 /* Solo nel sito: i file rimasti a metà quando la pagina si è chiusa. */
 async function readLeft() {
   const left = await SITE.left, got = {made: [], warns: [], fails: []};
   if (!left.length) return;
   for (const {key, path} of left) {
-    const q = new URLSearchParams(path.split('?')[1]), name = q.get('name'), run = S.reading = {sid: q.get('subject'), text: name}; schedule();
+    const q = new URLSearchParams(path.split('?')[1]), name = q.get('name'), n = got.made.length, run = S.reading = {sid: q.get('subject'), text: name}; schedule();
     await readFile(path, undefined, key, got, (at, of) => { Object.assign(run, {text: `${name}, pagina ${at} di ${of}`, pct: Math.round(at * 100 / of)}); schedule(); });
-    if (run.stop) for (const m of got.made.splice(0)) await del('materials', m.id);
+    if (run.stop) for (const m of got.made.splice(n)) await del('materials', m.id);  // solo questo: quelli di prima sono già letti
   }
   if (got.made.length) { await afterAdd(got); return; }
   S.reading = null; schedule();
@@ -1810,16 +1829,18 @@ async function readLeft() {
 /* Un'analisi alla volta: le altre aspettano in coda («queued» nel materiale, così la coda resta anche chiudendo Viva voce).
    Gli argomenti scritti a mano aspettano in «todo», nella materia: si scrivono anche prima di avere un'AI. */
 const queueOf = () => [...S.materials.values()].filter(m => m.queued && m.id !== S.job?.materialId).sort((a, b) => a.queued - b.queued);
-const listed = () => [...S.subjects.values()].find(s => s.todo?.length);
+const hasList = s => !!s?.todo?.length && !s.hold;  // hold: fermato, riparte solo quando lo dice lo studente
+const HOPELESS = ['cancelled', 'invalid_json', 'too_large', 'refused'];  // come per i file (vv/server.py): da solo rifarebbe lo stesso errore
+const listed = () => [...S.subjects.values()].find(hasList);
 const jobSid = () => S.job ? S.job.sid || S.materials.get(S.job.materialId)?.subjectId || '' : '';
 async function enqueue(mid) {
   await patch('materials', mid, {queued: Math.max(Date.now(), ...queueOf().map(m => m.queued + 1))});
-  if (!S.job) { runQueue(); return; }
+  if (!S.job) { runQueue(S.materials.get(mid)?.subjectId); return; }
   note(`«${S.materials.get(mid)?.name || 'Il file'}» è in coda: parte da solo appena finisco quello di prima.`);
 }
-async function runQueue() {
+async function runQueue(sid) {  // sid: la materia appena chiesta, che passa davanti
   while (!S.job && aiReady()) {
-    const m = queueOf()[0], s = !m && listed();
+    const q = queueOf(), mine = S.subjects.get(sid), m = q.find(x => x.subjectId === sid) || (hasList(mine) ? null : q[0]), s = !m && (hasList(mine) ? mine : listed());
     if (!(m ? await analyze(m.id, !!m.partial) : s && await prepList(s.id))) break;  // non riuscita: le altre restano in coda, senza ripetere lo stesso errore
   }
   realSyncAll();
@@ -1882,7 +1903,7 @@ async function follow(job, mid) {
   return jobStop(S.jobAt, {...st, message: st.error});
 }
 function jobStop(sid, e) {
-  if (e?.code !== 'offline') return fullAsk('job', e, runQueue) ? false : jobFail(sid, e);
+  if (e?.code !== 'offline') return fullAsk('job', e, () => runQueue(sid)) ? false : jobFail(sid, e);
   setTimeout(backOn, 10000);  // resta in coda: riparte appena torna la rete, e finché manca riprova senza ripetere l'avviso
   if (!S.offTold && !onStep()) note('Manca la rete: riparto da solo appena torna.');
   S.offTold = true; S.jobErr = {sid, text: 'Riparto da solo appena torna.', code: 'offline'}; schedule();
@@ -1902,13 +1923,15 @@ async function prepList(sid) {
     S.job = null; schedule(); return true;
   } catch (e) {
     S.job = null; schedule();
-    return e?.code !== 'cancelled' && jobStop(sid, e);  // fermata dallo studente: la pagina propone di ricominciare
+    if (HOPELESS.includes(e?.code) && !e.offer) await patch('subjects', sid, {hold: true});
+    return e?.code === 'cancelled' ? 'fermata' : jobStop(sid, e);
   }
 }
 async function genTopics(subj, lines, signal) {
   const r = await ai({system: 'Sei un docente universitario italiano di Medicina e Chirurgia. Rispondi solo con JSON valido.',
     messages: [{role: 'user', content: promptList(subj, lines.join('\n'))}], tier: 'default', json: true, signal});
   const list = Array.isArray(r?.argomenti) ? r.argomenti : [];
+  if (!list.length) throw {code: 'invalid_json', message: "La risposta dell'AI non era leggibile. Gli argomenti che hai scritto restano qui."};
   for (const [k, a] of list.entries()) await put('topics', normTopic(a, subj.id, k));
   return list.length;
 }
@@ -1933,6 +1956,7 @@ function closeModal(force) {
   const g = force ? null : S.guard?.();
   if (g) { if (!$('#m-body .errbox')) fail({stay: 'Resta qui', ...g}); return; }
   S.guard = null;
+  if ($('#m-body [data-full=box]')) fullStop('box');  // quello che aspettava di ripartire era di questa finestra
   if (V.own === 'modal') stopVoice(); modalEnd?.(); modalEnd = null; $('#modal').hidden = true; $('#m-body').innerHTML = '';
   focusBack(lastFocus);
 }
@@ -1940,7 +1964,7 @@ function closeModal(force) {
    «Salta» o «Inizia» non la ripropongono più; Escape annulla tutto, come in ogni finestra. Senza then (dalle Impostazioni) è solo una prova. */
 function micCheck(then) {
   openModal(`<h2 id="m-title">Proviamo il microfono</h2>
-  <p>Premi «Prova» e di' una frase, per esempio «Il cuore ha quattro camere».</p>
+  <p>Premi «Prova» e di' subito una frase, per esempio «Il cuore ha quattro camere».</p>
   <span class="lvl big" id="mc-lvl" aria-hidden="true"><i id="mc-level"></i></span>
   <p class="mc-out" id="mc-out" aria-live="polite"></p>
   <div class="row end"><button class="btn" type="button" id="mc-skip">${then ? 'Salta' : 'Chiudi'}</button><button class="btn pri" type="button" id="mc-try">Prova</button><button class="btn pri" type="button" id="mc-go" hidden>${then ? 'Inizia l\'interrogazione' : 'Fatto'}</button></div>`);
@@ -2000,6 +2024,7 @@ function micCheck(then) {
       if (my !== gen) return;
       if (said) show(`«${out.textContent.trim()}» Funziona.`, 'ok');
       else if (!out.classList.contains('bad')) bad(heard ? `Ti sento ma la dettatura non scrive. ${dictHelp}`
+        : PHONE ? `Non ti ho sentito. Premi «Riprova» e parla subito, vicino al telefono.${then ? ' Se salti, puoi rispondere lo stesso: a voce o scrivendo.' : ''}`
         : 'Non sento la tua voce: controlla che il microfono giusto sia quello predefinito nel sistema, poi riprova.');
       r = null; release();
     };
@@ -2021,8 +2046,8 @@ function lightbox(f) {
   $('#lb-cap').textContent = (f.title || f.caption || `Figura a pagina ${f.page}`) + (S.materials.get(f.materialId) ? ` · ${S.materials.get(f.materialId).name}, pagina ${f.page}` : '');
   $('#lightbox').hidden = false; $('#lb-close').focus();
 }
-function modalSubject(preset, existing) {
-  const o = existing || preset || {}, st = existing?.style || 'equilibrato';
+function modalSubject(existing) {
+  const o = existing || {}, st = existing?.style || 'equilibrato';
   // nuova materia: basta il nome; come interroga il docente e lo stile sono facoltativi, in una sezione chiusa
   openModal(`<h2 id="m-title">${existing ? 'Nome, esame e docente' : 'Una materia vuota'}</h2>
   <label>Nome<input type="text" id="f-name" maxlength="80" value="${esc(o.name || '')}" placeholder="Per esempio: Fisiologia cardiovascolare"></label>
@@ -2047,33 +2072,28 @@ function modalSubject(preset, existing) {
     if (!existing) go('subject', s.id);
   };
 }
-/* Scelti i file, si comincia subito. Il testo incollato sta un tocco più in là. */
+/* Scelti i file, si comincia subito. */
 function modalMaterial(sid) {
   const subj = S.subjects.get(sid); if (!subj) return;
   openModal(`<h2 id="m-title">Aggiungi lezioni</h2>
   <label class="drop" id="drop"><input type="file" id="f-files" multiple accept="${ACCEPT}"><span class="btn pri">Scegli i file</span><small>${PHONE ? '' : 'oppure trascinali qui: '}PDF, Word, foto o testo</small></label>
-  <details class="opt" id="f-more"><summary>Incolla un testo</summary>
-  <label>Titolo<input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>
-  <label class="sr" for="f-mtext">Testo</label><textarea id="f-mtext" rows="5" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea>
-  <div class="row"><button class="btn" type="button" id="f-add">Aggiungi il testo</button></div></details>
+  <p><button class="linkbtn" type="button" data-act="startText" data-id="${esc(sid)}">Incolla un testo</button></p>
   <label class="check"><input type="checkbox" id="f-auto" checked> Prepara subito le domande</label>
   <p class="small mute">Le domande degli esami passati vanno in <button class="linkbtn" type="button" data-act="realOpen" data-id="${esc(sid)}">Domande d'esame</button>.</p>
-  <p class="fmsg" id="f-msg" role="status"></p>
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button></div>`);
-  S.guard = () => nwords($('#f-mtext')?.value) > 15 ? {title: 'Non hai ancora aggiunto il testo', text: 'Se chiudi adesso, il testo incollato si perde.', actions: [{label: 'Chiudi lo stesso', act: 'drop'}]} : null;
-  const add = (files, more) => { const auto = $('#f-auto').checked; closeModal(true); if (S.view !== 'subject' || S.pane) go('subject', sid); readInto(subj, files, {auto, ...more}); };
-  const take = list => { const files = readable(list); if (files) add(files); };
-  $('#f-files').onchange = e => take([...e.target.files]);
+  $('#f-files').focus();
+  const take = list => {
+    const files = readable(list, sid), auto = $('#f-auto').checked; if (!files) return;
+    closeModal(true); show(subj, true); readInto(subj, files, {auto});
+  };
+  $('#f-files').onchange = e => { const list = [...e.target.files]; e.target.value = ''; take(list); };  // svuotato: lo stesso file si può scegliere di nuovo
   const drop = $('#drop');
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); take([...(e.dataTransfer?.files || [])]); };
-  $('#f-add').onclick = () => {
-    const text = $('#f-mtext').value.trim();
-    if (!text) { msg('Incolla prima il testo.'); $('#f-mtext').focus(); return; }
-    add([], {text, title: $('#f-mtitle').value.trim()});
-  };
 }
+/* Dopo aver aggiunto qualcosa si va alla materia. La prima in assoluto no: è già nella home, che dice a che punto è. */
+const show = (s, old) => { if (old ? S.view !== 'subject' || S.pane || S.subj !== s.id : S.subjects.size > 1) go('subject', s.id); };
 /* carica file e testo incollato in una materia; poi afterAdd fa partire la preparazione */
 async function addMaterials(subj, files, pasted, title, say, run) {
   const got = await uploadFiles(subj, files, say, run);
@@ -2089,7 +2109,7 @@ async function afterAdd({made, warns, fails}, auto = true) {
   if (auto) for (const [k, m] of made.entries()) await patch('materials', m.id, {queued: Date.now() + k});
   const cut = made.filter(m => lessonsOf(m).length), found = cut.reduce((a, m) => a + lessonsOf(m).length, 0);
   S.fresh = cut.map(m => m.id); S.jobErr = null;
-  if (auto && !S.job && !FULL.has('job')) runQueue();
+  if (auto && !S.job && !FULL.has('job')) runQueue(made[0].subjectId);
   S.reading = null; schedule();  // dopo: tra la lettura e la preparazione non c'è un momento vuoto
   if (fails.length) { fail({title: fails.length > 1 ? 'Alcuni file non si leggono' : 'Un file non si legge', text: fails.join(' ')}); return; }
   const said = [...warns, found && !onStep() && `Ho trovato ${found} lezioni${cut.length > 1 ? ` in ${cut.length} file` : ''}.`].filter(Boolean).join(' ');
@@ -2107,10 +2127,10 @@ function guessName(files) {
   return n ? (n[0].toUpperCase() + n.slice(1)).slice(0, 80) : '';
 }
 /* Quelli che si possono leggere, tra i file scelti. Se non ce n'è nessuno si dice perché, e null. */
-function readable(files) {
+function readable(files, sid) {
   const good = files.filter(f => ACCEPT_RE.test(f.name)), skip = files.filter(f => !good.includes(f));
   if (!files.length) return null;
-  if (!good.length) badFile(skip.some(f => /\.pptx?$/i.test(f.name)) ? 'Da PowerPoint salva le slide in PDF (File > Esporta > PDF), poi scegli il PDF.' : 'Vanno bene PDF, Word, foto e testo.');
+  if (!good.length) badFile(skip.some(f => /\.pptx?$/i.test(f.name)) ? 'Da PowerPoint salva le slide in PDF (File > Esporta > PDF), poi scegli il PDF.' : 'Vanno bene PDF, Word, foto e testo.', sid);
   else if (skip.length) note(`Salto ${skip.length === 1 ? `«${skip[0].name}»` : `${skip.length} file`}: vanno bene PDF, Word, foto e testo.`);
   return good.length ? good : null;
 }
@@ -2122,10 +2142,9 @@ async function newSubject(name) {
 }
 /* I file scelti nel passo «Su cosa la interrogo?»: di una materia nuova, o di quella che si sta guardando. */
 async function startFiles(files, sid) {
-  files = readable(files); if (!files) return;
+  files = readable(files, sid); if (!files) return;
   const old = S.subjects.get(sid), s = old || await newSubject(guessName(files)); if (!s) return;
-  if (S.subjects.size > 1 || old) go('subject', s.id);
-  readInto(s, files, {isNew: !old});
+  show(s, old); readInto(s, files, {isNew: !old});
 }
 const LIST_HINT = 'Ciclo cardiaco e diagramma di Wiggers&#10;Legge di Frank-Starling&#10;Regolazione della pressione arteriosa';
 const listLines = () => $('#f-list2').value.split('\n').map(l => l.replace(/^[\s\-•*\d.)]+/, '').trim()).filter(Boolean).slice(0, 64);
@@ -2139,56 +2158,44 @@ function noFiles(sid = '') {
     ${sid ? '' : item('Crea una materia vuota', 'Le lezioni le aggiungi dopo', 'emptySubj')}</div>
   <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button></div>`);
 }
-/* Una materia dall'elenco degli argomenti. Gli argomenti restano scritti nella materia: se manca ancora l'AI, partono appena c'è. */
-function startList(sid) {
+/* Gli argomenti scritti a mano, in una materia nuova o in quella aperta. Restano scritti nella materia: se manca ancora l'AI, partono appena c'è.
+   ready: righe già pronte, le domande d'esame che nessuna lezione copre. */
+function startList(sid, ready = []) {
   openModal(`<h2 id="m-title">Scrivi gli argomenti</h2>
   ${S.subjects.has(sid) ? '' : '<label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>'}
-  <label>Argomenti, uno per riga<textarea id="f-list2" rows="8" placeholder="${LIST_HINT}"></textarea></label>
-  <p class="small mute">Le domande vengono dai manuali. Per averle come le fa il tuo docente, dopo aggiungi le sue slide.</p>
+  ${ready.length ? '<p class="small mute">Sono le domande che nessuna lezione copre ancora. Togli quelle di lezioni che devono arrivare: si collegheranno da sole.</p>' : ''}
+  <label>Argomenti, uno per riga<textarea id="f-list2" rows="8" placeholder="${LIST_HINT}">${esc(ready.join('\n'))}</textarea></label>
+  <p class="small mute">Le domande vengono dai manuali. Per averle come le fa il tuo docente, aggiungi le sue slide.</p>
   <p class="fmsg" id="f-msg" role="status"></p>
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Prepara le domande</button></div>`);
   guardText('#f-list2', 'gli argomenti');
   $('#f-gen').onclick = async () => {
     const lines = listLines(); if (!lines.length) { msg('Scrivi almeno un argomento.'); $('#f-list2').focus(); return; }
-    const s = S.subjects.get(sid) || await newSubject($('#f-name').value.trim()); if (!s) return;
-    closeModal(true); if (S.subjects.size > 1 || S.view === 'subject') go('subject', s.id);
-    addList(s.id, lines);
+    const old = S.subjects.get(sid), s = old || await newSubject($('#f-name').value.trim()); if (!s) return;
+    closeModal(true); show(s, old); S.jobErr = null;
+    if (await patch('subjects', s.id, {todo: [...(s.todo || []), ...lines], hold: null}) && !S.job) runQueue(s.id);
   };
 }
-async function addList(sid, lines) { S.jobErr = null; if (await patch('subjects', sid, {todo: [...(S.subjects.get(sid)?.todo || []), ...lines]}) && !S.job) runQueue(); }
-const guardText = (sel, what) => { S.guard = () => nwords($(sel)?.value) > 5 ? {title: 'Chiudi senza aggiungere?', text: `Se chiudi adesso, ${what} che hai scritto si perdono.`, actions: [{label: 'Chiudi lo stesso', act: 'drop'}]} : null; };
-function startText(sid) {
+const guardText = (sel, what) => { const was = $(sel).value; S.guard = () => $(sel) && $(sel).value !== was && nwords($(sel).value) > 5 ? {title: 'Chiudi senza aggiungere?', text: `Se chiudi adesso, ${what} che hai scritto si perdono.`, actions: [{label: 'Chiudi lo stesso', act: 'drop'}]} : null; };
+function startText(sid, auto) {
   openModal(`<h2 id="m-title">Incolla un testo</h2>
   ${S.subjects.has(sid) ? '' : '<label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>'}
   <label>Testo<textarea id="f-mtext" rows="8" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea></label>
+  ${S.subjects.has(sid) ? '<label>Titolo <span class="small mute">(facoltativo)</span><input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>' : ''}
   <p class="fmsg" id="f-msg" role="status"></p>
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-add">Aggiungi</button></div>`);
   guardText('#f-mtext', 'le righe');
   $('#f-add').onclick = async () => {
     const text = $('#f-mtext').value.trim(); if (!text) { msg('Incolla prima il testo.'); $('#f-mtext').focus(); return; }
-    const old = S.subjects.get(sid), s = old || await newSubject($('#f-name').value.trim()); if (!s) return;
-    closeModal(true); if (S.subjects.size > 1 || old) go('subject', s.id);
-    readInto(s, [], {text, isNew: !old});
-  };
-}
-function modalTopics(sid, lines0 = []) {
-  openModal(`<h2 id="m-title">Argomenti dal programma</h2>
-  <p class="small mute">Uno per riga. Le domande vengono dai manuali: per averle come le fa il tuo docente carica le sue slide.</p>
-  ${lines0.length ? '<p class="small mute">Sono le domande che nessuna lezione copre ancora. Togli quelle di lezioni che devono arrivare: si collegheranno da sole.</p>' : ''}
-  <label class="sr" for="f-list2">Argomenti</label><textarea id="f-list2" rows="10" placeholder="${LIST_HINT}">${esc(lines0.join('\n'))}</textarea>
-  <p class="fmsg" id="f-msg" role="status"></p>
-  <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-gen">Prepara le domande</button></div>`);
-  $('#f-gen').onclick = () => {
-    const lines = listLines(); if (!lines.length) { msg('Scrivi almeno un argomento.'); return; }
-    closeModal(true); if (S.pane) go('subject', sid);
-    addList(sid, lines);
+    const title = $('#f-mtitle')?.value.trim(), old = S.subjects.get(sid), s = old || await newSubject($('#f-name').value.trim()); if (!s) return;
+    closeModal(true); show(s, old); readInto(s, [], {text, title, auto, isNew: !old});
   };
 }
 function modalGroup(title, cur, ts, pick) {
   const names = [...new Set(topicsOf(S.subj).map(groupOf))];
   openModal(`<h2 id="m-title">${esc(title)}</h2>
-  ${pick && names.length > 1 ? `<label>Argomento<select id="gr-sel">${names.map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="">Nuovo argomento…</option></select></label>` : ''}
-  <label id="gr-new"${pick && names.length > 1 ? ' hidden' : ''}>Nome dell'argomento<input type="text" id="gr-name" maxlength="60" value="${pick ? '' : esc(cur)}" placeholder="Per esempio: Batteri Gram negativi"></label>
+  ${pick && names.length > 1 ? `<label>Capitolo<select id="gr-sel">${names.map(n => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}<option value="">Nuovo capitolo…</option></select></label>` : ''}
+  <label id="gr-new"${pick && names.length > 1 ? ' hidden' : ''}>Nome del capitolo<input type="text" id="gr-name" maxlength="60" value="${pick ? '' : esc(cur)}" placeholder="Per esempio: Batteri Gram negativi"></label>
   <p class="fmsg" id="f-msg"></p><div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="gr-ok">Salva</button></div>`);
   $('#gr-sel')?.addEventListener('change', e => { $('#gr-new').hidden = !!e.target.value; if (!e.target.value) $('#gr-name').focus(); });
   const save = async () => {
@@ -2253,7 +2260,7 @@ function voiceLine() {  // cosa succede con la voce scelta
   if (EDV[c] && !ed.ok && !(AZV[c] && azOn())) return `${VNAME[c]} ${ed.job ? 'si sta preparando' : "parla con Microsoft Edge, che qui non c'è"}: per ora parla ${now}.`;
   if (AZV[c] && azOn() && azPaused()) return first?.e === 'edge' ? `${azDown} Intanto ${now} parla con Microsoft Edge.` : `${azDown} Per ora parla ${now}.`;
   if (EDV[c] && first?.v !== c) return `${ed.down} Per ora parla ${now}.`;
-  if ((c === 'sara' || c === 'nicola') && !kv.ready) return `Finché non scarichi ${VNAME.sara} e ${VNAME.nicola} parla ${now}.`;
+  if ((c === 'sara' || c === 'nicola') && !kv.ready) return kv.job ? `${VNAME[c]} sta arrivando: per ora parla ${now}.` : `Per sentire ${VNAME[c]} premi «Scarica${SITE ? '' : ' Sara e Nicola'}» qui sotto: per ora parla ${now}.`;
   return '';
 }
 const vOpt = (k, sub) => `<button type="button" class="ai-opt" data-act="kvPick" data-k="${k}" aria-pressed="${kvChoice() === k}"><b>${k !== 'browser' ? VNAME[k] : SITE ? 'Dispositivo' : 'Browser'}</b><span class="small${/^✓/.test(sub) ? ' ok-t' : ''}">${sub}</span></button>`;
@@ -2278,7 +2285,7 @@ function voiceSite(st) {
 }
 function voiceSection(st) {
   if (SITE) return voiceSite(st);
-  const ko = kv.ready ? '✓ anche offline' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare', vl = voiceLine();
+  const ko = kv.ready ? '✓ anche offline' : kv.job ? `scarico ${kv.pct}%` : 'da scaricare', vl = voiceLine(), own = ['sara', 'nicola'].includes(kvChoice());
   const nat = k => ed.ok || (AZV[k] && azOn()) ? ((!ed.ok || edPaused()) && !(AZV[k] && azOn() && !azPaused()) ? 'in pausa' : '✓ naturale') : ed.job ? 'in arrivo' : ed.can ? 'da preparare' : 'serve Edge';
   return `<label class="check"><input type="checkbox" id="st-tts"${st.tts ? ' checked' : ''}> Il docente legge le domande ad alta voce</label>
   <div class="ai-pick" role="group" aria-label="Voce del docente">${Object.keys(EDV).map(k => vOpt(k, nat(k))).join('')}${kv.supported ? vOpt('sara', ko) + vOpt('nicola', ko) : ''}${vOpt('browser', synth ? 'sempre pronta' : 'non disponibile')}</div>
@@ -2286,18 +2293,18 @@ function voiceSection(st) {
   ${ed.ok ? '<p class="small mute" id="ed-line">Isabella, Diego, Elsa e Giuseppe sono già pronte: le legge Microsoft Edge, senza aprire finestre. Gratis, senza account e senza chiavi. Quello che dice il docente passa dai server di Microsoft, le tue risposte no.</p>'
     : ed.can ? `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
       <p class="small ${ed.err ? 'err-t' : 'mute'}">${ed.job ? `Preparo la voce naturale: <span class="ed-pct">${ed.pct || 0}%</span>. Intanto puoi usare ${NAME} come sempre.` : ed.err ? esc(ed.err) : 'Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge: ne scarico una copia solo per la voce, circa 450 MB. Senza account.'} ${edTerms}</p>
-      <div class="row">${ed.job ? '<button class="btn sm" type="button" data-act="edCancel">Annulla</button>' : '<button class="btn sm pri" type="button" data-act="edGet">Prepara la voce naturale</button>'}</div></div>`
+      <div class="row">${ed.job ? '<button class="btn sm" type="button" data-act="edCancel">Annulla</button>' : `<button class="btn sm${own ? '' : ' pri'}" type="button" data-act="edGet">Prepara la voce naturale</button>`}</div></div>`
     : `<div class="prov" id="ed-get"><div class="prov-h"><b>Voci naturali</b><span class="tag free">gratis</span></div>
       <p class="small mute">Isabella, Diego, Elsa e Giuseppe parlano con Microsoft Edge. Basta che sia installato: non devi usarlo come browser, né creare un account.</p>
-      <div class="row"><a class="btn sm pri" href="${EDGE_PAGE}" target="_blank" rel="noopener">Scarica Microsoft Edge</a><button class="btn sm" type="button" data-act="edCheck">L'ho installato</button></div></div>`}
+      <div class="row"><a class="btn sm${own ? '' : ' pri'}" href="${EDGE_PAGE}" target="_blank" rel="noopener">Scarica Microsoft Edge</a><button class="btn sm" type="button" data-act="edCheck">L'ho installato</button></div></div>`}
   <label>Velocità: <output id="st-rate-o">${Number(st.rate).toFixed(2)}×</output><input type="range" id="st-rate" min="0.8" max="1.3" step="0.05" value="${esc(st.rate)}"></label>
   ${!voiceChain().length || kvChoice() === 'browser' ? '<label>Voce italiana del browser<select id="st-voice"></select></label>' : ''}
   <div class="row">${vctl('modal', 'Ascolta', 'btn sm', 'st-vc')}</div>
-  <details class="more-v" id="v-more"${azOn() || kv.job || kv.err ? ' open' : ''}><summary>Altre voci: senza internet, o con la tua chiave Azure</summary>
-  ${kv.supported ? `<div class="prov"><div class="prov-h"><b>Voce anche senza internet</b>${kv.ready ? '<span class="pill ok">✓ Scaricata</span>' : ''}</div>
+  <details class="more-v" id="v-more"${azOn() || kv.job || kv.err || own && !kv.ready ? ' open' : ''}><summary>Sara e Nicola, senza internet. Oppure la tua chiave Azure</summary>
+  ${kv.supported ? `<div class="prov"><div class="prov-h"><b>Voce anche senza internet</b>${kv.ready ? '<span class="pill ok">✓ Scaricata</span>' : '<span class="tag free">gratis</span>'}</div>
       <p class="small ${kv.err ? 'err-t' : 'mute'}" id="kv-line">${esc(kvLine())}</p>
       ${kv.job ? '<div class="row"><button class="btn sm" type="button" data-act="kvCancel">Annulla il download</button></div>'
-        : !kv.ready ? `<div class="row"><button class="btn sm" type="button" data-act="kvGet">Scarica Sara e Nicola (${kv.mb} MB)</button></div>` : ''}</div>` : ''}
+        : !kv.ready ? `<div class="row"><button class="btn sm${own ? ' pri' : ''}" type="button" data-act="kvGet">Scarica Sara e Nicola (${kv.mb} MB)</button></div>` : ''}</div>` : ''}
   ${azOn() ? `<div class="prov on"><div class="prov-h"><b>Microsoft Azure</b><span class="pill ok">✓ Attiva</span><span class="small mute">regione ${esc(st.azureRegion)}</span></div>
       <p class="small mute" id="az-used">${esc(azUsedLine())}</p><progress class="az-bar" max="500000" value="${azUsed()}" aria-label="Caratteri gratuiti usati"></progress>
       <div class="row"><button class="btn sm" type="button" data-act="azWizard" data-k="3">Cambia chiave</button><button class="btn sm" type="button" data-act="azDel">Rimuovi</button></div></div>`
@@ -2444,7 +2451,7 @@ function provCard(p, active) {
   const body = set ? `<div class="row"><button class="btn sm" type="button" data-act="provTest" data-k="${st.name}">Prova</button><button class="btn sm" type="button" data-act="keyDel" data-k="${st.name}">Scollega</button></div>${testLine || (!st.ready && st.detail ? `<p class="small err-t">${esc(st.detail)}</p>` : '')}
       <details class="small"><summary>Cambia chiave</summary>${field}</details>`
     : one ? (st.login === 'waiting'
-      ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza ${NAME}.</b> Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
+      ? `<p class="small"><b>Nella pagina che si è aperta accedi (va bene Google) e autorizza ${NAME}.</b> ${OR_CALM} Quando hai finito, qui diventa verde da solo.</p>${busy}<div class="row">${st.loginUrl ? `<a class="btn sm" id="or-reopen" href="${esc(st.loginUrl)}" target="_blank" rel="noopener">Riapri la pagina</a>` : ''}</div>`
       : `${st.loginError ? `<p class="small err-t" role="status">${esc(st.loginError)}</p>` : ''}<div class="row"><button class="btn sm${readyAIs().length ? '' : ' pri'}" type="button" data-act="orLogin">Collega OpenRouter</button></div><details class="small"><summary>Ho già una chiave</summary>${field}</details>`)
     : `<ol class="keysteps"><li>${f.clean && !SITE ? `<button class="btn sm" type="button" data-act="keyPage" data-k="${st.name}">Prendi la chiave gratis</button>` : page ? `<a class="btn sm" href="${esc(page)}" target="_blank" rel="noopener">Prendi la chiave gratis</a>` : ''} <span class="small mute">${f.clean && !SITE ? 'Si apre una finestra in incognito. ' : ''}Accedi, crea la chiave e copiala.</span></li><li>${field}</li></ol>${testLine}${st.name === 'groq' ? `<p class="small"><b>Non riesci a entrare?</b> ${orCard()?.ready ? "Lascia stare: hai già OpenRouter." : '<button class="linkbtn" type="button" data-act="connectOr">Usa OpenRouter</button>'} «Invalid session token» e «signup_blocked» sono problemi del sito di Groq, non tuoi.</p>` : ''}`;
   return `<div class="prov${active === st.name ? ' on' : ''}" data-prov="${st.name}" tabindex="-1"><div class="prov-h"><b>${esc(f.title)}</b>${f.old ? '' : '<span class="tag free">gratis</span>'}${f.tag && !set ? `<span class="tag">${esc(f.tag)}</span>` : ''}${pill(st)}${inUse}</div>
@@ -2463,7 +2470,7 @@ function aiPicker(cur) {
 }
 /* Le Impostazioni: cinque righe con lo stato, ognuna si apre nella stessa finestra. */
 const SETS = {ai: 'AI che ti interroga', voce: 'Voce del docente', mic: 'Microfono', dati: 'I tuoi dati', aiuto: 'Aiuto'};
-const WHERE = SITE ? PHONE ? 'Solo su questo telefono' : 'Solo in questo browser' : 'Solo su questo computer';
+const WHERE = SITE ? PHONE ? 'Su questo telefono' : 'In questo browser' : 'Su questo computer';
 function setState(k) {  // [stato, va bene]
   const st = S.settings;
   if (k === 'ai') return aiReady() ? [FREE[S.prov.active] ? 'Gratuita, collegata' : `${aiName()}, collegata`, true] : [S.prov || S.provFail ? 'Da collegare' : 'Controllo…'];
@@ -2478,22 +2485,22 @@ const SET_BODY = {
     <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => EXTRA.includes(p.name) && (p.keySet || p.name === st.provider)) ? ' open' : ''}><summary>Altre AI</summary>${EXTRA.map(k => cardsOf(n => n === k)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla».</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI…</span>${'<i class="sk sk-ai"></i>'.repeat(2)}</div>`}
   <p class="small mute">Ne basta una. Con due non resti mai fermo: se una è piena o non risponde continua l'altra, e te lo dico.</p>
-  <label class="lbl" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni battuta (più lento)</option></select>
+  <label class="lbl" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni domanda (più lento)</option></select>
   <div class="row">${readyAIs().length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>`,
   voce: st => voiceSection(st),
   mic: st => `${micSection(st)}${navigator.mediaDevices?.getUserMedia ? '<div class="row"><button class="btn" type="button" data-act="micTry">Prova il microfono</button></div>' : ''}
   <label class="check"><input type="checkbox" id="st-auto"${st.autoSend ? ' checked' : ''}> Invia la risposta quando spegni il microfono</label>`,
-  dati: () => `<p>${SITE ? `Materie, progressi, voti e chiavi restano ${PHONE ? 'su questo telefono' : 'in questo browser'}: nessuno li riceve. Se cancelli i dati del browser spariscono: ogni tanto salva una copia.`
+  dati: () => `<p>${SITE ? `Materie, progressi e voti restano ${PHONE ? 'su questo telefono' : 'in questo browser'}: noi non li riceviamo. Se cancelli i dati del browser spariscono: ogni tanto salva una copia.`
     : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`}</p>
   <div class="row"><button class="btn pri" type="button" data-act="copySave">Salva una copia</button><button class="btn" type="button" data-act="importPack">Carica una copia</button></div>
-  <p class="small mute">La stessa copia va bene su computer, telefono, programma e sito. Le chiavi delle AI non ci entrano.</p>
+  <p class="small mute">Per passare a un altro dispositivo: qui «Salva una copia», lì, nel Menu, «Carica una copia». L'AI la colleghi di nuovo: per sicurezza non è nella copia.</p>
   <p class="small">I testi delle lezioni e le tue risposte vanno all'AI che usi, che li legge per interrogarti. ${CARE}${SITE ? ' <a href="../privacy/" target="_blank" rel="noopener">Privacy</a>' : ''}</p>`,
   aiuto: st => `<div class="row"><button class="btn pri" type="button" data-act="tell">Segnala un problema</button></div>
   ${SITE ? '<p class="row"><a class="linkbtn" href="../privacy/" target="_blank" rel="noopener">Privacy</a><a class="linkbtn" href="../licenze/" target="_blank" rel="noopener">Codice e licenze</a></p>'
     : `<label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
-  <p class="small mute" id="st-news-d">Una volta al giorno guardo su GitHub qual è l'ultima: non mando niente di tuo e non installo niente da solo.</p>
+  <p class="small mute" id="st-news-d">Una volta al giorno guardo se ce n'è una sul sito da cui mi hai scaricato (GitHub): non mando niente di tuo e non installo niente da solo.</p>
   <div class="row"><button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button></div>
-  <p class="small mute">Si chiude da solo poco dopo che chiudi questa finestra.</p>`}
+  <p class="small mute">Si chiude anche da solo, poco dopo che chiudi la finestra del programma.</p>`}
   <p class="small mute">Versione ${esc(S.version || '')}</p>`
 };
 /* pane: la riga aperta; free: con «Altre AI» già aperta */
@@ -2546,12 +2553,13 @@ const inSettings = () => $('#m-title')?.dataset.set !== undefined;
 /* ================================================================ collegare un'AI, dal punto in cui serve */
 const SUB_BTNS = `<div class="subs"><p>Hai già ChatGPT Plus o Pro, o Claude Pro?</p><div class="row"><button class="btn" type="button" data-act="connectGpt">${GPT_BTN}</button><button class="btn" type="button" data-act="connectClaude">Collega Claude</button></div></div>`;
 /* Il passo che manca: uguale nella pagina e nella finestra. */
+const OR_CALM = `Non paghi niente: lascia il resto com'è.${SITE ? '' : ` Se leggi «127.0.0.1», è ${NAME}.`}`;
 function aiStep() {
   if (aiChecking()) return {text: 'Un attimo…', bar: progBar("Cerco l'AI")};
   const or = orCard();
-  if (or?.login === 'waiting') return {text: '<b>Nel browser premi «Autorizza».</b> Poi qui riparto da solo.', bar: progBar('Aspetto che autorizzi'),
+  if (or?.login === 'waiting') return {text: `<b>Nel browser premi la G di Google, poi «Authorize».</b> ${OR_CALM} Qui riparto da solo.`, bar: progBar('Aspetto che autorizzi'),
     more: `<a class="btn line" id="or-reopen" href="${esc(or.loginUrl || '')}" target="_blank" rel="noopener">Riapri la pagina</a>`, links: [['Incolla una chiave', 'orKey']]};
-  return {text: `<b>Manca un passo.</b> Collega l'AI gratuita che fa le domande: entri con Google e ${SITE ? 'torni subito qui' : 'qui riparto da solo'}.`,
+  return {text: `<b>Collega l'AI gratuita</b> che fa le domande${SITE ? `. Nel suo sito, in inglese, ${PHONE ? 'tocca' : 'premi'} la G di Google, poi «Authorize». Non devi compilare altro: torni subito qui.` : ': nel browser premi la G di Google, poi «Authorize» e nient\'altro.'}`,
     go: ['Collega gratis', 'Si apre OpenRouter', 'connectOr'], more: SITE ? '' : SUB_BTNS, links: [['Altre AI', 'freeAI']]};
 }
 /* Per quello che lo studente ha chiesto serve un'AI, e non c'è ancora. then: da dove si riparte, un'interrogazione (cfg) o un'azione {act, id}. */
@@ -2569,6 +2577,7 @@ function needAI(then) {
 /* Un'AI è appena stata collegata: la finestra aperta per questo si chiude, e si torna da soli a quello che si stava facendo. */
 function aiDone(k) {
   const cfg = S.then; S.then = null;
+  if (S.guard?.()) { note(`${AI_NAMES[k]}: collegata.`); return; }  // si sta scrivendo in una finestra: resta aperta
   if (S.quickAI || $('#m-body [data-need]')) closeModal(true);
   S.quickAI = false;
   if (cfg?.act) { ACT[cfg.act](null, cfg.id); return; }
@@ -2587,32 +2596,33 @@ const progBar = (label, pct) => pct == null ? `<div class="busybar" role="progre
   : `<div class="pbar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span style="width:${Math.round(pct)}%"></span></div>`;
 const partPct = j => j.i > 0 && j.n > 1 ? j.i * 100 / j.n : null;
 const timeTxt = min => { min = Math.max(1, Math.round(min)); return min < 60 ? plural(min, 'minuto', 'minuti') : `${plural(Math.floor(min / 60), 'ora', 'ore')}${min % 60 >= 5 ? ` e ${min % 60} minuti` : ''}`; };
-const QUICK_SUB = `${MODES.esame.n} domande, circa ${timeTxt(MODES.esame.n * MODES.esame.min)}`, TRIAL = 2;
+const QUICK_SUB = `${MODES.esame.n} domande con il voto, circa ${timeTxt(MODES.esame.n * MODES.esame.min)}`, TRIAL = 2;
 /* Una cosa per volta: a che punto è la materia sid. {k, say: che cosa dice il docente, text, bar, html, go: il solo pulsante corallo [nome, sotto, azione, dati],
    more: altri modi di fare la stessa cosa, links: [[nome, azione, dati]], need: aspetta lo studente}. Riempie la schermata (stepHTML) finché non ci sono
    argomenti; dopo è una riga sopra l'elenco (lineHTML). «Più tardi» toglie dalla home quel passo, non i seguenti. */
 function stepOf(sid) {
   const s = S.subjects.get(sid); if (!s) return fileStep('');
   const id = idOf(sid), n = topicsOf(sid).length, mats = [...S.materials.values()].filter(m => m.subjectId === sid), run = S.reading, job = jobSid() === sid && S.job;
-  const later = ['Più tardi', 'later', id], wait = mats.some(m => m.queued) || !!s.todo?.length, left = mats.some(m => toRead(m) && !m.queued), open = SITE ? ' Tieni aperta questa pagina.' : '';
-  const read = !mats.length ? 'Ho i suoi argomenti.' : mats.every(m => m.kind === 'testo') ? 'Ho letto il suo testo.' : 'Ho letto le sue slide.';
-  if (run?.sid === sid) return {k: 'read', say: 'Un attimo, sto leggendo.', text: dot(esc(run.text)) + open, bar: progBar('Leggo i file', run.pct), links: [['Annulla', 'readStop']]};
+  const later = ['Più tardi', 'later', id], held = !!s.hold && !!s.todo?.length, wait = mats.some(m => m.queued) || hasList(s), left = held || mats.some(m => toRead(m) && !m.queued), open = SITE ? ' Tieni aperta questa pagina.' : '';
+  const drop = s.todo?.length ? [['Togli gli argomenti scritti', 'listDrop', id]] : [], read = !mats.length ? 'Ho i suoi argomenti.' : mats.every(m => m.kind === 'testo') ? 'Ho letto il suo testo.' : 'Ho letto le sue slide.';
+  if (run?.sid === sid) return {k: 'read', say: 'Un attimo, sto leggendo.', text: dot(esc(run.text)) + open, bar: progBar('Leggo i file', run.pct), links: [['Annulla', 'readStop', id]]};
+  if (waits(sid)) return {k: 'turn', say: 'Ho i suoi file.', text: `Finisco di leggere «${esc(S.subjects.get(S.reading?.sid)?.name || "un'altra materia")}», poi passo a questi.${open}`, bar: progBar('In coda'), links: [['Annulla', 'readStop', id]]};
   if (n && !S.sessions.size && !S.current && !S.sess && S.later.get(sid) !== 'first') return {k: 'first', say: 'Sono pronto. Cominciamo?',
-    text: job ? 'Le prime domande ci sono. Le altre le preparo mentre rispondi.' : 'Le domande ci sono.', bar: job && progBar('Preparo le altre domande', partPct(job)),
+    text: job ? 'Le prime domande sono pronte. Le altre le preparo mentre rispondi.' : 'Le domande sono pronte.', bar: job && progBar('Preparo le altre domande', partPct(job)),
     go: ['Cominciamo', `${TRIAL} domande di prova, senza voto`, 'first', id], links: [["Voglio l'esame vero", 'quick', id], later]};
   if (job) return {k: 'prep', say: 'Preparo le domande.', text: dot(esc(job.message || '')) + open, bar: progBar('Preparo le domande', partPct(job)), links: [['Ferma', 'cancelJob']]};
   if (S.jobErr?.sid === sid) {
     const e = S.jobErr, other = e.day || NEEDS_SETUP.includes(e.code), again = ['Riprova', 'prepare', id];
     return {k: 'stop', need: true, say: e.code === 'offline' ? 'Manca la rete.' : 'Mi sono fermato.', text: dot(esc(e.text)) + (e.day ? ' Domani, quando riapri, continuo da qui.' : ''),
-      go: other ? [e.day ? "Collega un'altra AI" : 'Collega di nuovo', '', 'freeAI', ''] : ['Riprova', '', 'prepare', id], links: other ? [again, later] : [later]};
+      go: other ? [e.day ? "Collega un'altra AI" : 'Collega di nuovo', '', 'freeAI', ''] : ['Riprova', '', 'prepare', id], links: other ? [again, later] : [...drop, later]};
   }
   if (FULL.has('job') && S.jobAt === sid) return {k: 'full', need: true, say: "Un po' di pazienza.", html: `<div class="full" data-full="job">${fullHTML('job')}</div>`, links: [later]};
   if (!n && !wait && !left) return fileStep(sid);
   if (wait && aiChecking()) return {k: 'check', say: read, ...aiStep()};
   if (wait && !aiReady()) { const a = aiStep(); return {k: 'ai', need: true, say: read, ...a, links: [...a.links, later]}; }
   if (wait && (S.job || S.reading)) return {k: 'turn', say: read, text: `Finisco con «${esc(S.subjects.get(jobSid() || S.reading?.sid)?.name || "un'altra materia")}», poi preparo le domande.`, bar: progBar('In coda')};
-  if (n && mats.some(m => m.partial)) return {k: 'go', need: true, say: 'Mi sono fermato a metà.', text: 'Preparo le altre domande?', go: ['Riprendi', '', 'prepare', id], links: [later]};
-  if (wait || left) return {k: 'go', need: true, say: read, text: 'Preparo le domande?', go: ['Prepara le domande', 'Circa un minuto', 'prepare', id], links: [later]};
+  if (n && (held || mats.some(m => m.partial))) return {k: 'go', need: true, say: 'Mi sono fermato a metà.', text: 'Preparo le altre domande?', go: ['Riprendi', '', 'prepare', id], links: [...drop, later]};
+  if (wait || left) return {k: 'go', need: true, say: read, text: `${held ? plural(s.todo.length, 'argomento', 'argomenti') + ': p' : 'P'}reparo le domande?`, go: ['Prepara le domande', 'Circa un minuto', 'prepare', id], links: [...drop, later]};
   return null;
 }
 const fileStep = sid => ({k: 'empty', drop: true, sid, say: 'Su cosa la interrogo?', text: 'Scegli le tue slide: il docente fa le domande e tu rispondi a voce.',
@@ -2636,7 +2646,8 @@ function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; ren
 const NAV = {home: 'home', subject: 'home', explain: 'home', setup: 'home', session: 'home', history: 'history', report: 'history'};
 const updNav = () => {
   $$('.top nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === NAV[S.view] ? 'page' : 'false'));
-  $('#sess-chip').hidden = !S.sess || S.view === 'session';  // da qualsiasi pagina si torna all'interrogazione in corso
+  $('#mn-copy').hidden = !S.subjects.size;
+  $('#sess-chip').hidden = !S.sess || S.view === 'session' || S.view === 'home' && !S.adding;  // da qualsiasi pagina si torna all'interrogazione in corso; nella home c'è già il pulsante grande
 };
 /* Si sta scrivendo o scegliendo qui dentro: non si ridisegna. Il campo dei file no: dopo aver scelto il cursore resta lì, e la pagina starebbe ferma. */
 const typingIn = el => { const a = document.activeElement; return !!a && !!el?.contains(a) && a.matches('select,textarea,input:not([type=file])'); };
@@ -2664,6 +2675,13 @@ function steady(el, draw) {
   if (had && !had.x.isConnected) find(had)?.focus({preventScroll: true});
   const m = seen.find(find); if (m) window.scrollBy(0, Math.round(top(find(m)) - m.y));
 }
+/* Per il lettore di schermo: quando la schermata con un passo solo cambia da sola, si dice che cosa c'è adesso. Dove si va lo si legge andandoci. */
+let stepAt = '', stepWas;
+function tellStep() {
+  const at = [S.view, S.adding, S.subj, S.pane].join(), el = $(`#v-${S.view} .step:not(.small)`), k = el?.dataset.step;
+  if (at === stepAt && stepWas && k !== stepWas) $('#step-sr').textContent = el ? $('h1', el).textContent : stepWas === 'prep' ? 'Le domande sono pronte.' : '';
+  stepAt = at; stepWas = k;
+}
 function renderAll() {
   updNav();
   if (S.view === 'home') renderHome();
@@ -2672,9 +2690,38 @@ function renderAll() {
   else if (S.view === 'history') renderHistory();
   else if (S.view === 'report') renderReport();
   else if (S.view === 'session') updSession();
+  tellStep();
 }
+/* «Indietro» del telefono o del browser chiude quello che sta sopra a tutto, o torna alla schermata prima come il pulsante «←»: si esce solo dalle materie.
+   Ogni passo avanti lascia un segno nella cronologia del browser ({d: a che profondità}). Quelli rimasti dopo un «Chiudi» si saltano. */
+let mark = history.state?.d ?? 0;
+const deep = () => ({home: S.adding && S.subjects.size ? 1 : 0, subject: S.pane ? 2 : 1, history: 1}[S.view] ?? 2)
+  + ['#modal', '#tell', '#alert', '#lightbox'].filter(q => !$(q).hidden).length + (S.set && inSettings() ? 1 : 0) + ($('details.more[open]') ? 1 : 0);
+function trail() { try { while (mark < deep()) { history.pushState({d: mark + 1}, ''); mark++; } } catch {} }  // Safari ne accetta cento ogni 30 secondi: oltre, si fa senza
+/* Chiude quello che sta sopra a tutto. Lo fa anche Esc; «indietro» da una riga delle Impostazioni torna all'elenco. */
+function shut(back) {
+  const more = $('details.more[open]');
+  if (more) { more.open = false; more.querySelector('summary').focus(); }
+  else if (!$('#tell').hidden) closeTell();
+  else if (!$('#lightbox').hidden) $('#lightbox').hidden = true;
+  else if (!$('#alert').hidden || $('#m-body .errbox')) closeErr();
+  else if ($('#modal').hidden) return false;
+  else if (back && S.set && inSettings()) ACT.setPane({dataset: {}});
+  else closeModal();
+  return true;
+}
+addEventListener('popstate', () => {
+  const at = history.state?.d ?? 0, on = at > mark, d = Math.max(at, 0), was = deep();
+  mark = at;
+  if (on) return;  // «avanti»: niente da rifare
+  if (at < 0 && !was) { toast('Premi ancora «indietro» per uscire.'); return; }
+  for (let n = was; n > d; n = deep()) {
+    if (!shut(true)) ($(`#v-${S.view} .back`) || $('[data-go=home]')).click();
+    if (deep() >= n) break;  // una finestra con qualcosa di non salvato: chiede, e resta
+  }
+  if (deep() > d) trail(); else if (was <= d) history.back();
+});
 function go(v, arg) {
-  if (v === 'setup' && S.sess) v = 'session';
   const y = S.subjY, back = v === 'subject' && S.view === 'explain' && y != null && (!arg || arg === S.subj);  // dalla spiegazione aperta qui si torna dove si era
   if (v !== 'explain') S.subjY = null; else if (S.view !== 'explain') S.subjY = S.view === 'subject' ? scrollY : null;
   if (v === 'home') S.adding = arg === 'new';
@@ -2682,13 +2729,16 @@ function go(v, arg) {
   // si lascia questo punto: la voce si ferma (non se si ridisegna la stessa schermata, né quando il verbale arriva da solo)
   if (v !== S.view && !(S.view === 'session' && v === 'report')) { stopVoice(); if (SITE) micCut(); else if (listening) micStop(false); }
   if (v === 'subject' && arg) S.subj = arg;
-  if (v === 'report' && arg) S.rep = arg;
+  const s = S.sess, now = Date.now();  // il tempo passato fuori dall'interrogazione non conta
+  if (s && S.view === 'session' && v !== 'session') s.left = now;
+  if (s?.left && v === 'session') { s.startedAt += now - s.left; s.qAt += now - Math.max(s.left, s.qAt); s.left = 0; }
+  if (v === 'report') { if (arg) S.rep = arg; S.repUp = S.view === 'history' || S.view === 'report' && S.repUp; }  // aperto dallo storico, lì si torna
   S.view = v;
   $$('.view').forEach(x => { x.hidden = x.id !== 'v-' + v; });
   const el = $('#v-' + v);
   if (el) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); clearTimeout(el.enterT); el.enterT = setTimeout(() => el.classList.remove('enter'), 600); }
   if (v === 'setup') { updNav(); renderSetup(true); } else if (v !== 'explain') renderAll(); else updNav();
-  window.scrollTo(0, back ? y : 0);
+  window.scrollTo(0, back ? y : 0); trail();
 }
 function ring(p, size) {
   const r = 26, c = 2 * Math.PI * r, v = clamp(Math.round(p || 0), 0, 100);
@@ -2719,7 +2769,7 @@ function subCard(s) {
 function nextStep(subs) {
   const o = S.sess || S.current;
   if (o) return {k: 'half', say: S.sess ? 'La sto aspettando.' : 'Riprendiamo da dove eravamo?', text: `${esc(o.subjectName)}, ${(MODES[o.cfg?.mode]?.name || '').toLowerCase()}: ${given(o)}.`,
-    go: S.sess ? ["Torna all'interrogazione", '', 'back', ''] : ['Riprendi', '', 'resume', ''], links: S.sess ? [] : [['Valuta così', 'resumeEnd'], ['Scarta', 'resumeDrop']]};
+    go: S.sess ? ["Torna all'interrogazione", '', 'back', ''] : ['Riprendi', '', 'resume', ''], links: [...(answersOf(o) ? [['Valuta le risposte date', 'resumeEnd']] : []), ['Scarta', 'resumeDrop']]};
   const at = subs.map(s => [s, stepOf(s.id)]).filter(([s, x]) => x && S.later.get(s.id) !== x.k), [who, st] = at.find(([, x]) => x.need) || [];
   if (st) return {...st, text: subs.length > 1 ? `<b>${esc(who.name)}.</b> ${st.text || ''}` : st.text};
   const ready = subs.filter(s => topicsOf(s.id).length), last = s => Math.max(0, ...[...S.sessions.values()].filter(x => x.subjectId === s.id).map(x => x.at));
@@ -2749,7 +2799,7 @@ function studyDays() {
 function daysHTML() {
   if (S.settings.hideDays || !S.sessions.size) return '';
   const d = studyDays(), n = d.filter(Boolean).length;
-  return `<p class="days"><span class="dots" aria-hidden="true">${d.map((x, i) => `<i class="${x ? 'on' : ''}${i === 6 ? ' now' : ''}"></i>`).join('')}</span>${n ? `Negli ultimi 7 giorni hai studiato ${n === 1 ? 'un giorno' : n + ' giorni'}` : 'Negli ultimi 7 giorni non hai studiato: bastano 10 minuti per ricominciare'} <button class="hide" type="button" data-act="hideDays">Nascondi</button></p>`;
+  return `<p class="days"><span class="dots" aria-hidden="true">${d.map((x, i) => `<i class="${x ? 'on' : ''}${i === 6 ? ' now' : ''}"></i>`).join('')}</span>${n ? `Negli ultimi 7 giorni hai studiato ${n === 1 ? 'un giorno' : n + ' giorni'}` : 'Negli ultimi 7 giorni non hai studiato: bastano 10 minuti per ricominciare'} <button class="hide" type="button" data-act="hideDays">Nascondi questi giorni</button></p>`;
 }
 function figGrid(figs) {
   return `<div class="figs">${figs.map(f => `<figure class="fig"><button type="button" data-act="zoom" data-id="${esc(f.id)}" aria-label="Ingrandisci ${esc(f.title || 'figura')}"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" loading="lazy"></button><figcaption>${esc(f.title || f.caption || 'Pagina ' + f.page)}</figcaption></figure>`).join('')}</div>`;
@@ -2797,18 +2847,26 @@ async function realJob(path, body, raw, set) {
     }
   } finally { S.realJobs.delete(job); }
 }
-async function realRead(jobs, slot) {
+/* Quello che c'è nella casella: domande, una per riga, oppure il link di un documento Google. */
+function realTyped() {
+  const t = $('#rq-text')?.value.trim(), sid = encodeURIComponent(S.subj); if (!t) return null;
+  const link = /^(https?:\/\/|docs\.google\.com\/)\S+$/i.test(t);
+  return {link, job: link ? ['Link Google', set => realJob(`/api/real/google?subject=${sid}`, {url: t.replace(/^(?!https?:)/i, 'https://')}, false, set)]
+    : ['Quello che hai scritto', set => realJob(`/api/real/file?subject=${sid}&name=testo.txt&typed=1`, new Blob([t], {type: 'text/plain'}), true, set)]};
+}
+/* typed: domande scritte a mano. Se sono chiare tutte si aggiungono subito, senza anteprima. */
+async function realRead(jobs, typed) {
   if (S.realBusy) { note('Sto ancora leggendo le domande: aspetta un momento.'); return; }
   const sid = S.subj, items = [], errs = [], warn = [], seen = new Set(), gone = [];
   let read = 0, stopped = false, priv = false, full = null;
   S.realBusy = true; S.realStop = false;
   modalEnd = () => { if (S.realBusy) realCancel(); };  // chiudere la finestra ferma la lettura: niente AI consumata per niente
-  const btns = $$('#m-body .rq-modes button'), back = document.activeElement;
+  const btns = $$('#m-body .rq-modes button, #m-body [data-act=realText]'), back = document.activeElement;
   btns.forEach(b => { b.disabled = true; });
   $('#rq-drop')?.setAttribute('aria-busy', 'true');
   for (const [label, go] of jobs) {
     if (S.realStop) { stopped = true; break; }
-    const set = progBox($(`#m-body #${slot}`), label, 'realStop');
+    const set = progBox($('#rq-p'), label, 'realStop');
     set('Invio il file', null);
     try {
       const r = await go(set);
@@ -2830,7 +2888,9 @@ async function realRead(jobs, slot) {
     if (items.length) note('Domande lette, ma nel frattempo hai chiuso la finestra: riprova da «Domande d\'esame».'); return;
   }
   if (stopped && !items.length) { note('Lettura annullata.'); return; }
-  if (!items.length && !gone.length) { if (!fullAsk('box', full, () => realRead(jobs, slot))) realFail(errs.join(' ') || 'Non ho trovato domande.', priv); return; }
+  if (!items.length && !gone.length) { if (!fullAsk('box', full, () => realRead(jobs, typed))) realFail(errs.join(' ') || 'Non ho trovato domande.', priv); return; }
+  const clear = typed && !gone.length && !errs.length && !warn.length && items.every(x => !x.marks.length) && realOf(S.subjects.get(sid)).length + items.length <= REAL_MAX;
+  if (clear) { realKeep(items.map(x => x.q)); return; }
   realPreview(items, {gone, read, errs: [...errs, ...warn, stopped ? 'Lettura annullata: ti mostro solo i file già letti.' : ''].filter(Boolean)});
 }
 function realCancel() {
@@ -2843,12 +2903,12 @@ function realFail(text, priv) {
     html: `<p id="a-text">Google non lo fa aprire a ${NAME} senza il tuo accesso. Hai due strade:</p>
     <ol class="errsteps"><li><b>Condividilo.</b> Nel documento premi <b>Condividi</b>, poi in «Accesso generale» scegli <b>Chiunque abbia il link</b>. Poi premi «Riprova»: rileggo lo stesso link. Attenzione: chiunque riceva il link potrà aprire il file.</li>
     <li><b>Scaricalo.</b> Nel documento scegli <b>File &gt; Scarica &gt; Microsoft Word</b> (per i Fogli: <b>Microsoft Excel</b>). Poi premi «Carica il file» e scegli il file scaricato.</li></ol>`,
-    actions: [{label: 'Riprova', act: 'realLink', pri: true}, {label: 'Carica il file', act: 'realPick'}]});
+    actions: [{label: 'Riprova', act: 'realText', pri: true}, {label: 'Carica il file', act: 'realPick'}]});
 }
 function realFiles(files) {
-  const sid = encodeURIComponent(S.subj);
-  realRead(files.map(f => [f.name, set => f.size > REAL_FILE_MAX ? Promise.reject(new Error(`«${f.name}» è troppo grande (più di 20 MB).`))
-    : realJob(`/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true, set)]), 'rq-p1');
+  const sid = encodeURIComponent(S.subj), typed = realTyped();  // le domande già scritte nella casella, o il link, non si perdono
+  realRead([...files.map(f => [f.name, set => f.size > REAL_FILE_MAX ? Promise.reject(new Error(`«${f.name}» è troppo grande (più di 20 MB).`))
+    : realJob(`/api/real/file?subject=${sid}&name=${encodeURIComponent(f.name)}`, f, true, set)]), ...(typed ? [typed.job] : [])]);
 }
 const RP_MARK = {riparata: 'riparata', incerta: 'incerta', 'da ricontrollare': 'da ricontrollare'};
 function rpRow(it, i) {
@@ -2860,7 +2920,7 @@ function realPreview(items, info) {
   S.realPrev = {items, gone, room: Math.max(0, REAL_MAX - realOf(s).length)};
   const marks = new Set(items.flatMap(it => it.marks || []));
   openModal(`<h2 id="m-title">${items.length ? plural(items.length, 'domanda trovata', 'domande trovate') : 'Nessuna domanda nuova'}</h2>
-    <p class="small"><b>Lette ${info.read || items.length + gone.length}, tenute ${items.length}, scartate ${gone.length}.</b> Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
+    <p class="small">${gone.length ? `<b>Lette ${info.read || items.length + gone.length}, tenute ${items.length}, scartate ${gone.length}.</b> ` : ''}Togli la spunta a quelle che non vuoi e correggi il testo se serve. Si aggiungono a quelle che hai già.</p>
     ${info.errs.map(x => `<p class="small mute">${esc(x)}</p>`).join('')}
     ${items.some(it => it.check) ? '<p class="small warn-t">Le domande lette da foto o scansioni vanno ricontrollate: confrontale con l\'immagine.</p>' : ''}
     ${marks.has('riparata') || marks.has('da ricontrollare') ? `<p class="small warn-t">«riparata»: il PDF aveva lettere rotte («An/bio/ci»), ricostruite da ${NAME}. Controlla che il testo sia giusto.</p>` : ''}
@@ -2872,6 +2932,14 @@ function realPreview(items, info) {
   S.guard = () => S.realPrev && realPicked().length ? {title: 'Le domande non sono ancora aggiunte', text: `Se chiudi adesso, ${plural(realPicked().length, 'domanda trovata si perde', 'domande trovate si perdono')} e il file va riletto.`,
     actions: [{label: 'Aggiungile', act: 'realAdd', pri: true}, {label: 'Chiudi lo stesso', act: 'drop'}]} : null;
   realCount();
+}
+async function realKeep(list) {
+  const s = S.subjects.get(S.subj); if (!s || !list.length) return;
+  const base = realOf(s).join('\n'), {real} = realLines([base, ...list].join('\n'));
+  if (!await patch('subjects', s.id, {real, realLinks: linksFor(s, real)})) return;
+  S.realPrev = null; closeModal(true); renderSubject();
+  const added = real.length - realLines(base).real.length;
+  note(added ? `${plural(added, 'domanda aggiunta', 'domande aggiunte')}.` : 'Erano già tutte tra le tue domande.');
 }
 function realPicked() {
   return S.realPrev.items.map((_, i) => $(`#rp-c${i}`)?.checked ? $(`#rp-t${i}`).value.replace(/\s+/g, ' ').trim() : '').filter(Boolean);
@@ -2886,33 +2954,29 @@ function realCount() {
 }
 function realBox(s) {
   const n = realOf(s).length, tops = topicsOf(s.id), st = realState(s), busy = S.realSyncing.has(s.id), on = st.linked.length, off = st.loose.length;
+  const soon = busy || st.todo && aiReady() && !S.job && !S.realSyncFail[s.id];  // il collegamento parte tra un momento: non si dice ancora che aspettano una lezione
   const sum = !n ? 'Le domande che il docente ha fatto davvero agli esami passati: da un file, da un link Google o scritte a mano. In Esame e in Allenamento le ritrovi.'
-    : `<b>${plural(n, "domanda d'esame", "domande d'esame")}</b>${!on ? `: ${n === 1 ? 'aspetta la sua lezione' : 'aspettano la loro lezione'}` : !off ? `, ${n === 1 ? 'collegata al suo argomento' : 'collegate agli argomenti'}`
+    : `<b>${plural(n, "domanda d'esame", "domande d'esame")}</b>${soon ? '' : !on ? `: ${n === 1 ? 'aspetta la sua lezione' : 'aspettano la loro lezione'}` : !off ? `, ${n === 1 ? 'collegata al suo argomento' : 'collegate agli argomenti'}`
       : `: ${on} ${on === 1 ? 'collegata' : 'collegate'} agli argomenti, ${off} in attesa della ${off === 1 ? 'sua lezione' : 'loro lezione'}`}.`;
   const why = !n ? '' : !tops.length ? ' Le collego agli argomenti da solo, man mano che carichi le lezioni.'
-    : busy || aiChecking() ? '' : st.todo && !aiReady() ? ` Per collegarle da solo mi serve un'AI: ${link('collegala', 'freeAI')}. Intanto puoi farlo tu qui sotto.` : on ? ' Il docente le usa sugli argomenti a cui sono collegate.' : '';
+    : busy || aiChecking() ? '' : st.todo && !aiReady() ? ` Per collegarle da solo mi serve un'AI: ${link('collegala', 'freeAI')}. Intanto puoi farlo tu qui sotto.` : on ? ` Il docente ${on === 1 ? 'te la fa quando ti interroga su quello' : 'te le fa quando ti interroga su quelli'}.` : '';
   return `<section class="real"><p>${sum}${why}</p>
     ${busy ? '<div class="prog"><p class="small" role="status">Collego le domande agli argomenti…</p><div class="busybar" role="progressbar" aria-label="Collego le domande agli argomenti"></div></div>' : ''}
-    ${st.loose.length && !busy ? `<details class="rq-loose"${S.looseOpen ? ' open' : ''}><summary>In attesa di una lezione (${st.loose.length})</summary><p class="small mute">Nessun argomento caricato finora ne parla. Quando aggiungi la lezione giusta si collegano da sole; fino ad allora non escono in Esame. Se un argomento c'è già, collegale tu.</p><ul>${st.loose.map((q, k) => `<li><span>${esc(q)}</span>${tops.length ? `<button class="btn sm" type="button" data-act="looseHand" data-n="${k}" data-k="${esc(realKey(q))}" aria-label="Collega a mano «${esc(q)}»">Collega a mano</button>` : ''}</li>`).join('')}</ul>
+    ${off && !soon ? `<details class="rq-loose"${S.looseOpen ? ' open' : ''}><summary>In attesa di una lezione (${st.loose.length})</summary><p class="small mute">Nessun argomento caricato finora ne parla. Quando aggiungi la lezione giusta si collegano da sole; fino ad allora non escono in Esame. Se un argomento c'è già, collegale tu.</p><ul>${st.loose.map((q, k) => `<li><span>${esc(q)}</span>${tops.length ? `<button class="btn sm" type="button" data-act="looseHand" data-n="${k}" data-k="${esc(realKey(q))}" aria-label="Collega a mano «${esc(q)}»">Collega a mano</button>` : ''}</li>`).join('')}</ul>
       <p class="small">${tops.length ? 'Hai già caricato tutte le lezioni?' : 'Vuoi iniziare prima delle lezioni?'} <button class="linkbtn" type="button" data-act="looseSheets">Prepara questi argomenti dai manuali</button></p></details>` : ''}
-    <div class="row"><button class="btn pri" type="button" data-act="realOpen">Aggiungi domande</button>${n ? `<button class="btn" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn" type="button" data-act="realCopy">Copia (${n})</button>` : ''}</div></section>`;
+    <div class="row">${on ? '<button class="btn pri" type="button" data-act="realQuiz">Interrogami su ' + (on === 1 ? 'questa' : 'queste') + '</button>' : ''}<button class="btn${on ? '' : ' pri'}" type="button" data-act="realOpen">Aggiungi domande</button>${n ? `<button class="btn" type="button" data-act="realEdit">Vedi e modifica</button><button class="btn" type="button" data-act="realCopy">Copia (${n})</button>` : ''}</div></section>`;
 }
 function modalRealAdd() {
   const s = S.subjects.get(S.subj); if (!s) return;
-  openModal(`<h2 id="m-title">Domande d'esame di «${esc(s.name)}»</h2>
-    <p class="small mute">Le domande degli esami passati, raccolte da te o dai compagni. Prima di aggiungerle vedi l'anteprima; il file non viene conservato, ma il suo testo va all'AI che hai collegato.</p>
-    <div class="rq-modes">
-    <section aria-labelledby="rq-m1"><h3 id="rq-m1">Carica file</h3>
-      <label class="drop rq-drop" id="rq-drop"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" tabindex="-1"><span>${PHONE ? 'Tocca per scegliere i file' : 'Trascina qui i file'}, anche più insieme: PDF, Word, Excel, testo, CSV, foto o screenshot.</span></label>
-      <button class="btn pri" type="button" data-act="realPick">Carica file</button><div class="rq-p" id="rq-p1"></div></section>
-    <section aria-labelledby="rq-m2"><h3 id="rq-m2">Incolla un link Google</h3>
-      <label class="sr" for="rq-url">Link di Google Documenti o Fogli</label><div class="row"><input id="rq-url" type="url" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/…" aria-describedby="rq-url-d"><button class="btn" type="button" data-act="realLink">Leggi il link</button></div>
-      <p class="small mute" id="rq-url-d">Documenti o Fogli condivisi con «Chiunque abbia il link». ${NAME} non accede al tuo account Google.</p><div class="rq-p" id="rq-p2"></div></section>
-    <section aria-labelledby="rq-m3"><h3 id="rq-m3">Scrivi o incolla il testo</h3>
-      <label class="sr" for="rq-text">Domande, una per riga</label><textarea id="rq-text" rows="4" placeholder="Una domanda o un argomento per riga, anche numerati."></textarea>
-      <button class="btn" type="button" data-act="realText">Leggi il testo</button><div class="rq-p" id="rq-p3"></div></section>
-    </div>
-    <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button></div>`);
+  openModal(`<h2 id="m-title">Aggiungi domande d'esame</h2>
+    <div class="rq-modes"><label for="rq-text">Scrivile o incollale, una per riga</label>
+      <textarea id="rq-text" rows="5" aria-describedby="rq-text-d" placeholder="Per esempio: Mi parli del ciclo cardiaco"></textarea>
+      <p class="small mute" id="rq-text-d">Va bene anche il link di un Documento o Foglio Google.</p>
+      <div class="rq-p" id="rq-p"></div>
+      <div class="rq-drop" id="rq-drop"><label class="btn"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" aria-describedby="rq-files-d"><span>Scegli un file</span></label> <span class="small mute" id="rq-files-d">PDF, Word, Excel, testo o foto${PHONE ? '' : ': puoi anche trascinarlo qui'}</span></div></div>
+    <p class="small mute">Il file non resta salvato, ma il suo testo va all'AI che hai collegato.</p>
+    <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button><button class="btn pri" type="button" data-act="realText">Aggiungi</button></div>`);
+  S.guard = () => realTyped()?.link === false ? {title: 'Non le hai ancora aggiunte', text: 'Quello che hai scritto si perde.', actions: [{label: 'Aggiungi', act: 'realText', pri: true}, {label: 'Chiudi lo stesso', act: 'drop'}]} : null;
 }
 function modalRealEdit() {
   const s = S.subjects.get(S.subj); if (!s) return;
@@ -2930,8 +2994,8 @@ const FEW_TOPS = 14, MANY_MATS = 4, FEW_LIST = 5, FEW_SECS = 6;  // fino a qui: 
 const TF = {all: ['Tutti', () => true], due: ['Da ripassare', isDue], fresh: ['Nuovi', t => !t.attempts], gaps: ['Con lacune', t => t.gaps?.length], figs: ['Con grafici', t => topicFigs(t).length]};
 const plain = x => x.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();  // «attivita» trova «Attività»
 /* Tre pagine della materia, da «Altro»: i file, le domande d'esame, tutti gli argomenti con ricerca, filtri e progressi. */
-const PANES = {files: 'File e lezioni', real: "Domande d'esame", find: 'Argomenti e progressi'};
-const paneOf = k => { S.pane = k; S.find = ''; S.tf = 'all'; refold(); renderSubject(); window.scrollTo(0, 0); $('#v-subject h1')?.focus({preventScroll: true}); };
+const PANES = {files: 'File e lezioni', real: "Domande d'esame", find: 'Tutti gli argomenti'};
+const paneOf = k => { S.pane = k; S.find = ''; S.tf = 'all'; refold(); renderSubject(); trail(); window.scrollTo(0, 0); $('#v-subject h1')?.focus({preventScroll: true}); };
 function renderSubject() {
   const el = $('#v-subject'), s = S.subjects.get(S.subj);
   queueMicrotask(async () => { const id = S.subj; await groupSync(id); realSync(id); });
@@ -2955,8 +3019,8 @@ function renderSubject() {
 function moreHTML(s, btn) {
   const nr = realOf(s).length, has = topicsOf(s.id).length, b = (act, label, data = '') => `<button type="button" data-act="${act}"${data}>${label}</button>`;
   return `<details class="more"><summary${btn ? ' class="btn line"' : ''}>Altro</summary><div class="menu">
-    ${b('pane', 'File e lezioni', ' data-k="files"')}${b('pane', `Domande d'esame${nr ? ` (${nr})` : ''}`, ' data-k="real"')}${has ? b('pane', 'Argomenti e progressi', ' data-k="find"') : ''}
-    ${b('addTop', 'Argomenti dal programma')}${b('editSubj', 'Nome, esame e docente')}${has ? b('exportPack', 'Esporta per gli amici') : ''}${b('delSubj', 'Elimina la materia')}</div></details>`;
+    ${b('pane', 'File e lezioni', ' data-k="files"')}${b('pane', `Domande d'esame${nr ? ` (${nr})` : ''}`, ' data-k="real"')}${has ? b('pane', 'Tutti gli argomenti', ' data-k="find"') : ''}
+    ${b('addTop', 'Aggiungi argomenti a mano')}${b('editSubj', 'Nome, esame e docente')}${has ? b('exportPack', 'Esporta per gli amici') : ''}${b('delSubj', 'Elimina la materia')}</div></details>`;
 }
 function topHTML(s, all) {
   const due = !examPast(s) && all.some(isDue), exam = examPast(s) ? `L'esame era il ${fdate(new Date(s.exam + 'T12:00').getTime())}: i ripassi sono in pausa. ${link('Nuova data', 'examAgain', idOf(s.id))}` : examLine(s);
@@ -3034,17 +3098,17 @@ function listHTML(s, all) {
 function sheetHTML(t, all, les) {
   const open = S.open.has(t.id), figs = topicFigs(t), matName = id => S.materials.get(id)?.name, also = les ? alsoIn(t) : '', id = idOf(t.id);
   return `<li>
-      <button class="th" type="button" data-act="toggle"${id} aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${[esc(status(t)), t.last != null && `ultima volta ${t.last}/100`, figs.length && plural(figs.length, 'grafico', 'grafici'), t.gaps?.length && plural(t.gaps.length, 'lacuna', 'lacune'), esc(also)].filter(Boolean).join(', ')}</small></span>${t.attempts ? `${barHTML(t.mastery)}<span class="pc">${t.mastery || 0}%</span>` : ''}</button>
+      <button class="th" type="button" data-act="toggle"${id} aria-expanded="${open}"><span><b>${esc(t.title)}</b><small>${[esc(status(t)), figs.length && plural(figs.length, 'grafico', 'grafici'), t.gaps?.length && plural(t.gaps.length, 'lacuna', 'lacune'), esc(also)].filter(Boolean).join(', ')}</small></span>${t.attempts ? `${barHTML(t.mastery)}<span class="pc">${t.mastery || 0}%</span>` : ''}</button>
       ${open ? `<div class="tb">
-        <div class="row"><button class="btn sm" type="button" data-act="one"${id}>Interrogami su questo</button><button class="btn sm" type="button" data-act="explain"${id}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button>
+        <div class="row"><button class="btn sm" type="button" data-act="one"${id}>Interrogami su questo, senza voto</button><button class="btn sm" type="button" data-act="explain"${id}>${t.explain ? 'Rivedi la spiegazione' : 'Spiegamelo' + (figs.length ? ' con i grafici' : '')}</button>
           <details class="more"><summary class="btn sm" aria-label="Altro per ${esc(t.title)}">Altro</summary><div class="menu">${!les && all.length >= GROUP_MIN ? `<button type="button" data-act="grpMove"${id}>Sposta in un altro capitolo</button>` : ''}<button type="button" data-act="delTop"${id}>Elimina l'argomento</button></div></details></div>
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
         ${figs.length ? `<div><h3>Grafici</h3>${figGrid(figs)}</div>` : ''}
         ${t.gaps?.length ? `<div><h3>Lacune dall'ultima interrogazione</h3><ul class="gaps">${t.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div>` : ''}
-        ${t.points?.length ? `<div><h3>Punti attesi</h3><ul class="pts">${t.points.map(p => `<li>${esc(p)}${t.newPoints?.includes(p) ? ' <span class="pill warn">nuovo</span>' : ''}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>${t.points.some(p => t.sources?.[p] && !t.sources[p].found) ? '<p class="small mute">«Fonte non trovata»: la frase indicata dall\'AI non è nel testo del materiale. Il punto può essere giusto, ma controllalo sulle slide o sul libro.</p>' : ''}</div>` : ''}
+        ${t.points?.length ? `<div><h3>Cosa dire nella risposta</h3><ul class="pts">${t.points.map(p => `<li>${esc(p)}${t.newPoints?.includes(p) ? ' <span class="pill warn">nuovo</span>' : ''}${srcHTML(t.sources?.[p])}</li>`).join('')}</ul>${t.points.some(p => t.sources?.[p] && !t.sources[p].found) ? '<p class="small mute">«Da verificare»: questo punto l\'ha scritto l\'AI, ma nelle tue slide non ho trovato la frase. Può essere giusto: controllalo sulle slide o sul libro.</p>' : ''}</div>` : ''}
         ${topicReal(t)}
-        ${t.questions?.length ? `<div><h3>Domande tipo</h3><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
-        <p class="small mute">${t.src === 'programma' ? (t.materials || []).some(matName) ? `Costruito dai manuali e arricchito da «${esc(matName(t.materials.find(matName)))}».` : 'Costruito dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
+        ${t.questions?.length ? `<div><h3>Domande per esercitarti</h3><ul>${t.questions.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+        <p class="small mute">${t.last != null ? `L'ultima volta: ${t.last}%. ` : ''}${t.src === 'programma' ? (t.materials || []).some(matName) ? `Costruito dai manuali e arricchito da «${esc(matName(t.materials.find(matName)))}».` : 'Costruito dai manuali, non dalle lezioni.' : matName(t.materialId) ? `Da «${esc(matName(t.materialId))}»${(t.materials || []).length > 1 ? ' e altri materiali' : ''}.` : ''}</p>
       </div>` : ''}</li>`;
 }
 /* ================================================================ preparazione: quali domande */
@@ -3059,14 +3123,14 @@ function setupCfg() {
   return c;
 }
 const gapsOf = sid => topicsOf(sid).filter(t => t.gaps?.length).length;
-const setCfg = fields => { refold(); S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, find: '', picks: {}, ...fields}; };
+const setCfg = fields => { refold(); S.cfg = {...S.cfg, key: undefined, tops: null, items: [], qty: undefined, only: false, find: '', picks: {}, ...fields}; };
 /* «Consigliate»: le stesse domande di «Interrogami», prese tra gli argomenti spuntati. */
 function realCfg(c, b = bank(c.subjectId, c.mode)) {
   if (c.qty !== 'rec' || c.mode === 'flash') return c;
   const q = quickCfg(c.subjectId, c.mode, null, c.tops || c.only ? chosenRows(c, b).map(r => r.t.id) : undefined);
   return {...q, style: c.style, tier: c.tier, free: c.free, ...(c.only ? {only: true, qty: 'tutte', cap: MODES[c.mode].n, fill: 0} : {})};
 }
-/* dalla scelta automatica a quella a mano: si parte dalle domande che sarebbero uscite adesso */
+/* toccando una sola domanda si passa alla scelta a mano: restano le altre che sarebbero uscite adesso */
 function toHand(c, b) { if (c.qty === 'mie') return; const r = realCfg(c, b); c.items = planOf(r, b).slice(0, r.cap || undefined).map(x => x.id + '|' + x.item); c.qty = 'mie'; }
 const named = (r, g, f) => plain([r.t.title, g.name, groupOf(r.t)].join(' ')).includes(f);
 const shown = (c, b) => {
@@ -3113,14 +3177,14 @@ function treeHTML(c, b) {
 /* La barra in fondo: quante domande, quanto dura, «Inizia». */
 function sumHTML(c, b) {
   const base = c.mode === 'flash' ? chosenRows(c, b).length && c.n : c.qty === 'rec' ? makePlan(realCfg(c, b)).length : planOf(c, b).length, n = base + (base && c.mode === 'esame' && c.free ? 1 : 0), min = n * MODES[c.mode].min;
-  const tip = !base ? 'Spunta almeno una domanda.' : c.mode === 'esame' && n < MIN_GRADED ? `Con meno di ${MIN_GRADED} domande l'esame non dà il voto.`
+  const tip = !base ? 'Spunta almeno una domanda.' : c.mode === 'esame' && n < MIN_GRADED ? `Per avere il voto servono almeno ${MIN_GRADED} domande: aggiungi un altro argomento.`
     : min > 75 ? 'È lunga: puoi fermarti quando vuoi e riprenderla, oppure finire prima e avere il verbale.' : '';
   return `${tip ? `<p class="small" id="su-tip">${tip}</p>` : ''}<p class="su-big"><b id="su-n">${n}</b> ${n === 1 ? 'domanda' : 'domande'}${n ? `<small>circa ${timeTxt(min)}</small>` : ''}</p>
     <button class="btn pri go" type="button" id="su-go" data-act="start"${base ? '' : ' disabled aria-describedby="su-tip"'}>Inizia</button>`;
 }
 /* Che cosa c'è adesso, scritto accanto al nome di ogni voce. */
 function topsVal(c, b) {
-  const all = b.rows.length, on = chosenRows(c, b).length, v = c.qty === 'mie' && c.mode !== 'flash' ? 'Domande scelte da te' : on === all ? 'Tutti' : `${on} di ${all}`;
+  const all = b.rows.length, on = chosenRows(c, b).length, v = c.qty === 'mie' && c.mode !== 'flash' ? 'Domande scelte da te' : c.only && c.mode !== 'flash' ? "Solo domande d'esame" : on === all ? 'Tutti' : `${on} di ${all}`;
   return c.mode === 'esame' && c.free ? `A piacere, poi ${v[0].toLowerCase()}${v.slice(1)}` : v;
 }
 const drawSetup = () => steady($('#v-setup'), fillSetup);
@@ -3143,9 +3207,10 @@ function renderSetup(force) {
   if (c.qty === 'gruppo' && !many) c.qty = 'rec';
   if (!b.nReal) c.only = false;  // qui la casella «Solo domande d'esame» non c'è: accesa da prima lascerebbe l'elenco vuoto
   const nAll = planOf({...c, qty: 'tutte', tops: null}, b).length, nRec = makePlan(realCfg({...c, qty: 'rec'}, b)).length, thing = b.gaps ? 'lacuna' : 'domanda', things = b.gaps ? 'lacune' : 'domande';
+  const own = c.qty === 'rec' && !flash ? makePlan(realCfg(c, b)).filter(x => !x.q).length : 0;  // pochi argomenti: le domande che mancano le sceglie il docente
   // le regole di recommend, pickOne, planOf, planFlash e mix: se cambiano quelle, cambia anche qui
-  const rule = flash ? 'Domande brevi, dai punti e dai grafici degli argomenti spuntati.' : c.qty === 'rec' ? (b.gaps ? 'Le lacune degli argomenti che sai meno.' : 'Prima quello che sai meno e i ripassi di oggi.')
-    : c.qty === 'tutte' ? `Tutte le ${things} degli argomenti spuntati, una volta sola.` : c.qty === 'mie' ? `Solo le ${things} che spunti tu. Apri un argomento per vederle.`
+  const rule = flash ? 'Domande brevi, dai punti e dai grafici degli argomenti spuntati.' : c.qty === 'rec' ? (b.gaps ? 'Le lacune degli argomenti che sai meno.' : 'Prima quello che sai meno e i ripassi di oggi.') + (own ? ` ${own === nRec ? 'Le' : own === 1 ? 'Una la' : `${own} le`} sceglie il docente al momento.` : '')
+    : c.qty === 'tutte' ? `Tutte le ${things} degli argomenti spuntati, una volta sola.` : c.qty === 'mie' ? `Spunta le ${things} che vuoi. Apri un argomento per vederle.`
     : `Una ${thing} a caso per ogni ${c.qty === 'gruppo' ? grp : 'argomento'}${b.gaps ? '' : ', prima quelle mai fatte'}.`;
   const seg = (label, act, cur, xs) => `<div class="seg2" role="group" aria-label="${label}">${xs.map(([k, v, id]) => `<button type="button" id="${id}" data-act="${act}" data-k="${k}" aria-pressed="${String(cur) === String(k)}">${v}</button>`).join('')}</div>`;
   const pick = (k, name, val, body) => `<details class="pick" data-pick="${k}"${c.picks[k] ? ' open' : ''}><summary><b>${name}</b> <span id="pv-${k}">${val}</span></summary><div class="pb">${body}</div></details>`;
@@ -3153,19 +3218,19 @@ function renderSetup(force) {
   steady(el, () => { el.innerHTML = `<section class="band"><div class="wrap setup"><div>
     ${backTo(s.name, 'open', idOf(s.id))}<h1 tabindex="-1">Come vuoi farla?</h1>
     <div class="modes" role="group" aria-label="Modalità">${Object.entries(MODES).map(([k, v]) => `<button type="button" class="mode" id="md-${k}" data-act="mode" data-k="${k}" aria-pressed="${c.mode === k}"${k === 'lacune' && !gaps ? ' disabled' : ''}><b>${esc(v.name)}</b> <span>${sub(k)}</span></button>`).join('')}</div>
-    <div class="picks">${pick('tops', b.gaps ? 'Lacune' : 'Argomenti', '', `
+    <div class="picks">${pick('tops', b.gaps ? 'Lacune' : 'Argomenti e domande', '', `
       ${flash ? seg('Numero di domande', 'nq', c.n, [8, 12, 16, 20, 30, 40].map(n => [n, n, 'nn-' + n]))
-      : seg('Quali domande', 'qty', c.qty, [['rec', `${nRec} consigliate`, 'qt-rec'], ...(many ? [['gruppo', 'Una per ' + grp, 'qt-gruppo']] : []), ['una', 'Una per argomento', 'qt-una'], ['tutte', `Tutte (${nAll})`, 'qt-tutte'], ['mie', 'Le scelgo io', 'qt-mie']])}
+      : seg('Quali domande', 'qty', c.qty, [['rec', nRec === 1 ? '1 consigliata' : `${nRec} consigliate`, 'qt-rec'], ...(many ? [['gruppo', 'Una per ' + grp, 'qt-gruppo']] : []), ['una', 'Una per argomento', 'qt-una'], ...(nAll !== nRec || c.qty === 'tutte' ? [['tutte', `Tutte (${nAll})`, 'qt-tutte']] : []), ['mie', 'Le scelgo io', 'qt-mie']])}
       <p class="rule small" id="su-why">${rule}</p>
       <div class="tools">${viewSeg(b.view)}
-      ${!flash && b.nReal ? `<label class="check"><input type="checkbox" id="su-only"${c.only ? ' checked' : ''}> Solo domande d'esame (${b.nReal})</label>` : ''}
+      ${!flash && b.nReal ? `<label class="check"><input type="checkbox" id="su-only"${c.only ? ' checked' : ''}> Solo domande d'esame (${b.nReal})</label>` : ''}${flash ? '' : link('Aggiungi una domanda', 'realOpen', idOf(s.id))}
       ${b.rows.length > 10 || c.find ? `<label class="sr" for="su-find">Cerca tra argomenti e domande</label><input type="text" id="su-find" class="find" autocomplete="off" placeholder="Cerca…" value="${esc(c.find)}">` : ''}
       ${c.mode === 'esame' ? `<label class="check"><input type="checkbox" id="su-free"${c.free ? ' checked' : ''}> Comincio io, con un argomento a piacere</label>` : ''}</div>
       <div id="su-tree"></div>`)}
     ${pick('prof', 'Docente', esc((STYLES[c.style] || STYLES.equilibrato)[0]) + (c.tier === 'default' ? ', accurato' : ''), `
       ${seg('Docente', 'style', c.style, Object.entries(STYLES).map(([k, v]) => [k, v[0], 'sy-' + k]))}
       ${seg('Ritmo', 'tier', c.tier === 'default' ? 'default' : 'quick', [['quick', 'Rapido', 'ti-quick'], ['default', 'Accurato', 'ti-default']])}
-      <p class="small mute">Rapido risponde subito. Accurato ragiona prima di ogni battuta: più lento, giudizi più fini.</p>
+      <p class="small mute">Rapido risponde subito. Accurato ragiona prima di ogni domanda: più lento, giudizi più fini.</p>
       <p class="small">${S.settings.tts ? `Parla ${esc(nowVoice())}.` : 'La voce è spenta.'} ${link('Cambia voce', 'voiceHelp')}</p>`)}</div>
   </div><aside class="ssum wine" id="su-sum" aria-label="Riepilogo"></aside></div></section>`; fillSetup(); });
 }
@@ -3191,12 +3256,14 @@ function showFig(fid) {
 function setTyping(on) {
   $('#ss-me').classList.toggle('typing', on);
   const b = $('#ss-type'); b.textContent = on ? 'Usa il microfono' : 'Scrivi invece';
-  if (on && S.view === 'session') $('#ans').focus();
+  ansHint(); if (on && S.view === 'session') $('#ans').focus();
 }
+function ansHint() { $('#ans').placeholder = $('#ss-me').classList.contains('typing') ? 'Scrivi qui la risposta.' : 'Qui compare quello che dici.' + (S.settings.autoSend ? '' : ' Puoi correggerlo prima di inviare.'); }
 function updSession() {
   const s = S.sess; if (!s) return;
   const m = MODES[s.cfg.mode], st = s.status, can = st === 'answer';
   $('#ss-title').textContent = s.subjectName + ' · ' + m.name;
+  if (st === 'thinking') $('#ss-timer').textContent = mmss(0);
   $('#ss-prog').textContent = `Domanda ${Math.min(s.principale, s.cfg.n)} di ${s.cfg.n}`;
   const voice = canMic();
   ['#send', '#idk', '#rephrase'].forEach(q => { $(q).disabled = !can || writing; });
@@ -3205,7 +3272,7 @@ function updSession() {
   $('#ss-type').hidden = !voice;
   if (!can) micHelp();
   else if (SITE && !PHONE && !voice && tr.supported && !help) micHelp('Questo browser non sa dettare. Per rispondere a voce scarica la trascrizione: una volta sola, gratis.', '', true);
-  $('#mic-l').textContent = !voice ? '' : writing ? 'Scrivo la tua risposta…' : can ? (listening ? 'Ti ascolto. Tocca per finire' : 'Tocca per rispondere') : st === 'thinking' ? 'Ascolta il docente' : '';
+  $('#mic-l').textContent = !voice ? '' : writing ? 'Scrivo la tua risposta…' : can ? (listening ? `Ti ascolto. Tocca per ${S.settings.autoSend ? 'inviare' : 'finire'}` : 'Tocca per rispondere') : st === 'thinking' ? 'Ascolta il docente' : '';
   $('#ss-state').textContent = st === 'thinking' ? (s.streaming ? 'Il docente sta parlando…' : 'Il docente sta pensando…') : st === 'answer' ? (listening ? 'Ti ascolto…' : 'Tocca a te') : st === 'report' ? 'Verbale in preparazione…' : '';
   $('#ss-wait').textContent = s.slow && !s.streaming && (st === 'thinking' || st === 'report') ? `Ci mette più del solito. Se non risponde, ${readyAIs().length > 1 ? "passo da solo a un'altra AI" : 'te lo dico tra poco'}.` : '';
   if (st !== 'error' && st !== 'repfail') fullStop('session');
@@ -3219,6 +3286,7 @@ function updSession() {
   $('#ss-end').disabled = st === 'report';
   $('#ss-voice').hidden = $('#ss-vc').hidden = !synth && !voiceChain().length;
   $('#ss-voice').textContent = 'Voce: ' + (S.settings.tts ? 'sì' : 'no');
+  ansHint();
   $('#ss-hint').textContent = PHONE ? (voice ? (S.settings.autoSend ? 'Quando spegni il microfono la risposta parte da sola.' : '') : 'Per dettare tocca la casella e usa il microfono della tastiera.')
     : voice ? 'Spazio accende e spegne il microfono' + (S.settings.autoSend ? ': quando lo spegni, la risposta parte da sola' : '') + '. Ctrl+Invio invia.'
     : SITE && tr.supported ? 'Ctrl+Invio invia.' : SITE ? 'Questo browser non sa dettare: per rispondere a voce usa Chrome. Ctrl+Invio invia.' : 'La dettatura funziona in Chrome. Ctrl+Invio invia.';
@@ -3228,7 +3296,7 @@ function updSession() {
 function fbHTML(e) {
   const L = (k, cls, xs) => xs.length ? `<div><span class="k ${cls}">${k}</span><ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const f = e.fig && S.figures.get(e.fig);
-  return `<li class="fb"><div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${esc(e.score)}/10</b>${barHTML(e.score * 10)}</div>${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
+  return `<li class="fb"><div class="sc"><b class="k ${e.score >= 6 ? 'ok' : e.score >= 4 ? 'mid' : 'bad'}">${Math.round(e.score * 10)}%</b>${barHTML(e.score * 10)}</div>${L('Giusto', 'ok', e.ok)}${L('Mancava', 'mid', e.miss)}${L('Errori', 'bad', e.wrong)}${e.model ? `<details${f ? ' open' : ''}><summary>Risposta modello</summary><p>${esc(e.model)}</p>${f ? `<figure class="mini"><img src="${figUrl(f)}" alt="${esc(f.title || 'Figura')}" data-act="zoom" data-id="${esc(f.id)}"></figure>` : ''}</details>` : ''}</li>`;
 }
 function logHTML(items) {
   return items.map(i => {
@@ -3240,7 +3308,7 @@ function logHTML(items) {
 /* Fonte di un punto: pagina e frase esatta, controllata dal programma sul testo del materiale (vv/server.py, _source). */
 function srcHTML(src) {
   if (!src) return '';  // argomenti scritti a mano o analizzati da una versione precedente
-  if (!src.found) return '<span class="src nf">fonte non trovata</span>';
+  if (!src.found) return '<span class="src nf">da verificare</span>';
   const m = S.materials.get(src.material)?.name;
   const where = [m ? `«${m}»` : 'da un materiale eliminato', src.page ? `pagina ${src.page}` : ''].filter(Boolean).join(', ');
   return `<span class="src">${esc(where)}${where ? ': ' : ''}“${esc(src.quote)}”</span>`;
@@ -3253,7 +3321,7 @@ function renderReport() {
   const answers = answersOf(d);
   const title = hasGrade ? (r.lode ? 'Trenta e lode' : pass ? 'Esame superato' : 'Esame non superato')
     : d.mode === 'esame' ? 'Esame senza voto' : `${m.name}: fatto`;
-  const why = !hasGrade && d.mode === 'esame' ? `<p class="small">Per una fascia di voto servono almeno ${MIN_GRADED} risposte: ne hai date ${answers}.</p>` : '';
+  const why = !hasGrade && d.mode === 'esame' ? `<p class="small">Il voto c'è solo con almeno ${MIN_GRADED} risposte: qui ${answers === 1 ? 'ne hai data una' : `ne hai date ${answers}`}.</p>` : '';
   const flashOk = d.mode === 'flash' && d.evals?.length ? `${d.evals.filter(e => e.score >= 6).length} risposte giuste su ${d.evals.length}, ` : '';
   const lac = r.args.filter(a => a.gaps.length && S.topics.has(a.topicId));
   const L = xs => xs.map(x => `<li>${esc(x)}</li>`).join('');
@@ -3261,10 +3329,10 @@ function renderReport() {
   // Solo nel verbale appena scritto: in un verbale vecchio le date sarebbero quelle di interrogazioni successive.
   const dues = S.repFresh === d.id ? r.args.map(a => S.topics.get(a.topicId)?.due).filter(Boolean).sort() : [];
   const nd = dues.length ? dues.filter(x => x === dues[0]).length : 0, dd = dues.length ? dayDiff(today(), dues[0]) : 0;
-  const nextLine = dues.length ? `<p class="small next">Prossimo ripasso: ${plural(nd, 'argomento', 'argomenti')} ${dd <= 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} giorni`}. Te lo ricordo io.</p>` : '';
+  const nextLine = dues.length ? `<p class="small next">Prossimo ripasso: ${plural(nd, 'argomento', 'argomenti')} ${dd <= 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} giorni`}.${dd > 0 ? ' Quel giorno te lo propongo io.' : ''}</p>` : '';
   el.innerHTML = `<section class="band wine"><div class="wrap rh">
     ${hasGrade ? `<div class="stamp${pass ? '' : ' fail'}"><b class="${r.lode ? '' : 'band'}">${r.lode ? '30' : pass ? esc(bandOf(r)) : '&lt;18'}</b><span>${r.lode ? 'e lode' : pass ? 'fascia di voto' : 'non superato'}</span></div>` : ''}
-    <div>${S.subjects.has(d.subjectId) ? backTo(d.subjectName, 'open', idOf(d.subjectId)) : backTo('Materie', 'home')}
+    <div>${S.repUp ? backTo('Storico e progressi', 'hist') : S.subjects.has(d.subjectId) ? backTo(d.subjectName, 'open', idOf(d.subjectId)) : backTo('Materie', 'home')}
     <h1 tabindex="-1">${title}</h1>
     <p class="small">${esc(d.subjectName)}, ${esc(m.name.toLowerCase())}, ${fdate(d.at)}, ${plural(Math.max(1, Math.round(((d.end || d.at) - d.at) / 60000)), 'minuto', 'minuti')}, ${flashOk}${plural(answers, 'risposta', 'risposte')}</p>
     ${why}${r.giudizio ? `<p class="lead">${esc(r.giudizio)}</p>` : ''}
@@ -3275,10 +3343,10 @@ function renderReport() {
     <div class="sf">${lac.length ? big('Ripassa subito le lacune', plural(Math.min(lac.length, 5), ...NTOP), 'repGaps') : S.subjects.has(d.subjectId) ? big("Un'altra interrogazione", QUICK_SUB, 'quick', idOf(d.subjectId)) : ''}
     <p class="links">${S.subjects.has(d.subjectId) ? link(lac.length ? 'Nuova interrogazione' : 'Scegli tu le domande', 'repNew') : ''}${link('Copia il verbale', 'repCopy')}${S.appealing === d.id ? '<span role="status">Seconda correzione in corso…</span>' : appealable(d) && !d.report2 ? link("Non sono d'accordo", 'repAppeal') : ''}</p></div></div>
   </div></section>
-  ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${esc(a.score)}</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
+  ${r.args.length ? `<section class="band"><div class="wrap"><h2 class="hlog">Argomenti</h2><ul class="args">${r.args.map(a => `<li class="arg"><b>${esc(a.title)}</b>${barHTML(a.score)}<span class="pc">${esc(a.score)}%</span>${a.comment ? `<p>${esc(a.comment)}</p>` : ''}${a.gaps.length ? `<p class="k mid">Mancava</p><ul>${L(a.gaps)}</ul>` : ''}</li>`).join('')}</ul></div></section>` : ''}
   ${r.forza.length || r.ripasso.length ? `<section class="band pinkband"><div class="wrap cols">${r.forza.length ? `<div><h2>Punti di forza</h2><ul>${L(r.forza)}</ul></div>` : ''}${r.ripasso.length ? `<div><h2>Da ripassare</h2><ol>${L(r.ripasso)}</ol></div>` : ''}</div></section>` : ''}
   ${r.espo.length || r.domande.length ? `<section class="band"><div class="wrap cols">${r.espo.length ? `<div><h2>Come esporre meglio</h2><ul>${L(r.espo)}</ul></div>` : ''}${r.domande.length ? `<div><h2>Domande per esercitarti</h2><ul>${L(r.domande)}</ul></div>` : ''}</div></section>` : ''}
-  <section class="band" style="padding-top:0"><div class="wrap"><details><summary class="hlog" style="cursor:pointer">Trascrizione completa</summary><ol class="log" style="margin-top:12px">${logHTML(d.items || [])}</ol></details>
+  <section class="band"><div class="wrap"><details${hasGrade ? '' : ' open'}><summary><h2 class="hlog">Le tue risposte, corrette una per una</h2></summary><ol class="log" style="margin-top:12px">${logHTML(d.items || [])}</ol></details>
   <p style="margin-top:24px"><button class="btn sm" type="button" data-act="delRep">Elimina questo verbale</button></p></div></section>`;
 }
 function renderHistory() {
@@ -3294,7 +3362,7 @@ function renderHistory() {
     ${daysHTML()}
     ${done.length ? `<p class="kpi">${ring(avg, 84)}<span><b>Padronanza media</b><br>${done.length} di ${plural(all.length, ...NTOP)} già provati</span></p>` : ''}
     ${tr.length > 1 ? `<div class="trend" role="img" aria-label="Andamento degli ultimi voti">${tr.map(s => { const v = s.report?.voto || 0; return `<div style="height:${Math.max(4, v / 30 * 100)}%;background:${v >= 18 ? 'var(--wine)' : 'var(--hot)'}" title="${esc(s.subjectName)}, ${fdate(s.at)}"><span>${esc(s.report.lode ? '30L' : s.report.voto < 18 ? '<18' : bandOf(s.report))}</span></div>`; }).join('')}</div>` : ''}
-    ${ss.length ? `<h2>Interrogazioni</h2><div class="items">${ss.map(s => item(`${esc(s.subjectName)} <em class="${gradeCls(s)}">${esc(gradeTxt(s))}</em>`, `${esc(MODES[s.mode]?.name || '')}, ${fdate(s.at)}, ${Math.max(1, Math.round(((s.end || s.at) - s.at) / 60000))} min`, 'openRep', idOf(s.id))).join('')}</div>` : ''}
+    ${ss.length ? `<h2>Interrogazioni</h2><div class="items">${ss.map(s => item(`${esc(s.subjectName)}, ${esc((MODES[s.mode] || MODES.esame).name.toLowerCase())}${graded(s) || s.mode === 'esame' ? ` <em class="${gradeCls(s)}">${esc(gradeTxt(s))}</em>` : ''}`, `${fdate(s.at)}, ${new Date(s.at).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'})}`, 'openRep', idOf(s.id))).join('')}</div>` : ''}
     ${worst.length ? `<h2>Da ripassare</h2><div class="items">${worst.map(t => item(esc(t.title), `${esc(S.subjects.get(t.subjectId).name)}, ${esc(status(t)[0].toLowerCase() + status(t).slice(1))}`, 'one', idOf(t.id))).join('')}</div>` : ''}`}
   </div></section>`;
 }
@@ -3339,7 +3407,7 @@ async function openExplain(tid, regenerate) {
     <h1>${esc(t.title)}</h1>
     <p class="small mute" id="ex-state">${t.explain && !regenerate ? 'Spiegazione salvata il ' + fdate(t.explain.at) + '.' : 'Il docente prepara la spiegazione' + (figs.length ? ' guardando i grafici' : '') + '…'}</p>
     <div class="ex-body" id="ex-body"></div>
-    <div class="row" style="margin-top:22px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button>${vctl('explain', 'Leggimela', 'btn', 'ex-vc')}</div>
+    <div class="row" style="margin-top:22px"><button class="btn pri" type="button" data-act="one" data-id="${esc(t.id)}">Interrogami su questo, senza voto</button><button class="btn" type="button" data-act="exRegen" data-id="${esc(t.id)}" id="ex-regen">Rigenera la spiegazione</button>${vctl('explain', 'Leggimela', 'btn', 'ex-vc')}</div>
   </div></section>`;
   if (t.explain && !regenerate) { renderExplainBody(t.explain.text, t.explain.figCodes || figCodes); return; }
   $('#ex-regen').disabled = true;
@@ -3360,7 +3428,7 @@ async function copyReport(d) {
   L.push(`Verbale · ${d.subjectName} · ${MODES[d.mode]?.name || ''} · ${fdate(d.at)}`);
   L.push(graded(d) ? `Voto: ${bandOf(r)}${d.report2 ? ` (seconda correzione: ${bandOf(d.report2)})` : ''}` : `Senza voto (${(MODES[d.mode] || MODES.esame).name}, ${plural(answersOf(d), 'risposta', 'risposte')})`, '');
   if (r.giudizio) L.push(r.giudizio, '');
-  if (r.args.length) { L.push('Argomenti:'); r.args.forEach(a => { L.push(`- ${a.title}: ${a.score}/100${a.comment ? '. ' + a.comment : ''}`); a.gaps.forEach(g => L.push(`  · da ripassare: ${g}`)); }); L.push(''); }
+  if (r.args.length) { L.push('Argomenti:'); r.args.forEach(a => { L.push(`- ${a.title}: ${a.score}%${a.comment ? '. ' + a.comment : ''}`); a.gaps.forEach(g => L.push(`  · da ripassare: ${g}`)); }); L.push(''); }
   const sec = (t, xs) => { if (xs.length) { L.push(t + ':'); xs.forEach(x => L.push('- ' + x)); L.push(''); } };
   sec('Punti di forza', r.forza); sec('Da ripassare', r.ripasso); sec('Come esporre meglio', r.espo); sec('Domande per esercitarti', r.domande);
   const text = L.join('\n').trim();
@@ -3385,7 +3453,7 @@ function quick(sid, mode, ids, only, n) {
 }
 const ACT = {
   settings: () => modalSettings(),
-  setPane: b => { const from = S.set; S.set = b.dataset.k || ''; S.rerenderSettings?.(true); (S.set ? $('#m-title') : $(`#m-body [data-act=setPane][data-k="${from}"]`))?.focus({preventScroll: true}); },
+  setPane: b => { const from = S.set; S.set = b.dataset.k || ''; S.rerenderSettings?.(true); trail(); (S.set ? $('#m-title') : $(`#m-body [data-act=setPane][data-k="${from}"]`))?.focus({preventScroll: true}); },
   micTry: () => micCheck(),
   tell: () => openTell(),
   tellClose: () => closeTell(),
@@ -3518,10 +3586,13 @@ const ACT = {
       try { sessionStorage.setItem('vv-qui', JSON.stringify({view: S.view, subj: S.subj, rep: S.rep?.id, cfg: S.cfg, then: S.then})); } catch {}
       location.assign(url); return;
     }
-    const card = orCard, until = Date.now() + 11 * 60000;  // il server smette di aspettare dopo 10 minuti
     await refreshProviders(); S.rerenderSettings?.();
+    ACT.orWatch();
+  },
+  orWatch: async () => {
     if (S.orWait) return;  // già in attesa: è solo un nuovo tentativo
     S.orWait = true;
+    const card = orCard, until = Date.now() + 11 * 60000;  // il server smette di aspettare dopo 10 minuti
     while (Date.now() < until && card()?.login === 'waiting') { await sleep(2000); await refreshProviders(); if (card()?.login !== 'waiting') break; }
     S.orWait = false; S.rerenderSettings?.(); schedule();
     const c = card(); if (!c || c.loginCode === 'late' && $('#modal').hidden) return;  // pagina mai più aperta: resta scritto nella scheda, senza un avviso dal nulla
@@ -3545,7 +3616,7 @@ const ACT = {
         const r = await api('POST', '/api/import', f, true);
         await loadState(); go('subject', r.subject); realSyncAll();
         note(`Importata «${r.name}»: ${plural(r.topics, 'argomento', 'argomenti')}${r.figures ? `, ${plural(r.figures, 'grafico', 'grafici')}` : ''}. Puoi farti interrogare subito.`);
-      } catch (e) { note(e.message, true); }
+      } catch (e) { note(e.message, true, {label: 'Scegli un altro file', act: 'importPack', pri: true}); }
     };
     inp.click();
   },
@@ -3556,15 +3627,22 @@ const ACT = {
       if (!r.ok || end[0] !== 0x50 || end[2] !== 5) throw 0;  // la fine di uno zip: se manca, la copia si è interrotta
       const name = `${NAME} copia ${today()}.vivavoce`;
       copyFile = new File([blob], name, {type: 'application/zip'});
-      if (!PHONE) { saveFile(name, blob); note(`Salvata nella cartella Download: «${name}». ${COPY_HOW}`); return; }
-      openModal(`<h2 id="m-title">La copia è pronta</h2><p>${COPY_HOW}</p><p class="small mute">${esc(name)}, ${(blob.size / 1e6).toFixed(1).replace('.', ',')} MB</p>
-        <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button><button class="btn pri" type="button" data-act="copyOut">Salva o invia</button></div>`);
+      toast(''); if (!PHONE) saveFile(name, blob);
+      const show = () => {
+        if (S.guard?.()) {  // si sta scrivendo in un'altra finestra: questa si apre quando si chiude quella
+          const end = modalEnd; modalEnd = () => { end?.(); setTimeout(show); };
+          note('La copia è pronta: te la mostro appena chiudi questa finestra.'); return;
+        }
+        openModal(`<h2 id="m-title">${PHONE ? 'La copia è pronta' : 'La copia è nella cartella Download'}</h2><p>Dentro ci sono tutte le materie, con voti e progressi.</p><p class="small mute">${esc(name)}${blob.size > 1e7 ? `, ${Math.round(blob.size / 1e6)} MB` : ''}</p>${COPY_HOW}
+          <p class="fmsg" id="f-msg" role="status"></p><div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button>${PHONE ? '<button class="btn pri" type="button" data-act="copyOut">Salva o invia</button>' : ''}</div>`);
+      };
+      show();
     } catch { note('Copia non riuscita: riprova.', true); }
   },
   // sul telefono serve un tocco apposta: il menu di condivisione non si apre da solo
   copyOut: async () => {
-    if (navigator.canShare?.({files: [copyFile]})) try { await navigator.share({files: [copyFile]}); return; } catch (e) { if (e.name === 'AbortError') return; }
-    saveFile(copyFile.name, copyFile);
+    if (navigator.canShare?.({files: [copyFile]})) try { await navigator.share({files: [copyFile]}); msg('Fatto. Ora i passi 2 e 3, sull\'altro dispositivo.'); return; } catch (e) { if (e.name === 'AbortError') return; }
+    saveFile(copyFile.name, copyFile); msg('È tra i download di questo dispositivo.');
   },
   copyGo: async b => {
     b.disabled = true; b.textContent = 'Carico…';
@@ -3579,7 +3657,7 @@ const ACT = {
     const s = S.subjects.get(S.subj); if (!s) return;
     const nf = [...S.figures.values()].filter(f => f.subjectId === s.id).length;
     openModal(`<h2 id="m-title">Esporta per gli amici</h2>
-      <p>Il file contiene gli argomenti, i punti attesi, le domande tipo e le domande d'esame che hai aggiunto. I tuoi progressi e i tuoi voti no.</p>
+      <p>Il file contiene gli argomenti con le loro domande, e le domande d'esame che hai aggiunto. I tuoi progressi e i tuoi voti no.</p>
       ${nf ? `<label class="check"><input type="checkbox" id="ex-figs"> Includi anche i grafici (${nf})</label>
       <p class="small mute">I grafici sono ritagliati dalle slide del tuo corso: includili solo se hai il permesso di condividerle.</p>` : ''}
       <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" data-act="exportGo">Esporta</button></div>`);
@@ -3608,22 +3686,30 @@ const ACT = {
   drop: () => { S.realPrev = null; closeModal(true); },  // chiude senza salvare: chi lo preme l'ha scelto
   // la prossima cosa da fare (stepOf) e la home
   home: () => go('home'),
+  hist: () => go('history'),
   newSubject: () => go('home', 'new'),
   noFiles: (b, id) => noFiles(id),
   startList: (b, id) => startList(id),
-  startText: (b, id) => startText(id),
+  startText: (b, id) => startText(id, $('#f-auto')?.checked),
+  listDrop: async (b, id) => {
+    const n = S.subjects.get(id)?.todo?.length; if (!n) return;
+    if (await ask(`Togliere ${plural(n, 'argomento scritto', 'argomenti scritti')} da te? Quelli già pronti restano.`, 'Togli')) { S.jobErr = null; patch('subjects', id, {todo: [], hold: null}); }
+  },
   emptySubj: () => modalSubject(),
-  pickFiles: () => { const f = $('#h-files'); f ? f.click() : modalMaterial(S.subj); },
-  readStop: async () => {
-    const r = S.reading; if (!r) return;
-    r.stop = true; S.reading = null; schedule();
-    if (r.isNew) { await del('subjects', r.sid); if (S.view === 'subject') go('home', 'new'); }
+  pickFiles: () => {  // al posto di un file che non si legge, e nella stessa materia
+    const sid = S.subjects.has(S.badIn) ? S.badIn : '', f = $('#m-body #f-files') || $(`#v-${S.view} [data-id="${sid}"] #h-files`);
+    f ? f.click() : sid ? modalMaterial(sid) : go('home', 'new');
+  },
+  readStop: async (b, id) => {
+    if (!stopReads(id).some(r => r.isNew)) return;
+    await del('subjects', id); if (S.view === 'subject') go('home', 'new');
   },
   prepare: async (b, id) => {  // tutto quello che aspetta in questa materia, nell'ordine delle lezioni
     const pos = (S.sections[id] || []).map(x => x.mat), todo = [...S.materials.values()].filter(m => m.subjectId === id && toRead(m) && !m.queued && m.id !== S.job?.materialId);
     S.jobErr = null; fullStop('job'); schedule();
     for (const [k, m] of todo.sort((x, y) => pos.indexOf(x.id) - pos.indexOf(y.id)).entries()) await patch('materials', m.id, {queued: Date.now() + k});
-    if (!S.job) runQueue();
+    if (S.subjects.get(id)?.hold) await patch('subjects', id, {hold: null});
+    if (!S.job) runQueue(id);
   },
   later: (b, id) => { S.later.set(id, stepOf(id)?.k); toast(''); go('home'); },  // solo questo passo: quello dopo si vede
   first: (b, id) => quick(id, 'allenamento', null, null, TRIAL),
@@ -3638,10 +3724,10 @@ const ACT = {
   // chi entra nella preparazione riparte dalle domande consigliate
   custom: (b, id) => { setCfg({subjectId: id || S.subj, style: S.subjects.get(id || S.subj)?.style, mode: 'esame', free: false}); go('setup'); },
   addMat: () => modalMaterial(S.subj),
-  addTop: () => modalTopics(S.subj),
-  editSubj: () => modalSubject(null, S.subjects.get(S.subj)),
-  examAgain: (b, id) => { modalSubject(null, S.subjects.get(id)); $('#f-exam')?.focus(); },
-  looseSheets: () => { const s = S.subjects.get(S.subj); if (s) modalTopics(s.id, realState(s).loose.slice(0, 64)); },
+  addTop: () => startList(S.subj),
+  editSubj: () => modalSubject(S.subjects.get(S.subj)),
+  examAgain: (b, id) => { modalSubject(S.subjects.get(id)); $('#f-exam')?.focus(); },
+  looseSheets: () => { const s = S.subjects.get(S.subj); if (s) startList(s.id, realState(s).loose.slice(0, 64)); },
   looseHand: b => { const li = b.closest('li'), s = S.subjects.get(S.subj); if (!s) return;
     const k = b.dataset.k, id = 'rl-' + b.dataset.n;
     b.outerHTML = `<label class="sr" for="${id}">Collega a un argomento</label><select id="${id}" data-rl="${esc(k)}"><option value="">Scegli l'argomento…</option>${topicsOf(s.id).map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select><button class="btn sm" type="button" data-act="realLinkTo" data-sel="${id}">Collega</button>`;
@@ -3655,6 +3741,7 @@ const ACT = {
     const half = (S.sess || S.current)?.subjectId === s.id;
     if (!await ask(`Eliminare «${s.name}» con materiale, grafici e argomenti?${half ? " Si perde anche l'interrogazione lasciata a metà." : ''} I verbali nello storico restano.`, 'Elimina')) return;
     if (half) { try { S.sess?.ctl?.abort(); S.sess?.rctl?.abort(); } catch {} stopVoice(); S.sess = null; clearCurrent(); }
+    stopReads(s.id); if (S.job?.sid === s.id) S.job.ctl.abort();
     for (const m of [...S.materials.values()].filter(m => m.subjectId === s.id)) await del('materials', m.id);
     for (const t of topicsOf(s.id)) await del('topics', t.id);
     await del('subjects', s.id); await loadState(); go('home'); note(`«${s.name}» eliminata.`);
@@ -3707,7 +3794,7 @@ const ACT = {
   tf: b => { S.tf = b.dataset.k; refold(); renderSubject(); },
   // argomenti: rinominare quello che contiene più schede, o spostare una scheda
   grpName: b => modalGroup(`Rinomina «${b.dataset.k}»`, b.dataset.k, topicsOf(S.subj).filter(t => groupOf(t) === b.dataset.k), false),
-  grpMove: (b, id) => { const t = S.topics.get(id); if (t) modalGroup(`In quale argomento va «${t.title}»?`, groupOf(t), [t], true); },
+  grpMove: (b, id) => { const t = S.topics.get(id); if (t) modalGroup(`In quale capitolo va «${t.title}»?`, groupOf(t), [t], true); },
   delTop: async (b, id) => { const t = S.topics.get(id); if (t && await ask(`Eliminare l'argomento «${t.title}»?`, 'Elimina')) { S.open.delete(id); await del('topics', id); } },
   explain: (b, id) => aiReady() || S.topics.get(id)?.explain ? openExplain(id, false) : needAI({act: 'explain', id}),
   exRegen: (b, id) => aiReady() ? openExplain(id, true) : needAI({act: 'exRegen', id}),
@@ -3719,7 +3806,7 @@ const ACT = {
   vStop: b => { const play = b.previousElementSibling; stopVoice(); play?.focus(); },
   mode: b => { S.cfg.mode = b.dataset.k; renderSetup(true); },
   // le scelte automatiche ripartono sempre da tutto spuntato: lo studente toglie quello che non vuole
-  qty: b => { const c = S.cfg, k = b.dataset.k; if (k === 'mie') toHand(c, bank(c.subjectId, c.mode)); else Object.assign(c, {qty: k, tops: null, find: ''}); renderSetup(true); },
+  qty: b => { const c = S.cfg, k = b.dataset.k; if (k !== 'mie') Object.assign(c, {qty: k, tops: null, find: ''}); else if (c.qty !== k) Object.assign(c, {qty: k, items: []}); renderSetup(true); },
   grpRetry: (b, id) => { delete S.groupFail[id]; groupSync(id); },
   soloT: (b, id) => { const r = bank(S.cfg.subjectId, S.cfg.mode).rows.find(x => x.t.id === id); if (r) solo([r]); },
   soloG: b => solo(grpRows(b.dataset.k)),
@@ -3731,14 +3818,14 @@ const ACT = {
   tier: b => { S.cfg.tier = b.dataset.k; S.cfg.tierSet = true; renderSetup(true); },
   start: () => startSession({...realCfg(S.cfg)}),
   resume: () => resume(false),
-  resumeEnd: () => resume(true),
-  resumeDrop: async () => { if (await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) clearCurrent(); },
+  resumeEnd: () => { if (!S.sess) return resume(true); go('session'); $('#ss-end').click(); },
+  resumeDrop: async () => { if (!answersOf(S.sess || S.current) || await ask("Scartare l'interrogazione interrotta? Le risposte date non verranno valutate.", 'Scarta')) S.sess ? quitSession() : clearCurrent(); },
   kvPick: b => {
     const k = b.dataset.k;
     if (EDV[k]) { azDown = ''; Object.assign(ed, {down: '', fails: 0}); }  // sceglierla di nuovo la riprova subito
     stopVoice(); saveSettings({kVoice: k}); S.rerenderSettings?.();
     if (voiceChain()[0]?.v === k || k === 'browser') { kvWarm(); speak(PREVIEW, true); }
-    else if (EDV[k]) $('#ed-get button, #ed-get a')?.focus();
+    else $(EDV[k] ? '#ed-get button, #ed-get a' : '[data-act=kvGet]')?.focus();
   },
   voiceHelp: () => modalSettings('voce'),
   edGet: async () => {
@@ -3809,11 +3896,11 @@ const ACT = {
   realEdit: () => modalRealEdit(),
   realPick: () => $('#rq-files')?.click(),
   realText: () => {
-    const t = $('#rq-text').value.trim();
-    if (!t) { note('Scrivi o incolla prima le domande, una per riga.'); $('#rq-text').focus(); return; }
-    const sid = encodeURIComponent(S.subj);
-    realRead([['Testo scritto', set => realJob(`/api/real/file?subject=${sid}&name=testo.txt&typed=1`, new Blob([t], {type: 'text/plain'}), true, set)]], 'rq-p3');
+    const typed = realTyped();
+    if (!typed) { note('Scrivi prima una domanda, oppure scegli un file.'); $('#rq-text').focus(); return; }
+    realRead([typed.job], !typed.link);
   },
+  realQuiz: () => { setCfg({subjectId: S.subj, style: S.subjects.get(S.subj)?.style, mode: realState(S.subjects.get(S.subj)).linked.length === 1 ? 'allenamento' : 'esame', free: false, only: true, qty: 'rec'}); startSession(realCfg(setupCfg())); },
   errClose: () => closeErr(),
   realUnlink: b => realRelink(b.dataset.k, b.dataset.id, false),
   errGo: b => { const then = b.dataset.then; closeErr(); ACT[then]?.(b); },
@@ -3827,21 +3914,7 @@ const ACT = {
     $(`#rg${b.dataset.k}`)?.remove();
     realCount(); $(`#rp-t${i}`).focus();
   },
-  realLink: () => {
-    if (!$('#rq-url')) return;
-    const url = $('#rq-url').value.trim();
-    if (!url) { note('Incolla prima il link del documento o del foglio Google.'); $('#rq-url').focus(); return; }
-    realRead([['Link Google', set => realJob(`/api/real/google?subject=${encodeURIComponent(S.subj)}`, {url}, false, set)]], 'rq-p2');
-  },
-  realAdd: async () => {
-    const s = S.subjects.get(S.subj), picked = realPicked(); if (!s || !picked.length) return;
-    const base = realOf(s).join('\n');
-    const {real} = realLines([base, ...picked].join('\n'));
-    if (!await patch('subjects', s.id, {real, realLinks: linksFor(s, real)})) return;
-    S.realPrev = null; closeModal(true); renderSubject();
-    const added = real.length - realLines(base).real.length;
-    note(added ? `${plural(added, 'domanda aggiunta', 'domande aggiunte')}.` : 'Erano già tutte tra le tue domande.');
-  },
+  realAdd: () => realKeep(realPicked()),
   realCopy: async () => {
     const s = S.subjects.get(S.subj), real = realOf(s);
     try { await navigator.clipboard.writeText(`Domande dell'esame di ${s.name}\n\n` + real.map(q => '- ' + q).join('\n')); note('Domande copiate: incollale dove vuoi.'); }
@@ -3924,6 +3997,9 @@ for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev
   if (ev === 'drop') { const fs = [...(e.dataTransfer.files || [])]; if (fs.length) z.id === 'rq-drop' ? realFiles(fs) : startFiles(fs, z.dataset.id); }
 });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+const above = new MutationObserver(trail);  // una finestra che si apre è un passo avanti, e così «Menu» e «Altro»
+for (const w of $$('#modal,#tell,#alert,#lightbox')) above.observe(w, {attributeFilter: ['hidden']});
+document.addEventListener('toggle', trail, true);
 $('#tell').addEventListener('click', e => { if (e.target.id === 'tell') closeTell(); });
 $('#tell').addEventListener('input', e => { if (e.target.id === 'tl-said') { told = e.target.value; clearTimeout(tellT); tellT = setTimeout(tellDraw, 250); } });
 $('#lightbox').addEventListener('click', e => { if (e.target.id === 'lightbox' || e.target.id === 'lb-close') $('#lightbox').hidden = true; });
@@ -3931,18 +4007,14 @@ $('#ss-fig').addEventListener('click', () => lightbox(S.figures.get($('#ss-fig')
 // in Safari il pulsante premuto non prende il fuoco (relatedTarget è vuoto): chiudere qui il menu gli toglierebbe il clic
 document.addEventListener('focusout', e => { const d = e.target.closest?.('details.more[open]'); if (d && e.relatedTarget && !d.contains(e.relatedTarget)) d.open = false; });
 document.addEventListener('keydown', e => {
-  const more = $('details.more[open]');
-  if (e.key === 'Escape' && more) { more.open = false; more.querySelector('summary').focus(); return; }
-  if (e.key === 'Escape' && !$('#tell').hidden) { closeTell(); return; }
-  if (e.key === 'Escape' && !$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
-  if (e.key === 'Escape' && (!$('#alert').hidden || $('#m-body .errbox'))) { closeErr(); return; }
-  if (e.key === 'Escape' && !$('#modal').hidden) { closeModal(); return; }
+  if (e.key === 'Escape' && shut()) return;
   if (S.view !== 'session' || !S.sess || !$('#modal').hidden || !$('#tell').hidden) return;
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendAnswer(); return; }
   if (e.key === 'Escape') { stopVoice(); return; }
   if (e.code === 'Space' && !e.repeat && !e.target.closest('textarea,input,select,button,summary,a')) { e.preventDefault(); micClick(); }
 });
 $('#mic').addEventListener('click', micClick);
+$('#mic-l').addEventListener('click', micClick);
 $('#send').addEventListener('click', () => sendAnswer());
 $('#idk').addEventListener('click', () => sendAnswer('idk'));
 $('#rephrase').addEventListener('click', () => sendAnswer('rephrase'));
@@ -3955,12 +4027,11 @@ $('#v-subject').addEventListener('input', e => {
 });
 $('#modal').addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
-  if (e.target.id === 'rq-url') { e.preventDefault(); ACT.realLink(); }
   if (e.target.dataset.cut) { e.preventDefault(); $(`#ls-body [data-act=lsSplit][data-id="${e.target.dataset.cut}"]`).click(); }
 });
 $('#ss-type').addEventListener('click', () => setTyping(!$('#ss-me').classList.contains('typing')));
 $('#ss-voice').addEventListener('click', () => { saveSettings({tts: !S.settings.tts}); if (!S.settings.tts) stopVoice(); });
-$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? La fascia di voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });
+$('#ss-end').addEventListener('click', async () => { if (S.sess && await ask(S.sess.cfg.mode === 'esame' ? `Terminare l'esame e ricevere il verbale? Il voto c'è solo con almeno ${MIN_GRADED} risposte.` : "Terminare e ricevere il verbale?", 'Termina')) { stopVoice(); finish(); } });
 $('#ss-retry').addEventListener('click', () => { const s = S.sess; if (!s) return; if (s.status === 'repfail') finish(); else if (s.turns[s.turns.length - 1]?.role === 'user') profTurn(); else { s.status = 'answer'; updSession(); } });
 $('#ss-other').addEventListener('click', async e => {
   if (e.target.dataset.go2 !== 'auto') { ACT.freeAI(); return; }
@@ -3996,6 +4067,7 @@ function orDone(r) {
 }
 if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS, draw: schedule};  // per gli avvisi di sito/pagina.js
 (async () => {
+  if (SITE && !history.state) { history.replaceState({d: -1}, ''); history.pushState({d: mark = 0}, ''); }  // il primo «indietro» dalle materie avvisa: dietro può esserci la pagina di OpenRouter
   go('home');
   while (!S.loaded) try { await loadState(); }
   catch (e) {
@@ -4013,10 +4085,11 @@ if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS, draw: schedul
   kvLoad();
   if (SITE) trLoad();
   if (SITE?.ritorno) await orBack(SITE.ritorno); else await refreshProviders(false);
-  if (SITE && orCard()?.loginCode === 'half') note(orCard().loginError, false, {label: 'Riprova', act: 'orLogin'});
+  if (!SITE) for (const p of S.prov?.providers || []) if (p.login === 'waiting') ACT[p.name === 'openrouter' ? 'orWatch' : 'gptWatch']();  // finestra riaperta mentre si accede nel browser
+  if (SITE && orCard()?.loginCode === 'half' && !orCard().keySet) note(orCard().loginError, false, {label: 'Riprova', act: 'orLogin'});
   S.rerenderSettings?.(); schedule();
   followRunning();
-  if (SITE) readLeft();
+  if (SITE) inTurn(readLeft);
   if (!SITE) { newsLoad(); setInterval(newsLoad, 6 * 36e5); }  // il programma chiede a GitHub al massimo una volta al giorno
 })();
 }

@@ -74,7 +74,7 @@ path.dopo{stroke:#e0431f;stroke-width:3;stroke-dasharray:7 7}
 #d-foglio label{display:block;font-weight:700;margin-bottom:6px}
 textarea{display:block;width:100%;padding:12px 14px;border:2px solid #1d1030;border-radius:16px;background:var(--card);color:var(--ink);font-size:17px;resize:vertical}
 #d-confronto{position:relative;padding:22px 20px 24px;border-radius:24px;background:var(--card);color:var(--ink);border:2px solid var(--edge)}
-#d-confronto h3{font-size:28px;padding-inline-end:104px}
+#d-confronto h2{font-size:28px;padding-inline-end:104px}
 #d-confronto :focus-visible{outline-color:var(--link)}
 #d-aiuto{margin:4px 0 12px;padding-inline-end:104px;color:var(--mute);font-size:15px}
 #d-detto{max-height:9em;margin:24px 0 12px;padding:10px 14px;border-radius:14px;background:var(--pink);font-size:16px;line-height:1.45;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere}
@@ -82,9 +82,10 @@ textarea{display:block;width:100%;padding:12px 14px;border:2px solid #1d1030;bor
 #d-punti li{border-top:1.5px solid var(--line)}
 #d-punti label{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:12px 0;cursor:pointer;line-height:1.42}
 #d-punti input{width:26px;height:26px;margin:0;accent-color:var(--ok)}
-.esito{position:absolute;top:-26px;right:14px;width:104px;height:104px;display:grid;place-content:center;text-align:center;border-radius:50%;background:var(--hot);color:#1d1030;border:3px solid #1d1030;transform:rotate(-10deg);font-size:14px;font-weight:700;line-height:1.1}
+.esito{position:absolute;top:-12px;right:14px;width:104px;height:104px;display:grid;place-content:center;text-align:center;border-radius:50%;background:var(--hot);color:#1d1030;border:3px solid #1d1030;transform:rotate(-10deg);font-size:14px;font-weight:700;line-height:1.1}
 .esito::before{content:"";position:absolute;inset:5px;border:2px dashed #1d1030;border-radius:50%}
 .esito b{display:block;font-size:30px;line-height:1}
+.esito.vuoto{opacity:0}
 .esito.scatta{animation:timbro .28s cubic-bezier(.2,.9,.3,1.2)}
 #prova .piccolo{display:grid;gap:12px;justify-items:start;margin:18px 0 8px;padding:16px 18px;border-radius:22px;background:var(--pink);color:var(--ink)}
 .piccolo::after{display:none}
