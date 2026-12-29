@@ -10,6 +10,8 @@ on:
     types: [completed]
     branches: [main]
 
+permissions: {}
+
 env:
   MAX_TENTATIVI: "8"
 

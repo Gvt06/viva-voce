@@ -9,10 +9,9 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
   irm https://astral.sh/uv/install.ps1 | iex
   $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 }
-$deps = @("--with", "pyinstaller>=6.10,<8", "--with", "pymupdf>=1.24,<2", "--with", "python-docx>=1.1,<2")
-uv run --no-project --python 3.12 @deps python -m PyInstaller packaging\vivavoce.spec --noconfirm --distpath dist --workpath build
+uv run --no-project --python 3.14 --with-requirements packaging\requirements.txt python -m PyInstaller packaging\vivavoce.spec --noconfirm --distpath dist --workpath build
 Check "PyInstaller"
-uv run --no-project --python 3.12 packaging\smoke_test.py dist\VivaVoce\VivaVoce.exe tests\fixtures\prova_grafici.pdf
+uv run --no-project --python 3.14 packaging\smoke_test.py dist\VivaVoce\VivaVoce.exe tests\fixtures\prova_grafici.pdf
 Check "prova dell'eseguibile"
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

@@ -1,6 +1,7 @@
 """Voce offline del docente (1.4.0): Kokoro v1.0 (if_sara, im_nicola) con la libreria C di sherpa-onnx 1.13.8.
 
-Si scarica una volta sola in <home>/voce (circa 375 MB): download ripreso dopo un'interruzione, SHA256 controllato.
+Si scarica una volta sola in <home>/voce (circa 395 MB): download ripreso dopo un'interruzione, SHA256 controllato.
+Gli indirizzi sono solo di quelli che non cambiano contenuto: una versione, una revisione o un'impronta (tests/test_voce.py).
 La sintesi gira in un processo a parte (`--voce-worker`) che tiene il modello caricato: se la libreria nativa
 si blocca, Viva voce resta in piedi e la pagina torna alla voce del browser.
 Il testo passa come UTF-8 su stdin: il programma a riga di comando di sherpa-onnx su Windows perde le lettere accentate.
@@ -19,22 +20,32 @@ import sys
 import tarfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from .ai import IS_WIN, NO_WINDOW, AIError, _test_base
 
-GH = _test_base("VIVAVOCE_VOCE_BASE", "https://github.com/k2-fsa/sherpa-onnx/releases/download") + "/"
+TEST_BASE = _test_base("VIVAVOCE_VOCE_BASE", "")  # nei collaudi ogni file arriva da un server finto
+GH = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/"
+HF = "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/8da34122463e59320677a45b8b86ff182ba07c82/"
 ENGINES = {  # (sistema, processore): archivio, sha256 (uguale al digest di GitHub), byte, libreria C
-    ("win32", "x64"): ("v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2",
+    ("win32", "x64"): (GH + "sherpa-onnx-v1.13.8-win-x64-shared-MT-Release.tar.bz2",
                        "6dffdc715a4465b989446a6105265d2cb345e7101591a17d35534b6758f6e8df", 24805859, "sherpa-onnx-c-api.dll"),
-    ("darwin", "arm64"): ("v1.13.8/sherpa-onnx-v1.13.8-osx-arm64-shared.tar.bz2",
+    ("darwin", "arm64"): (GH + "sherpa-onnx-v1.13.8-osx-arm64-shared.tar.bz2",
                           "b10e5c7e2c30ea03de9c442655d14860d9edc475c6251d58a8f5f06e913a1d56", 20314448, "libsherpa-onnx-c-api.dylib"),
-    ("darwin", "x64"): ("v1.13.8/sherpa-onnx-v1.13.8-osx-x64-shared.tar.bz2",
+    ("darwin", "x64"): (GH + "sherpa-onnx-v1.13.8-osx-x64-shared.tar.bz2",
                         "54aad64acee9d2d596535a6080d6f22602a720af5460e1d50461b1e1b06bee40", 22846038, "libsherpa-onnx-c-api.dylib"),
 }
 # fp32: su un portatile dual-core è il doppio più veloce dell'int8 (0,7 contro 1,5 volte il parlato)
-MODEL = ("tts-models/kokoro-multi-lang-v1_0.tar.bz2", "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4", 349886476)
-MODEL_FILES = ("model.onnx", "voices.bin", "tokens.txt")
+MODEL = {  # file: da dove, sha256, byte
+    "model.onnx": (HF + "model.onnx", "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11", 325560556),
+    "voices.bin": (HF + "voices.bin", "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29", 28200960),
+    "tokens.txt": (HF + "tokens.txt", "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425", 687),
+    # la pronuncia sono 355 file piccoli: gli stessi stanno, in uno zip solo, in un pacchetto di PyPI (da lì si prende solo la cartella)
+    "espeak-ng-data": ("https://files.pythonhosted.org/packages/38/23/64a9fae86b5aedd3a3b0aab942f41237aebe74e2d28e3364880d1bfa7e47/"
+                       "piper_phonemize-1.1.0-cp311-cp311-macosx_10_14_x86_64.whl",
+                       "d4b9265213ab53275d52318c18226c30c1cde5ab6d829f73c6ae6b8deb49e612", 16031645),
+}
 VOICES = {"sara": 35, "nicola": 36}
 TEST = "Buongiorno, cominciamo. Mi parli del ciclo cardiaco e di che cosa succede alla pressione durante la sistole."
 MAX_TEXT = 600
@@ -65,6 +76,8 @@ def download(url: str, dest: Path, size: int, sha: str, job: dict, before: int) 
     curl = shutil.which("curl")
     if not curl:
         raise AIError("voce_rete", "Manca curl, che serve per scaricare la voce: aggiorna Windows o macOS.")
+    if TEST_BASE:
+        url = f"{TEST_BASE}/{url.rsplit('/', 1)[-1]}"
     stuck = 0
     while stuck < 5:  # GitHub interrompe spesso i download lunghi: si riprende da dove si era arrivati
         have = dest.stat().st_size if dest.exists() else 0
@@ -115,22 +128,23 @@ class Voce:
     def status(self) -> dict:
         i = self.info()
         return {"supported": bool(self.engine or self.worker_cmd), "ready": bool(i.get("ok")), "rtf": i.get("rtf"),
-                "mb": round((MODEL[2] + (self.engine[2] if self.engine else 0)) / 1e6)}
+                "mb": round((sum(size for *_, size in MODEL.values()) + (self.engine[2] if self.engine else 0)) / 1e6)}
 
     # ------------------------------------------------------------ installazione
     def _extract(self, archive: Path, where, dest: Path) -> None:
-        """Estrae i file per cui where(percorso) dà dove metterli dentro dest; gli altri si saltano."""
-        with tarfile.open(archive, "r:bz2") as tar:
-            for m in tar:
-                parts = safe_parts(m.name)
-                rel = where(parts) if m.isfile() and parts else None
+        """Estrae da un .tar.bz2 o da uno zip i file per cui where(percorso) dà dove metterli dentro dest; gli altri si saltano."""
+        zipped = zipfile.is_zipfile(archive)
+        with zipfile.ZipFile(archive) if zipped else tarfile.open(archive, "r:bz2") as a:
+            for m in a.infolist() if zipped else a:
+                parts = safe_parts(m.filename if zipped else m.name)
+                rel = where(parts) if parts and not (m.is_dir() if zipped else not m.isfile()) else None
                 if not rel:
                     continue
                 out = dest.joinpath(*rel)
                 out.parent.mkdir(parents=True, exist_ok=True)
-                with tar.extractfile(m) as src, open(out, "wb") as f:
+                with a.open(m) if zipped else a.extractfile(m) as src, open(out, "wb") as f:
                     shutil.copyfileobj(src, f)
-                if m.mode & 0o100:
+                if not zipped and m.mode & 0o100:
                     out.chmod(0o755)
 
     def install(self, job: dict) -> dict:
@@ -140,17 +154,22 @@ class Voce:
         (self.dir / "pronta.json").unlink(missing_ok=True)
         dl = self.dir / "scarico"
         dl.mkdir(parents=True, exist_ok=True)
-        eng_url, eng_sha, eng_size, lib = self.engine
-        job["n"] = eng_size + MODEL[2]
-        download(GH + eng_url, dl / "motore.tar.bz2", eng_size, eng_sha, job, 0)
-        download(GH + MODEL[0], dl / "kokoro.tar.bz2", MODEL[2], MODEL[1], job, eng_size)
+        *engine, lib = self.engine
+        files = {"motore.tar.bz2": engine, **MODEL}
+        job["n"], done = sum(size for *_, size in files.values()), 0
+        for name, (url, sha, size) in files.items():
+            download(url, dl / name, size, sha, job, done)
+            done += size
         job["message"] = "Preparo la voce del docente…"
         for d in ("motore", "kokoro"):
             shutil.rmtree(self.dir / d, ignore_errors=True)
         self._extract(dl / "motore.tar.bz2", lambda p: p[1:] if len(p) == 2 and p[0] == "lib" and p[1].endswith((".dll", ".dylib")) else None,
                       self.dir / "motore")
-        self._extract(dl / "kokoro.tar.bz2", lambda p: p if p[0] in MODEL_FILES or p[0] == "espeak-ng-data" else None, self.dir / "kokoro")
-        if not (self.dir / "motore" / lib).exists() or not all((self.dir / "kokoro" / f).exists() for f in MODEL_FILES):
+        self._extract(dl / "espeak-ng-data", lambda p: p if p[0] == "espeak-ng-data" else None, self.dir / "kokoro")
+        for f in MODEL:
+            if f != "espeak-ng-data":
+                os.replace(dl / f, self.dir / "kokoro" / f)
+        if not (self.dir / "motore" / lib).exists() or not (self.dir / "kokoro" / "espeak-ng-data" / "it_dict").exists():
             raise AIError("voce_rete", "L'archivio della voce non contiene i file attesi.")
         job["message"] = "Provo la voce…"
         self.finish()

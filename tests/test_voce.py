@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -13,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -48,9 +50,21 @@ def tarbz2(files: dict) -> bytes:
 
 ENGINE = tarbz2({"sherpa/lib/sherpa-onnx-c-api.dll": b"dll" * 5000, "sherpa/lib/sherpa-onnx-c-api.lib": b"x",
                  "sherpa/bin/tool.exe": b"x", "sherpa/../../fuori.txt": b"x", "sherpa/lib/../../../fuori2.dll": b"x"})
-MODEL = tarbz2({"kokoro/model.onnx": os.urandom(200_000), "kokoro/voices.bin": b"v", "kokoro/tokens.txt": b"t",
-                "kokoro/espeak-ng-data/it_dict": b"d", "kokoro/espeak-ng-data/lang/roa/it": b"l", "kokoro/dict/jieba.txt": b"zh"})
-FILES = {"/e.tar.bz2": ENGINE, "/m.tar.bz2": MODEL}
+
+
+def zipped(files: dict) -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return b.getvalue()
+
+
+SAYS = zipped({"pacchetto/espeak-ng-data/it_dict": b"d", "pacchetto/espeak-ng-data/lang/roa/it": b"l", "pacchetto/altro.pyd": b"x",
+               "pacchetto/espeak-ng-data/../../../fuori3.txt": b"x", "/espeak-ng-data/fuori4.txt": b"x"})
+BIG = os.urandom(200_000)
+FILES = {"/e.tar.bz2": ENGINE, "/model.onnx": BIG, "/voices.bin": b"v", "/tokens.txt": b"t", "/says.whl": SAYS}
+TOTAL = sum(map(len, FILES.values()))
 SEEN = []
 
 
@@ -72,7 +86,7 @@ class H(BaseHTTPRequestHandler):
         if start:
             self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
         self.end_headers()
-        cut = len(data) // 2 if self.path == "/m.tar.bz2" and start == 0 else len(data)
+        cut = len(data) // 2 if self.path == "/model.onnx" and start == 0 else len(data)
         self.wfile.write(data[start:cut])
         self.wfile.flush()
         if cut < len(data):
@@ -89,11 +103,25 @@ def job():
     return {"cancel": threading.Event(), "i": 0, "n": 0, "message": ""}
 
 
+print("== da dove si scarica")
+FIXED = (r"github\.com/[^/]+/[^/]+/releases/download/v\d+\.\d+\.\d+/", r"huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/",
+         r"files\.pythonhosted\.org/packages/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}/")  # una versione, una revisione o un'impronta nell'indirizzo
+for name, (url, digest, size) in {**{" ".join(k): e[:3] for k, e in voce.ENGINES.items()}, **voce.MODEL}.items():
+    ok(any(re.match("https://" + p, url) for p in FIXED) and re.fullmatch("[0-9a-f]{64}", digest) and size > 0, f"{name}: a file that cannot change, with its SHA256")
+SITES = {"github.com": "GitHub", "huggingface.co": "Hugging Face", "files.pythonhosted.org": "PyPI"}
+asked = {url.split("/")[2] for url, *_ in [*voce.ENGINES.values(), *voce.MODEL.values()]}
+for f in ("README.md", "sito/ingresso/privacy/index.html"):
+    text = (ROOT / f).read_text("utf-8")
+    ok(asked <= set(SITES) and all(SITES[h] in text for h in asked), f"{f} names every site the voice comes from: {sorted(asked)}")
+os.environ["VIVAVOCE_VOCE_BASE"] = "http://esempio.invalid"
+ok(voce._test_base("VIVAVOCE_VOCE_BASE", "") == "", "only a server on this computer can stand in for the real ones")
+
 print("== installazione")
-voce.GH = base
-voce.MODEL = ("m.tar.bz2", sha(MODEL), len(MODEL))
+voce.TEST_BASE = base.rstrip("/")
+voce.MODEL = {n: (f"https://esempio.invalid/x/{f}", sha(FILES["/" + f]), len(FILES["/" + f]))
+              for n, f in (("model.onnx", "model.onnx"), ("voices.bin", "voices.bin"), ("tokens.txt", "tokens.txt"), ("espeak-ng-data", "says.whl"))}
 v = voce.Voce(HOME)
-v.engine = ("e.tar.bz2", sha(ENGINE), len(ENGINE), "sherpa-onnx-c-api.dll")
+v.engine = ("https://esempio.invalid/e.tar.bz2", sha(ENGINE), len(ENGINE), "sherpa-onnx-c-api.dll")
 ok(v.status() == {"supported": True, "ready": False, "rtf": None, "mb": 0}, f"before: not ready ({v.status()})")
 try:
     v.say("Buongiorno", "sara")
@@ -103,13 +131,14 @@ except AIError as e:
 j = job()
 st = v.install(j)
 ok(st["ready"] and isinstance(st["rtf"], float), f"installed and speed measured: {st}")
-ok(("/m.tar.bz2", len(MODEL) // 2) in SEEN, f"interrupted download resumed from the middle: {SEEN}")
-ok(j["i"] >= len(ENGINE) + len(MODEL) // 2 and j["n"] == len(ENGINE) + len(MODEL), "progress counts both archives")
+ok(("/model.onnx", len(BIG) // 2) in SEEN, f"interrupted download resumed from the middle: {SEEN}")
+ok(TOTAL - len(SAYS) <= j["i"] <= j["n"] == TOTAL, f"progress counts every file: {j['i']} of {j['n']}")
 vd = HOME / "voce"
 ok((vd / "motore" / "sherpa-onnx-c-api.dll").exists() and not (vd / "motore" / "sherpa-onnx-c-api.lib").exists()
    and not (vd / "motore" / "tool.exe").exists(), "engine: only the libraries")
 ok(not list(HOME.rglob("fuori*")) and not (HOME.parent / "fuori.txt").exists(), "paths that leave the folder are skipped")
-ok((vd / "kokoro" / "espeak-ng-data" / "lang" / "roa" / "it").exists() and not (vd / "kokoro" / "dict").exists(), "model: only what Italian needs")
+ok({p.relative_to(vd / "kokoro").as_posix() for p in (vd / "kokoro").rglob("*") if p.is_file()}
+   == {"model.onnx", "voices.bin", "tokens.txt", "espeak-ng-data/it_dict", "espeak-ng-data/lang/roa/it"}, "model: only what the engine reads")
 ok(not (vd / "scarico").exists(), "downloaded archives removed")
 
 print("== sintesi")
@@ -143,14 +172,14 @@ v.stop()
 
 print("== download sbagliato")
 v2 = voce.Voce(HOME / "altro")
-v2.engine = ("e.tar.bz2", "0" * 64, len(ENGINE), "sherpa-onnx-c-api.dll")
+v2.engine = ("https://esempio.invalid/e.tar.bz2", "0" * 64, len(ENGINE), "sherpa-onnx-c-api.dll")
 try:
     v2.install(job())
     ok(False, "wrong SHA256 refused")
 except AIError as e:
     ok(e.code == "voce_rete" and not (HOME / "altro" / "voce" / "scarico" / "motore.tar.bz2").exists(), f"wrong SHA256 refused and file removed: {e.message}")
 v3 = voce.Voce(HOME / "rete")
-v3.engine = ("manca.tar.bz2", sha(ENGINE), len(ENGINE), "sherpa-onnx-c-api.dll")
+v3.engine = ("https://esempio.invalid/manca.tar.bz2", sha(ENGINE), len(ENGINE), "sherpa-onnx-c-api.dll")
 t = time.time()
 try:
     v3.install(job())

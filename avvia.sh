@@ -28,7 +28,7 @@ fi
 echo
 echo "  Avvio Viva voce. La prima volta scarica Python e le librerie: qualche minuto."
 echo
-if ! uv run --python 3.12 vivavoce.py "$@"; then
+if ! uv run --python 3.14 vivavoce.py "$@"; then
   echo
   echo "  Viva voce si è chiuso con un errore: leggi il messaggio qui sopra."
   pausa

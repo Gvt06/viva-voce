@@ -11,6 +11,8 @@ ROOT = Path(SPECPATH).resolve().parent
 sys.path.insert(0, str(ROOT))
 from vv.nome import NOME
 
+if sys.version_info < (3, 14):
+    raise SystemExit("Serve Python 3.14: quello che costruisce l'app ci finisce dentro, e i rami più vecchi non ricevono più correzioni pronte.")
 VERSION = re.search(r'VERSION = "([^"]+)"', (ROOT / "vv" / "server.py").read_text("utf-8")).group(1)
 ICON = ROOT / "packaging" / {"win32": "icona.ico", "darwin": "icona.icns"}.get(sys.platform, "icona.png")
 

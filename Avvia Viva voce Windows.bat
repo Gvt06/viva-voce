@@ -37,7 +37,7 @@ set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 echo.
 echo   Avvio Viva voce. La prima volta scarica Python e le librerie: qualche minuto.
 echo.
-uv run --python 3.12 vivavoce.py %*
+uv run --python 3.14 vivavoce.py %*
 if errorlevel 1 (
   echo.
   echo   Viva voce si e' chiuso con un errore: leggi il messaggio qui sopra.

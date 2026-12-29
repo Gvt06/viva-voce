@@ -7,7 +7,7 @@ Qui sotto c'è il software di altri che contiene o che scarica, con la sua licen
 
 | Componente | Licenza | Dove |
 |---|---|---|
-| Python 3.12 | PSF License 2.0 | https://docs.python.org/3/license.html |
+| Python 3.14 | PSF License 2.0 | https://docs.python.org/3/license.html |
 | PyMuPDF e MuPDF (Artifex) | GNU AGPL 3.0 | https://github.com/pymupdf/PyMuPDF |
 | Librerie dentro MuPDF: FreeType, HarfBuzz, libjpeg, OpenJPEG e altre | testi in `sito/ingresso/licenze/testi/Librerie.txt` | https://github.com/ArtifexSoftware/mupdf |
 | python-docx | MIT | https://github.com/python-openxml/python-docx |
