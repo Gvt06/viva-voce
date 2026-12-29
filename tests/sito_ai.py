@@ -30,7 +30,7 @@ KEYS_IN = """async () => {  // dove può essere finita una chiave, oltre all'arc
 
 def ready(page):
     loaded(page)
-    until(lambda: page.evaluate("!!VV_SITE.app.S.prov"), "le AI sono controllate")
+    until(lambda: page.evaluate("!!window.VV_SITE?.app?.S.prov"), "le AI sono controllate")
 
 
 used = lambda page: page.text_content("#ai-chip") if page.get_attribute("#ai-chip", "hidden") is None else ""  # l'AI in uso, scritta nel Menu: niente se non ce n'è
@@ -54,7 +54,7 @@ def link(page):
     page.click("#v-home [data-act=first]")
     page.click("#modal [data-act=connectOr]")
     until(lambda: went() > n, "si va sul sito di OpenRouter")
-    until(lambda: page.evaluate("document.readyState === 'complete' && !window.prima && !location.search"), "si torna all'app, con l'indirizzo pulito")
+    until(lambda: page.evaluate("document.readyState === 'complete' && !window.prima && !!window.VV_SITE && !location.search"), "si torna all'app, con l'indirizzo pulito")
     ready(page)
 
 
@@ -176,6 +176,16 @@ def back(page, url, bad):
     page.goto(good)
     on(page, "il ritorno giusto")
     ok(page.url == url, "e non rovina il tentativo vero, che poi si collega")
+    off(page)
+    good, swaps = leads(page), lambda: sum("auth/keys" in p for p in orr["paths"])  # noqa: E731
+    n = swaps()
+    page.goto(url + "?code=inventato")
+    ready(page)
+    why(page, url, "browser")
+    ok(swaps() == n and not used(page), "un codice da solo, in una scheda che non è andata da OpenRouter, non si prova nemmeno")
+    page.goto(good)
+    on(page, "il ritorno giusto")
+    ok(page.url == url, "e anche qui il tentativo vero poi si collega")
     off(page)
 
     print("  lasciato a metà")

@@ -6,10 +6,12 @@
   const left = new Promise(ok => { first = ok; });
   const here = location.origin + location.pathname;
   /* Si torna da OpenRouter con un codice che vale una volta, ed esce subito dall'indirizzo. Il suo sito può cambiare i parametri: qui vale tutto
-     quello che somiglia a un ritorno, e a riconoscerlo pensa l'aiutante, che ricorda il tentativo. «ritorno» è lo «state» della prima versione. */
+     quello che somiglia a un ritorno, e a riconoscerlo pensa l'aiutante, che ricorda il tentativo. «ritorno» è lo «state» della prima versione.
+     Un codice da solo, senza «state», vale solo nella scheda che è andata da OpenRouter (vv-qui): un link di altri non deve collegare niente. */
   const q = new URLSearchParams((location.search + location.hash).replace(/[?#]/g, '&').replaceAll('+', '%2B')), sent = k => q.get(k) || '';
   const back = ['code', 'state', 'error', 'ritorno'].some(k => q.has(k)) && {state: sent('state') || sent('ritorno'), code: sent('code'), names: [...new Set(q.keys())]};
   if (back) history.replaceState(null, '', location.pathname);
+  const from = (() => { try { return !!sessionStorage.getItem('vv-qui'); } catch { return false; } })();
 
   const NET = /^(Type|Network|Abort|Runtime)?Error$/;  // gli errori di un file che non arriva; quelli dell'archivio hanno altri nomi
   function start() {
@@ -68,10 +70,20 @@
   }));
 
   window.VV_SITE = {
-    ritorno: back,
+    ritorno: back && {...back, state: back.state || (from ? '' : 'manca')},
     // il sito provato su un computer sta su 127.0.0.1: se OpenRouter riporta su «localhost», per il browser è un altro sito e il tentativo non c'è
     gemello: back && location.hostname === 'localhost' && (() => location.replace(`//127.0.0.1:${location.port}${location.pathname}?${new URLSearchParams({state: back.state, code: back.code})}`)),
     take: () => take(),
+    /* Cancella tutto: materie, chiavi e file del sito. Resta il numero di chi scrive (meta), così un'altra scheda non rimette quello che aveva. */
+    wipe: async () => {
+      worker?.terminate(); worker = null;
+      const all = ['dati', 'figure', 'arrivi'];
+      await DB.tx(all, 'readwrite', t => all.map(s => t.objectStore(s).clear()));
+      for (const r of await navigator.serviceWorker?.getRegistrations() || []) await r.unregister();
+      for (const k of await caches.keys()) await caches.delete(k);
+      sessionStorage.clear(); localStorage.clear();
+      location.replace('../');
+    },
     left,  // i file rimasti da leggere quando la pagina si è chiusa: [{key, path}]
     /* Mette da parte un file prima di leggerlo: se il telefono chiude la pagina, la lettura riprende. Senza spazio si legge lo stesso. */
     keep: async (file, path) => {

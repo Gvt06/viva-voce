@@ -2515,7 +2515,8 @@ const SET_BODY = {
     : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`}</p>
   <div class="row"><button class="btn pri" type="button" data-act="copySave">Salva una copia</button><button class="btn" type="button" data-act="importPack">Carica una copia</button></div>
   <p class="small mute">Per passare a un altro dispositivo: qui «Salva una copia», lì, nel Menu, «Carica una copia». L'AI la colleghi di nuovo: per sicurezza non è nella copia.</p>
-  <p class="small">I testi delle lezioni e le tue risposte vanno all'AI che usi, che li legge per interrogarti. ${CARE}${SITE ? ' <a href="../privacy/" target="_blank" rel="noopener">Privacy</a>' : ''}</p>`,
+  <p class="small">I testi delle lezioni e le tue risposte vanno all'AI che usi, che li legge per interrogarti. ${CARE}${SITE ? ' <a href="../privacy/" target="_blank" rel="noopener">Privacy</a>' : ''}</p>
+  ${SITE ? `<p class="small">Il dispositivo non è tuo? Quando hai finito ${link('Cancella tutto', 'wipe')}</p>` : ''}`,
   aiuto: st => `<div class="row"><button class="btn pri" type="button" data-act="tell">Segnala un problema</button></div>
   ${SITE ? '<p class="row"><a class="linkbtn" href="../privacy/" target="_blank" rel="noopener">Privacy</a><a class="linkbtn" href="../licenze/" target="_blank" rel="noopener">Codice e licenze</a></p>'
     : `<label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
@@ -3659,6 +3660,10 @@ const ACT = {
       };
       show();
     } catch { note('Copia non riuscita: riprova.', true); }
+  },
+  wipe: async () => {
+    if (!await ask(`Materie, progressi, voti e chiavi spariscono da ${PHONE ? 'questo telefono' : 'questo browser'} e non si recuperano. Se ti servono, prima «Salva una copia».`, 'Cancella tutto')) return;
+    await SITE.wipe().catch(() => note('Non ci sono riuscito. Cancella i dati di questo sito dalle impostazioni del browser.', true));
   },
   // sul telefono serve un tocco apposta: il menu di condivisione non si apre da solo
   copyOut: async () => {

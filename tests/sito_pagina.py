@@ -1,6 +1,6 @@
 """La pagina del sito: si apre anche senza rete, i grafici non passano dalla rete, una versione nuova si propone e non si mescola con la vecchia,
-due schede non lavorano insieme, e gli avvisi per spazio finito, Instagram e iPhone.
-Uso: python tests/sito_pagina.py [chromium|webkit|firefox] [rete|versione|schede|avvisi|muta]"""
+due schede non lavorano insieme, «Cancella tutto» non lascia niente, e gli avvisi per spazio finito, Instagram e iPhone.
+Uso: python tests/sito_pagina.py [chromium|webkit|firefox] [rete|versione|schede|cancella|avvisi|muta]"""
 from sito_base import DOWN, LOST, PATHS, ROOT, browser, call, costruisci, end, helped, loaded, ok, site, until, upload, watch  # per primo: importa isola
 import json
 import sys
@@ -8,7 +8,7 @@ import sys
 import ui
 
 WHICH = next((a for a in sys.argv[1:] if a in ("chromium", "webkit", "firefox")), "chromium")
-PARTS = [a for a in sys.argv[1:] if a in ("rete", "versione", "schede", "avvisi", "muta")]
+PARTS = [a for a in sys.argv[1:] if a in ("rete", "versione", "schede", "cancella", "avvisi", "muta")]
 BASE = {"id": "s1", "name": "Fisiologia", "notes": "", "style": "equilibrato", "at": 1}
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
 INSTAGRAM = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 390.0.0.28.85"
@@ -86,6 +86,14 @@ def version(ctx, page, url, out):
     ok("Fisiologia" in page.inner_text("#v-home") and not tip(page), "con «Aggiorna» la pagina riparte nuova e le materie restano")
     old = [k for k in kept(page) if "app.js" in k]
     ok(len(old) == 1, f"i file vecchi si tolgono ({len(old)})")
+    h = out / "_headers"
+    h.write_text(h.read_text("utf-8").replace("/app/*\n", "/app/*\n  X-Prova: nuova\n"), "utf-8")
+    costruisci.worker(app)
+    page.reload()
+    until(lambda: "versione nuova" in tip(page), "cambiano solo le intestazioni: è una versione nuova")
+    page.click(f"{TIP} [data-si]")
+    until(lambda: page.evaluate("fetch('./').then(r => r.headers.get('x-prova'), () => '')") == "nuova", "le intestazioni nuove")
+    ok(True, "se cambiano solo le intestazioni di sicurezza, arrivano anche a chi ha già aperto il sito")
 
 
 def tabs(ctx, page, url, out):
@@ -104,6 +112,41 @@ def tabs(ctx, page, url, out):
     other.close()
     until(lambda: page.is_hidden("#altrove") and page.query_selector("#v-home .step h1"), "chiusa l'altra scheda, questa riparte da sola")
     ok(True, "chiusa l'altra scheda, questa riparte da sola")
+
+
+LEFT = """async () => { const db = await new Promise(ok => { const r = indexedDB.open('vivavoce'); r.onsuccess = () => ok(r.result); }), out = {};
+  for (const s of ['dati', 'figure', 'arrivi']) out[s] = db.objectStoreNames.contains(s) ? await new Promise(ok => { const r = db.transaction(s).objectStore(s).count(); r.onsuccess = () => ok(r.result); }) : 0;
+  db.close();
+  return {...out, copie: (await caches.keys()).length, aiutanti: (await navigator.serviceWorker.getRegistrations()).length, scheda: sessionStorage.length, memoria: localStorage.length}; }"""
+
+
+def wipe(ctx, page, url, out):
+    """Un computer che non è il tuo: quando hai finito non deve restare niente."""
+    page.goto(url)
+    home(page)
+    helped(page)
+    call(page, "PUT", "/api/doc/subjects/s1", BASE)
+    call(page, "PUT", "/api/settings", {"openrouterKey": "sk-or-v1-0123456789abcdefFINTA"})
+    (out / "app" / "prova.pdf").write_bytes((ROOT / "tests" / "fixtures" / "prova_grafici.pdf").read_bytes())
+    upload(page, url + "prova.pdf", "prova.pdf", "/api/upload?subject=s1&name=prova.pdf")
+    page.reload()
+    ui.home(page)
+    had = page.evaluate(LEFT)
+    ok(had["dati"] > 2 and had["figure"] and had["copie"] and had["aiutanti"], f"prima c'è tutto {had}")
+    ui.settings(page, "dati")
+    page.click("#m-body [data-act=wipe]")
+    ok("chiavi" in page.inner_text("#m-body") and "Salva una copia" in page.inner_text("#m-body"), "dice che cosa sparisce, e di salvare prima una copia")
+    page.click("#a-no")
+    ok(page.evaluate(LEFT) == had, "chi ci ripensa non perde niente")
+    ui.settings(page, "dati")
+    page.click("#m-body [data-act=wipe]")
+    page.click("#a-yes")
+    until(lambda: page.evaluate("location.href") == url.removesuffix("app/"), "si esce, sulla pagina iniziale")
+    now = page.evaluate(LEFT)
+    ok(not any(now.values()), f"«Cancella tutto»: non resta niente {now}")
+    page.goto(url)
+    home(page)
+    ok(not call(page, "GET", "/api/state")[1]["subjects"] and page.is_visible("#h-files, .step"), "e riaprendolo si comincia da capo")
 
 
 def notices(ctx, page, url, out):
@@ -160,7 +203,7 @@ def inside(name):
 
 with site() as (URL, OUT):
     print(f"pagina del sito, {WHICH}")
-    for name, fn in (("rete", offline), ("versione", version), ("schede", tabs), ("avvisi", notices), ("muta", silent)):
+    for name, fn in (("rete", offline), ("versione", version), ("schede", tabs), ("cancella", wipe), ("avvisi", notices), ("muta", silent)):
         if PARTS and name not in PARTS:
             continue
         with browser(WHICH) as ctx:
@@ -168,6 +211,7 @@ with site() as (URL, OUT):
             page = ctx.new_page()
             bad = watch(page)
             fn(ctx, page, URL, OUT)
+            bad = [b for b in bad if name != "cancella" or "openrouter.ai" not in b]  # con una chiave la pagina cerca OpenRouter, che nei collaudi non si può chiamare
             ok(name == "versione" or not bad, f"nessun errore nella pagina {bad[:3]}")
         if name == "avvisi":
             phone(WHICH, IPHONE, iphone)

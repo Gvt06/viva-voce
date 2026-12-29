@@ -148,11 +148,12 @@ def real_packs() -> dict:
 
 
 def worker(app: Path) -> None:
-    """sw.js con l'impronta di ogni file: si aggiorna da solo quando ne cambia uno."""
+    """sw.js con l'impronta di ogni file e delle intestazioni: si aggiorna da solo quando ne cambia uno."""
     files = {f.relative_to(app).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()[:20] for f in sorted(app.rglob("*")) if f.is_file() and f.name != "sw.js"}
     files[""] = files.pop("index.html")
     core = [f"py/{n}" for n in RUNTIME]
-    (app / "sw.js").write_text((HERE / "sw.js").read_text("utf-8").replace("const FILES = {}, CORE = [];", f"const FILES = {json.dumps(files)}, CORE = {json.dumps(core)};"), "utf-8")
+    rules = hashlib.sha256((app.parent / "_headers").read_bytes()).hexdigest()[:8]
+    (app / "sw.js").write_text((HERE / "sw.js").read_text("utf-8").replace("const FILES = {}, CORE = [], RULES = '';", f"const FILES = {json.dumps(files)}, CORE = {json.dumps(core)}, RULES = '{rules}';"), "utf-8")
 
 
 def build(out: Path, packs: dict) -> Path:
@@ -166,9 +167,9 @@ def build(out: Path, packs: dict) -> Path:
     program(app)
     pages(app)
     extras(app, packs)
+    shutil.copyfile(HERE / "_headers", out / "_headers")
     worker(app)
     front(out)
-    shutil.copyfile(HERE / "_headers", out / "_headers")
     for f in out.rglob("*"):
         if f.is_file() and f.stat().st_size >= MAX:
             raise SystemExit(f"{f.relative_to(out)} supera i 25 MB di Cloudflare Pages.")

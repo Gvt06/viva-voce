@@ -2,10 +2,12 @@
 /* Il sito anche senza rete: pagine e librerie restano nel dispositivo, e i grafici arrivano dall'archivio del browser.
    Un file si usa solo se è quello previsto (impronta): due versioni del sito non si mescolano mai. */
 importScripts('db.js');
-const FILES = {}, CORE = [];  // li scrive costruisci.py. FILES: percorso → impronta ('' è la pagina). CORE: le librerie che servono sempre
+// li scrive costruisci.py. FILES: percorso → impronta ('' è la pagina). CORE: le librerie che servono sempre. RULES: l'impronta di _headers
+const FILES = {}, CORE = [], RULES = '';
 const HEAVY = /^(py|ort|voce|scritto)\//;  // si tengono quando servono la prima volta
 const HERE = new URL('./', location.href), STORE = 'vivavoce';
-const key = path => new URL(`${path}?${FILES[path]}`, HERE).href;
+// una copia tiene anche le intestazioni con cui è arrivata: se cambiano, i file si riprendono (non quelli pesanti)
+const key = path => new URL(`${path}?${FILES[path]}${HEAVY.test(path) ? '' : RULES}`, HERE).href;
 
 async function bring(path) {
   const r = await fetch(new URL(path, HERE), {cache: 'no-cache', credentials: 'omit'}), body = await r.clone().arrayBuffer();
