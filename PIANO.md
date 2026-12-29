@@ -87,8 +87,8 @@ Se finisce il piano, salva lo stato in PIANO.md. Alla fine un messaggio breve: c
 |---|---|---|
 | 1 | L'AI si collega davvero | fatta (28 dicembre): riuscita con l'account vero di Gaetano |
 | 2 | Tutto semplice | fatta (28 dicembre) |
-| 3 | Controlli, revisione, prova su GitHub | fatti i controlli e la revisione (29 dicembre); la suite completa e la prova su GitHub si fanno insieme a quelle della 4 |
-| 4 | Revisione di sicurezza di tutto il progetto | correzioni fatte (29 dicembre), gruppo per gruppo; restano la revisione di un agente che non le ha scritte, la suite completa e la prova su GitHub |
+| 3 | Controlli, revisione, prova su GitHub | fatti i controlli e la revisione (29 dicembre); la suite completa e la prova su GitHub sono insieme a quelle della 4 |
+| 4 | Revisione di sicurezza di tutto il progetto | fatta e riletta due volte da chi non l'ha scritta (29 dicembre); in corso la suite completa e la prova su GitHub |
 
 **Richieste vere alle AI in questo lavoro: 12 su 12, finite.** Non farne altre.
 
@@ -185,7 +185,7 @@ Che cosa lo faceva esitare, e com'è adesso:
 | Un sito aperto nello stesso browser | chiamare il programma su 127.0.0.1, anche cambiando il suo indirizzo in 127.0.0.1 (DNS rebinding); metterlo dentro una cornice; mandare un ritorno finto da OpenRouter | risposte solo a chi ha il codice della finestra e il token; `Host` e `Origin` controllati; niente cornici; il ritorno vale solo per un tentativo cominciato qui |
 | Un file caricato (PDF, Word, foto, CSV, Excel, link Google) | riempire memoria o disco, bloccare la lettura, mettere HTML nei nomi e nei testi | limiti su dimensioni, pagine, immagini e tabelle, decisi prima di leggere; ogni testo passa da `esc` prima di entrare nella pagina |
 | Un pacchetto `.vivavoce` o una copia di un compagno | uscire dalla cartella, sostituire dati, lasciare una materia a metà, scrivere campi inattesi | entra solo quello che è elencato per nome e tipo; si controlla tutto prima di scrivere; se qualcosa non va non cambia niente |
-| Un'altra persona sullo stesso PC o sulla stessa rete | aprire l'app di un altro account, leggere cartelle e chiavi | il programma ascolta solo su 127.0.0.1; la pagina si apre con un codice che vale una volta; cartella e chiavi leggibili solo dal proprietario; niente chiavi in copie, registri, righe di comando e segnalazioni |
+| Un'altra persona sullo stesso PC o sulla stessa rete | aprire l'app di un altro account, leggere cartelle e chiavi | il programma ascolta solo su 127.0.0.1; la pagina si apre con un codice che dura pochi secondi; cartella e chiavi leggibili solo dal proprietario; niente chiavi in copie, registri, righe di comando e segnalazioni |
 | Istruzioni nascoste in una slide, in una nota o in una risposta | cambiare il voto, far usare strumenti all'AI, far uscire dati | i testi arrivano all'AI come materiale, non come istruzioni; Claude Code parte senza strumenti o non parte; il voto resta vicino ai punteggi delle singole risposte |
 | Chi fornisce l'AI, o risponde al suo posto | mandare codice, risposte infinite o senza forma, link | la risposta è testo e basta: forma controllata (`Shape`), lunghezze e tempi massimi, niente HTML e niente link cliccabili |
 | Una libreria o un'azione di GitHub compromessa, un file sostituito alla fonte | entrare negli installatori, nel sito o nella voce scaricata | versioni e impronte fisse per librerie, azioni, voce e modelli; solo i job che pubblicano possono scrivere, e non eseguono niente di quello che si costruisce |
@@ -193,16 +193,16 @@ Che cosa lo faceva esitare, e com'è adesso:
 
 ### Tappa 4, com'è andata
 
-Ogni difetto è stato provato prima su una copia, con dati e chiavi finti, e corretto con un collaudo. Gli appunti con i dettagli stanno in un file locale, fuori da git.
+Tutto provato su copie, con dati e chiavi finti, e ogni modifica ha il suo collaudo. Due agenti che non hanno scritto le modifiche le hanno rilette due volte. Gli appunti stanno in un file locale, fuori da git.
 
 | Gruppo | Che cosa fa adesso | Dove |
 |---|---|---|
-| Finestra e programma | la finestra si apre con un codice che vale una volta; «è già aperto?» riconosce solo il proprio programma; le copie di riserva sono senza chiavi | `vv/browser.py`, `App.opens`, `Store.spare`, `vivavoce.py` |
-| File, pacchetti, copie | un solo modo di leggere zip e JSON, con limiti; una copia o un pacchetto entra tutto o niente | `unzip`, `read_json`, `put_all` in `vv/store.py`; `TYPES` in `vv/copia.py`; `vv/ingest.py` |
-| Istruzioni all'AI e voto | note, schede e risposte sono «materiale»; il voto segue i punteggi, con 6 punti di margine | `DATA_RULE`, `flat`, `voteRange` in `web/app.js`; `_flat` in `vv/server.py` |
-| Sito | «Cancella tutto»; ritorno da OpenRouter solo nella scheda che ci è andata; intestazioni nuove subito a tutti | `sito/ponte.js`, `sito/sw.js`, `sito/_headers` |
+| Finestra e programma | la finestra si apre con un codice che vale solo per quella pagina e per pochi secondi; «è già aperto?» riconosce solo il proprio programma; le copie di riserva sono senza chiavi | `vv/browser.py`, `App.opens`, `Store.spare`, `vivavoce.py` |
+| File, pacchetti, copie | un solo modo di leggere zip e JSON, con limiti che contano anche elementi e caratteri; una copia o un pacchetto entra tutto o niente | `unzip`, `read_json`, `put_all` in `vv/store.py`; `TYPES` in `vv/copia.py`; `vv/ingest.py` |
+| Istruzioni all'AI e voto | note, schede e risposte sono «materiale»; il voto segue i punteggi, con 6 punti di margine; un punteggio che manca non vale zero | `DATA_RULE`, `flat`, `voteRange` in `web/app.js`; `_flat` in `vv/server.py` |
+| Sito | «Cancella tutto», anche senza rete; ritorno da OpenRouter solo nella scheda che ci è andata; intestazioni nuove subito a tutti | `sito/ponte.js`, `sito/sw.js`, `sito/_headers` |
 | Scaricamenti e GitHub | voce del docente da indirizzi che non cambiano contenuto; librerie, azioni e Inno Setup a versione fissa; Python 3.14 negli installatori | `vv/voce.py`, `packaging/requirements.txt`, `.github/workflows/`, `tests/test_costruzione.py` |
-| Privacy | la pagina, il README e l'app dicono chi trascrive la voce, da dove si scarica e che cosa resta | `sito/ingresso/privacy/`, `README.md` |
+| Privacy | la pagina, il README e l'app dicono chi trascrive la voce, da dove si scarica, che cosa resta e che cosa c'è nel file per gli amici | `sito/ingresso/privacy/`, `README.md` |
 
 **Strumenti usati**, dalla fonte ufficiale, in una cartella temporanea, senza account e senza mandare fuori codice: `gitleaks` 8.30.1 (tutta la storia di git: nessuna chiave vera, solo quelle inventate dei collaudi), `bandit`, `pip-audit` (solo nomi e versioni delle librerie: nessuna falla nota in quelle dell'app), `zizmor` senza rete per i workflow. Nessuna skill nuova.
 
