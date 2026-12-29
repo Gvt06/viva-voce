@@ -30,9 +30,10 @@ TITLES_MAX = 20_000          # titoli o segnalibri di un file: un libro ne ha ce
 WORD_MAX, WORD_MARKS, WORD_PIECES, WORD_TEXT = 80_000_000, 3_000_000, 500_000, 10_000_000
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 # Involucri con del testo dentro: collegamenti, revisioni (aggiunto, spostato), campi, riquadri, le misure («5 cm») dei Word di una volta. python-docx vede solo i primi.
-WORD_WRAPS = {W + x for x in "hyperlink ins moveTo fldSimple sdt sdtContent smartTag customXml".split()}
+_WRAPS = "hyperlink ins moveTo fldSimple sdt sdtContent smartTag customXml".split()
+WORD_WRAPS = {W + x for x in _WRAPS}
 WORD_SIGNS = {W + "tab": "\t", W + "ptab": "\t", W + "br": "\n", W + "cr": "\n", W + "noBreakHyphen": "-"}
-WORD_COUNT = " + ".join(f"count(//w:{x})" for x in "p r tbl tr tc hyperlink ins moveTo fldSimple sdt smartTag customXml".split())
+WORD_COUNT = " + ".join(f"count(//w:{x})" for x in ["p", "r", "tbl", "tr", "tc", *_WRAPS])
 WORD_BIG = "Questo Word è troppo grande: dividilo in due, o esportalo in PDF."
 CAPTION_RE = re.compile(r"^\s*(fig\.?|figura|grafico|tabella|schema|immagine|tab\.)\s*\d*", re.I)
 
@@ -311,7 +312,7 @@ def _open_word(data: bytes):
 
 
 def _inside(el, *tags):
-    """Gli elementi di questi tipi, nell'ordine del documento, anche dentro gli involucri. Il sommario (docPartObj) resta fuori."""
+    """Gli elementi di questi tipi, nell'ordine del documento, anche dentro gli involucri. Sommario e copertina (docPartObj) restano fuori."""
     for x in el:
         if x.tag in tags:
             yield x
