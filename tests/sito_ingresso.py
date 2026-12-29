@@ -139,6 +139,7 @@ def phone():
         for n in ("privacy", "condizioni", "licenze"):
             p.click(f"footer [href='{n}/']")
             until(lambda: p.url == f"{home}{n}/", n)
+            p.wait_for_load_state()  # l'indirizzo cambia prima che ci sia la pagina
             ok(wide(p) <= 0 and p.is_visible("h1") and p.locator("footer nav a").count() == 4, f"{n}: niente esce dai bordi, e in fondo ci sono le altre pagine")
             for q in range(3):  # solo con la tastiera: ogni link si raggiunge e si vede dove si è
                 p.keyboard.press("Tab")
