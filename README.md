@@ -167,7 +167,7 @@ Quando esce una versione nuova, nella pagina delle materie compare una riga con 
 
 - **Avvio da sorgente:** `uv run vivavoce.py`. In alternativa usa i file «Avvia Viva voce», che scaricano da soli uv e Python.
 - **Collaudi:** `uv run tests/run_all.py`; per il sito aggiungi `--sito chromium`, `webkit` o `firefox`.
-- **Sito:** `python sito/costruisci.py` lo prepara in `dist-sito`, `python sito/servi.py` lo apre su questo computer.
+- **Sito:** `python sito/costruisci.py --prova` lo prepara in `dist-prova`, `python sito/servi.py dist-prova` lo apre su questo computer.
 - **Installatori:** si costruiscono con `.github/workflows/costruisci.yml` oppure con `packaging/costruisci-windows.ps1` e `packaging/costruisci-mac.sh`.
 
 Tutti i dettagli sono in `CLAUDE.md`.

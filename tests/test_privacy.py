@@ -1,0 +1,58 @@
+"""Le pagine legali: chi gestisce il sito è scritto in un punto solo, non si pubblicano con un campo vuoto, e dicono quello che fa il codice.
+Uso: python tests/test_privacy.py"""
+import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "sito")]
+import costruisci  # noqa: E402
+from vv import nome  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="vv-privacy-"))
+FIELDS = ("CONTATTO", "FORNITORE_MAIL", "DATA_LEGALE")
+FULL = {"CONTATTO": "prova@example.org", "FORNITORE_MAIL": "Posta <Finta> & C.", "DATA_LEGALE": "1 gennaio 2030"}
+FAILS = []
+
+
+def ok(c, m):
+    print(("  ok: " if c else "  FAIL: ") + m, flush=True)
+    if not c:
+        FAILS.append(m)
+
+
+def front(name, **values):
+    """Le pagine del sito fuori dall'app (percorso: testo), con questi dati al posto di quelli veri."""
+    was = {k: getattr(nome, k) for k in FIELDS}
+    for k in FIELDS:
+        setattr(nome, k, values.get(k, ""))
+    try:
+        costruisci.front(TMP / name)
+    finally:
+        for k, v in was.items():
+            setattr(nome, k, v)
+    return {f.relative_to(TMP / name).as_posix(): f.read_text("utf-8") for f in (TMP / name).rglob("*.html")}
+
+
+print("== chi gestisce il sito, in un punto solo")
+empty, full = front("vuoto"), front("pieno", **FULL)
+ok(not any("__VV" in t for t in [*empty.values(), *full.values()]), "nelle pagine non resta nessun segnaposto")
+
+print("== una pagina con un campo vuoto non si pubblica")
+code = "import sys; sys.path[:0] = ['.', 'sito']; from vv import nome; vars(nome).update({}); sys.argv[0] = 'sito/costruisci.py'; import runpy; runpy.run_path('sito/costruisci.py', run_name='__main__')"
+for left in (FIELDS, FIELDS[1:2]):
+    values = {k: "" if k in left else FULL[k] for k in FIELDS}
+    r = subprocess.run([sys.executable, "-c", code.replace("{}", repr(values)), str(TMP / "online"), "--senza-pacchi"], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    ok(r.returncode and all((k in r.stderr) == (k in left) for k in FIELDS) and not (TMP / "online").exists(), f"il comando che prepara il sito si ferma e dice che cosa manca: {', '.join(left)} {r.stderr[-200:] if not r.returncode else ''}")
+ok(set(nome.missing()) == {k for k in FIELDS if not getattr(nome, k)}, "«che cosa manca» guarda i dati veri")
+flow = (ROOT / ".github/workflows/costruisci.yml").read_text("utf-8")
+ok(re.search(r"\n  pubblica:.*?run: python3 vv/nome\.py\n.*?action-gh-release", flow, re.S), "nemmeno la Release: anche il programma contiene queste pagine")
+r = subprocess.run([sys.executable, "vv/nome.py"], cwd=ROOT, capture_output=True)
+ok(bool(r.returncode) == bool(nome.missing()), "e si ferma solo se manca qualcosa")
+
+print("\n" + ("TUTTO OK" if not FAILS else f"{len(FAILS)} FALLITI"))
+sys.exit(1 if FAILS else 0)

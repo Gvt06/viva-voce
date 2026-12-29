@@ -1,6 +1,7 @@
 """Costruisce il sito: pagine, programma e librerie in una cartella sola, pronta per Cloudflare Pages. Non pubblica niente.
 
-    python sito/costruisci.py [cartella] [--senza-pacchi]      di partenza dist-sito/
+    python sito/costruisci.py [cartella] [--senza-pacchi]      di partenza dist-sito/. Si ferma se alle pagine legali manca un dato (vv/nome.py)
+    python sito/costruisci.py --prova                          in dist-prova/, solo per provarlo: dove manca un dato si legge «da completare»
 
 Le librerie e i modelli della voce si scaricano una volta sola in build/sito, con impronte fisse, e non entrano nel repository.
 """
@@ -24,7 +25,7 @@ CACHE = REPO / "build" / "sito"
 MAX = 25 * 1024 * 1024  # il limite di Cloudflare Pages per un file
 sys.path[:0] = [str(REPO), str(HERE)]
 import pacchi  # noqa: E402
-from vv.nome import NOME  # noqa: E402
+from vv.nome import NOME, fill, missing  # noqa: E402
 from vv.novita import REPO as GITHUB, SITE as RELEASES  # noqa: E402
 
 PYODIDE = ("https://registry.npmjs.org/pyodide/-/pyodide-0.29.5.tgz", "6749b10ee515a1458ecea36d860c8ce2a48366e85b3f92d749ad1840e4aff181")
@@ -119,9 +120,9 @@ def pages(app: Path) -> None:
 def front(out: Path) -> None:
     """La pagina di ingresso (/), la privacy e le licenze. I pulsanti scaricano sempre l'ultima versione: il nome dei file non cambia (costruisci.yml)."""
     shutil.copytree(HERE / "ingresso", out, dirs_exist_ok=True)
-    words = {"__VV_NAME__": html.escape(NOME), "__VV_REPO__": f"https://github.com/{GITHUB}", "__VV_DOWNLOAD__": f"{RELEASES}latest/download/{NOME.replace(' ', '.')}."}
+    words = {"__VV_REPO__": f"https://github.com/{GITHUB}", "__VV_DOWNLOAD__": f"{RELEASES}latest/download/{NOME.replace(' ', '.')}."}
     for f in (out / "index.html", out / "privacy" / "index.html", out / "licenze" / "index.html"):
-        text = f.read_text("utf-8")
+        text = fill(f.read_text("utf-8"))
         for k, v in words.items():
             text = text.replace(k, v)
         f.write_bytes(text.encode("utf-8"))
@@ -177,7 +178,9 @@ def build(out: Path, packs: dict) -> Path:
 
 
 if __name__ == "__main__":
-    where = [a for a in sys.argv[1:] if not a.startswith("--")]
-    out = build(Path(where[0]) if where else REPO / "dist-sito", {} if "--senza-pacchi" in sys.argv else real_packs())
+    where, trial = [a for a in sys.argv[1:] if not a.startswith("--")], "--prova" in sys.argv
+    if missing() and not trial:
+        raise SystemExit("Il sito così non si pubblica: le pagine legali non sono complete. In vv/nome.py manca: " + ", ".join(missing()) + ".\nPer provarlo e basta: python sito/costruisci.py --prova")
+    out = build(Path(where[0]) if where else REPO / ("dist-prova" if trial else "dist-sito"), {} if "--senza-pacchi" in sys.argv else real_packs())
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
-    print(f"Sito pronto in {out} ({size / 1e6:.0f} MB). Per vederlo: python sito/servi.py")
+    print(f"Sito pronto in {out} ({size / 1e6:.0f} MB). {'È solo una prova. ' if trial else ''}Per vederlo: python sito/servi.py {out}")

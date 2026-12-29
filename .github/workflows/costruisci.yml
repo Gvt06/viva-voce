@@ -244,6 +244,8 @@ jobs:
       - name: Nome mostrato (vv/nome.py)
         shell: bash
         run: sed -n 's/^NOME = "\(.*\)"$/NOME=\1/p' vv/nome.py >> "$GITHUB_ENV"
+      - name: Pagine legali complete (stanno anche nel programma)
+        run: python3 vv/nome.py
       - id: v
         run: |
           echo "tag=v$(grep -oP '^VERSION = "\K[^"]+' vv/server.py)" >> "$GITHUB_OUTPUT"

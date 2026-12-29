@@ -1,7 +1,7 @@
 """La voce e la trascrizione vere del sito, in un browser vero: il docente legge sei frasi e Whisper le riscrive. Non fa parte dei collaudi
-automatici: usa i pacchetti veri (180 MB), già pronti in dist-sito.
+automatici: usa i pacchetti veri (180 MB), già pronti in dist-prova.
 
-    python sito/costruisci.py
+    python sito/costruisci.py --prova
     uv run --with "pymupdf<2" --with python-docx --with playwright==1.63.0 python tests/voce_vera.py [chromium|webkit|firefox] [sara|nicola]
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ def wrong(a: list[str], b: list[str]) -> int:
     return d[-1]
 
 
-srv = servi.serve(ROOT / "dist-sito")
+srv = servi.serve(ROOT / "dist-prova")
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 with browser(NAME) as ctx:
     page = ctx.new_page()
