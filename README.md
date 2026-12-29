@@ -2,6 +2,8 @@
 
 Simulatore d'esame orale. Carichi slide e sbobine, Viva voce ritaglia i grafici e ricava gli argomenti d'esame. Poi un docente AI ti interroga a voce: ti mostra i grafici e ti chiede di interpretarli, incalza sui punti mancanti e alla fine ti lascia il verbale di cosa ripassare; in modalità Esame, con almeno 4 risposte, anche una fascia di voto in trentesimi (per esempio 24-27).
 
+Puoi dare al docente le domande degli appelli veri: le fa per prime. Sotto ogni punto da sapere vedi la pagina e la frase delle tue slide da cui viene.
+
 Gira sul tuo computer, che conserva materie, progressi e voti. Per leggere il materiale e valutare le risposte, però, i testi e le immagini vanno all'AI che scegli: vedi «Cosa esce dal computer».
 
 C'è anche una versione che funziona nel browser, da telefono e computer, senza installare niente: vedi «Il sito». È pronta, ma non ancora online.
@@ -92,18 +94,16 @@ Su ogni argomento trovi anche «Spiegamelo con i grafici».
 
 ## Arrivi da Astra AI?
 
-Astra AI è un'app di studio molto apprezzata: 4,6 su 5, con circa 20.000 valutazioni sull'App Store italiano. Qui sotto ci sono alcuni limiti segnalati, ognuno con la sua fonte, e come funziona invece Viva voce.
+Astra AI è un'app di studio molto apprezzata: 4,6 su 5, con circa 20.000 valutazioni sull'App Store italiano. Due differenze che puoi controllare, con la fonte.
 
 | Con Astra AI | Con Viva voce |
 |---|---|
-| **Il costo.** Il piano Plus è a 24 € al mese o 119,99 € all'anno, i crediti in più da 15 a 52 € ([App Store](https://apps.apple.com/it/app/astra-ai-studio-esami/id6751030141)). | Gratis e open source, senza account e senza acquisti. Usi il piano Claude o ChatGPT che hai già, oppure un'AI gratuita. |
-| **Il limite che ti ferma prima dell'esame.** Un utente racconta che quello gratuito è finito il giorno prima di un test ([App Store USA](https://apps.apple.com/us/app/astra-ai-study-exam-prep/id6751030141)); un altro, abbonato, che il limite del mese si scopre solo quando è finito ([App Store](https://apps.apple.com/it/app/astra-ai-studio-esami/id6751030141)). | Viva voce non mette limiti. Quelli delle AI gratuite li leggi prima di collegarle. Se un'AI finisce le richieste e ne hai collegata un'altra, l'interrogazione continua con quella, dallo stesso punto. |
+| **Il costo.** Il piano Plus è a 24 € al mese o 119,99 € all'anno, i crediti in più da 15 a 52 € ([App Store](https://apps.apple.com/it/app/astra-ai-studio-esami/id6751030141)). | Gratis e open source, senza acquisti. Usi il piano Claude o ChatGPT che hai già, oppure un'AI gratuita, che basta per circa quattro interrogazioni brevi al giorno. |
 | **La voce si paga.** Secondo il [sito di Astra](https://astra-ai.co/it/) la modalità vocale fa parte del piano Plus. | L'interrogazione a voce è gratis per tutti: il docente parla, tu rispondi a voce, e alla fine hai il verbale e, in Esame, una fascia di voto in trentesimi. |
-| **Domande troppo facili o fuori programma.** È un rischio segnalato da una [recensione](https://aiera.blog/astra-ai/). | Puoi dare al docente le domande degli appelli veri: le fa per prime. Sotto ogni punto da sapere vedi la pagina e la frase delle tue slide da cui viene. |
 
 Anche in Viva voce risponde un'AI, e può sbagliare: i punti importanti controllali sulle slide. Il programma funziona su Windows e Mac; per il telefono c'è il sito, non ancora online.
 
-Prezzi, valutazioni e recensioni sono stati letti il 25 dicembre 2026 e possono cambiare. Viva voce non ha legami con Astra AI.
+Prezzi e valutazioni sono stati letti il 29 dicembre 2026 e possono cambiare. Viva voce non ha legami con Astra AI.
 
 ## La voce del docente
 

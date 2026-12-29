@@ -50,6 +50,9 @@ ok(set(full) == {"index.html", "404.html", *(f"{x}index.html" for x in links)} a
    "in fondo a ogni pagina: chi gestisce il sito, Privacy, Condizioni d'uso, Codice e licenze")
 ok(all(f"Versione {nome.VERSIONE_LEGALE}, del 1 gennaio 2030." in full[f"{x}index.html"] for x in links[:2]), "Privacy e Condizioni dicono la loro versione")
 
+said = (ROOT / "SECURITY.md").read_text("utf-8")
+ok("Report a vulnerability" in said and "CONTATTO" not in said and (nome.CONTATTO in said), "SECURITY.md dice come segnalare una falla, con lo stesso indirizzo di vv/nome.py")
+
 print("== una pagina con un campo vuoto non si pubblica")
 code = "import sys; sys.path[:0] = ['.', 'sito']; from vv import nome; vars(nome).update({}); sys.argv[0] = 'sito/costruisci.py'; import runpy; runpy.run_path('sito/costruisci.py', run_name='__main__')"
 for left in (FIELDS, FIELDS[1:2]):

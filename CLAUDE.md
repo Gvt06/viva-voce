@@ -137,7 +137,7 @@ Versione pubblicata: **1.7.0**. Pronta sul ramo `lavoro-in-corso`, da provare: 1
 
 1. Aggiorna `VERSION` e `NOVITA` (una frase per gli studenti: cosa cambia) in `vv/server.py`.
 2. Fai commit e push su `main`.
-3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`. La descrizione prende dal README la sezione «Arrivi da Astra AI?»: prezzi e recensioni lì hanno una data, ricontrollali quando la cambi.
+3. Il workflow collauda, costruisce, prova e pubblica la Release `vX.Y.Z`, con `Viva voce Setup.exe` e i `.dmg`. La descrizione prende dal README la sezione «Arrivi da Astra AI?»: solo fatti con una fonte ufficiale, senza recensioni; prezzi e valutazioni hanno una data, ricontrollali quando la cambi.
 
 A ogni push su `main` la Release della versione corrente viene aggiornata. Un nuovo push annulla le costruzioni ancora in corso sullo stesso ramo. Avviato a mano su un altro ramo («Run workflow») il workflow collauda e costruisce senza pubblicare.
 
