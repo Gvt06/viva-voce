@@ -49,9 +49,9 @@ PAGED = ("pdf", "immagini")  # materiali divisi in pagine, con figure per pagina
 HOPELESS = ("cancelled", "invalid_json", "too_large", "refused", "no_vision")  # l'ha fermata lo studente, o dipende dal file: da sola rifarebbe lo stesso errore
 PACK_FORMAT = "vivavoce-pacchetto"  # file .vivavoce: una materia pronta da condividere
 PACK_MAX, PACK_TEXT = 600_000_000, 30_000_000  # byte, una volta aperto: tutto il pacchetto, e i suoi testi
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 # Una riga in parole semplici: finisce nella Release, e chi ha la versione di prima la legge nell'avviso (vv/novita.py)
-NOVITA = "è molto più semplice: una cosa per volta, e dopo ogni passo riparte da sola"
+NOVITA = "dice subito che il docente è un'AI, e ha le pagine Privacy e Condizioni d'uso, che si aprono anche senza internet"
 
 
 def open_url(url: str, private: bool = False) -> bool:

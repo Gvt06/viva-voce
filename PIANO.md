@@ -1,4 +1,27 @@
-# Piano: versione 1.8.0, tutto semplice
+# Piano: versione 1.8.1, pagine legali e avvisi sull'AI
+
+La 1.8.0 è pubblicata (29 dicembre). Questo lavoro sta sul ramo `lavoro-in-corso`. **Non toccare `main`, non pubblicare la Release, non mettere online il sito**: serve un sì nuovo di Gaetano. Il push del solo ramo di lavoro, a collaudi verdi, è autorizzato.
+
+| Tappa | Che cosa | Stato |
+|---|---|---|
+| 1 | Chi gestisce il sito, in un punto solo (`vv/nome.py`) | fatta |
+| 2 | Privacy e Condizioni d'uso nel sito | fatta |
+| 3 | Si capisce subito che è un'AI | fatta |
+| 4 | Verbale copiato, materia esportata, voci d'esempio | fatta |
+| 5 | Caricamento, età, aiuto; le pagine anche nel programma | fatta |
+| 6 | «Arrivi da Astra AI?» solo con fatti verificabili; `SECURITY.md` | fatta |
+| 7 | Un collaudo tiene d'accordo Privacy e codice | fatta |
+| 8 | Suite completa, schermate, rilettura di un agente, prova su GitHub | in corso |
+
+**Da vedere con Gaetano**
+
+1. In `vv/nome.py` mancano `CONTATTO`, `FORNITORE_MAIL` e `DATA_LEGALE`. Con l'indirizzo va aggiunta anche la riga «Per e-mail» in `SECURITY.md` (lo ricorda `tests/test_privacy.py`).
+2. Su GitHub va accesa «Private vulnerability reporting», se no il pulsante «Report a vulnerability» non c'è.
+3. Dove Privacy e codice non dicono la stessa cosa (il testo non è stato toccato):
+   - La tabella dice che Groq, per la trascrizione nel sito, riceve «La registrazione della tua risposta». Riceve anche l'ultima domanda del docente, fino a 400 caratteri (`wordsOf` in `web/app.js`, `_listen` in `vv/gratuite.py`).
+   - Con «Collega Claude» il programma scarica l'installatore da `claude.ai` (`vv/ai.py`): la riga dei download non nomina Anthropic.
+
+# Versione 1.8.0 (pubblicata il 29 dicembre): tutto semplice
 
 Sul ramo `lavoro-in-corso`. Lo storico delle versioni passate è in `docs/STORICO.md`.
 Per riprendere: leggi la tabella delle tappe, poi la sezione della prima tappa non fatta.

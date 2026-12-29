@@ -2,7 +2,16 @@
 
 Qui c'è tutto quello che non serve più tutti i giorni: le versioni passate, le idee tenute e scartate, le verifiche fatte. Le regole valide sono in `CLAUDE.md`; il lavoro in corso in `PIANO.md`.
 
-## Versione 1.8.0 (27 dicembre 2026, da provare)
+## Versione 1.8.1 (29 dicembre 2026, da pubblicare)
+
+- Pagine Privacy e Condizioni d'uso. Chi gestisce il sito, l'indirizzo e la data stanno solo in `vv/nome.py`: finché ne manca uno il sito e la Release non si pubblicano.
+- Le stesse pagine si aprono dal programma, senza internet: «Aiuto» e «I tuoi dati». Quando cambia la loro versione, l'app lo dice una volta con una riga.
+- «Il docente è un'AI e può sbagliare.» accanto a ogni pulsante da cui parte un'interrogazione; «Docente AI» durante; «Voto dato da un'AI: è indicativo.» nel verbale; «Scritta da un'AI.» nella spiegazione. Lo dicono anche il verbale copiato, la materia esportata (`generatoConAI` in `pacchetto.json`: 1.5.0, 1.6.1, 1.7.0 e 1.8.0 la aprono come prima) e le voci d'esempio (etichetta ID3, suono identico).
+- Che cosa si può caricare, dove si carica; l'età, dove si collega l'AI; a chi mandare una segnalazione.
+- Confronto con Astra AI: solo costo e voce, con la fonte ufficiale letta il 29 dicembre. Tolte le recensioni singole.
+- `tests/test_privacy.py`: se il codice contatta un servizio che la Privacy non nomina, il collaudo si ferma.
+
+## Versione 1.8.0 (pubblicata il 29 dicembre 2026)
 
 - Il nome mostrato sta solo in `vv/nome.py`: pagina, testi, installatori, Release. Cartella dei dati, pacchetti, nome del programma e codici degli installatori non lo seguono: se cambia, l'aggiornamento si installa sopra e materie e progressi restano (`test_nome.py` prova con un nome diverso).
 - «Segnala un problema», nel menu e accanto agli errori (`vv/segnala.py`). Tutto il testo si vede prima, poi «Copia» o «Salva file». Collaudato con chiavi finte di ogni AI, percorsi di Windows e Mac, cognomi nelle cartelle ed e-mail dell'account.
