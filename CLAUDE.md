@@ -22,6 +22,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - `tests/e2e_coda.py` controlla quello che aspetta il suo turno: file ed elenchi di materie diverse, «Annulla», «Ferma», la materia eliminata a metà.
   - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
   - `tests/finestra_vera.py` apre davvero Chrome e Safari: gira solo sul Mac di GitHub.
+  - Ogni giro lascia cartelle `vv-…` nella cartella temporanea, fino a un gigabyte: `run_all.py` toglie quelle più vecchie di due giorni.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC. Il programma apre la sua pagina solo con il codice giusto: nei collaudi l'indirizzo lo dà `isola.door(url)`.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.

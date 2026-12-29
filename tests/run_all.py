@@ -11,6 +11,7 @@
     uv run tests/run_all.py --breve    # solo esito ed errori; tutto il resto nel registro, di cui stampa il percorso
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,9 @@ import isola  # noqa: F401  (prima di tutto: niente Codex vero, vale anche per i
 
 HERE = Path(__file__).resolve().parent
 work = Path(tempfile.mkdtemp(prefix="vv-tests-"))
+for old in work.parent.glob("vv-*"):  # ogni giro ne lascia fino a un gigabyte: quelle di due giorni fa non servono più
+    if old.is_dir() and time.time() - old.stat().st_mtime > 2 * 86400:
+        shutil.rmtree(old, ignore_errors=True)
 samples, shots = work / "samples", work / "screenshot"
 steps = [("PDF e immagini di prova", ["make_samples.py", samples]),
          ("motore + Claude Code finto", ["test_backend.py", samples]),
