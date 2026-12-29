@@ -20,6 +20,8 @@ def ok(c, m):
 
 
 print("== GitHub")
+split = [x.strip() for t in FLOWS.values() for x in t.splitlines() if re.match(r"\s*(?:- )?(?:run|name|if): +(?![\"'|>{\[])[^#]*: ", x)]
+ok(not split, f"a value with «: » inside is written in quotes, or GitHub refuses the whole file {split[:3]}")
 uses = [(n, u.strip()) for n, text in FLOWS.items() for u in re.findall(r"uses: (.+)", text)]
 loose = [u for u in uses if not PINNED.fullmatch(u[1])]
 ok(len(uses) > 20 and not loose, f"every action is fixed to one commit, with its version next to it {loose[:3]}")
