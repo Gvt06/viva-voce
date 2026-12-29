@@ -437,16 +437,16 @@ def _xlsx_rows(z: zipfile.ZipFile) -> list[list[str]]:
         ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
         shared = []
         if "xl/sharedStrings.xml" in names:
-            for si in _xml(z, "xl/sharedStrings.xml").iter(ns + "si"):
+            for si in _xml(z, "xl/sharedStrings.xml").findall(ns + "si"):
                 shared.append("".join(t.text or "" for t in si.iter(ns + "t"))[:CELL_MAX])
         sheets = sorted((n for n in names if re.match(r"^xl/worksheets/sheet\d+\.xml$", n)), key=lambda n: int(re.findall(r"\d+", n)[-1]))
         if not sheets:
             raise ValueError("Nel file Excel non trovo fogli: salvalo di nuovo come .xlsx.")
         rows, total = [], 0
         for sh in sheets:
-            for row in _xml(z, sh).iter(ns + "row"):
+            for row in _xml(z, sh).findall(f"{ns}sheetData/{ns}row"):
                 cells = []
-                for c in row.iter(ns + "c"):
+                for c in row.findall(ns + "c"):
                     t, v = c.get("t"), c.find(ns + "v")
                     if t == "s" and v is not None and (v.text or "").isdigit() and int(v.text) < len(shared):
                         cells.append(shared[int(v.text)])

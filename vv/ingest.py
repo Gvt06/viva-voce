@@ -13,6 +13,7 @@ import io
 import re
 import zipfile
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 
 from .store import unzip
@@ -24,8 +25,9 @@ except ImportError:  # pragma: no cover
 
 SIDE_MAX = 5000              # punti: il lato più lungo di un grafico salvato
 PIXELS_MAX = 120_000_000     # punti di un'immagine: le foto dei telefoni ne hanno fino a 100 milioni o poco più
-# Un Word una volta aperto: byte di XML, elementi e attributi, pezzi di testo e celle, caratteri. Mille pagine ne hanno meno; pochi KB compressi, anche cento volte tanto.
-WORD_MAX, WORD_MARKS, WORD_PIECES, WORD_TEXT = 80_000_000, 5_000_000, 500_000, 10_000_000
+TITLES_MAX = 20_000          # titoli o segnalibri di un file: un libro ne ha centinaia
+# Un Word una volta aperto: byte di XML, elementi e attributi, pezzi di testo e celle, caratteri. Quattrocento pagine con ogni parola in un pezzo suo ci stanno.
+WORD_MAX, WORD_MARKS, WORD_PIECES, WORD_TEXT = 80_000_000, 3_000_000, 500_000, 10_000_000
 WORD_BIG = "Questo Word è troppo grande: dividilo in due, o esportalo in PDF."
 CAPTION_RE = re.compile(r"^\s*(fig\.?|figura|grafico|tabella|schema|immagine|tab\.)\s*\d*", re.I)
 
@@ -260,19 +262,19 @@ def read_pdf(data: bytes, fig_dir: Path, prefix: str) -> Extracted:
 
 def _pdf_marks(doc) -> list:
     try:
-        return [(lv, t, p) for lv, t, p in doc.get_toc() if p > 0]
+        return [(lv, t, p) for lv, t, p in doc.get_toc() if p > 0][:TITLES_MAX]
     except Exception:  # segnalibri rovinati: il PDF si legge lo stesso
         return []
 
 
 def _docx_marks(d) -> list:
     # gli stili si leggono una volta sola: «p.style» li ricerca da capo a ogni paragrafo, un terzo di secondo per 50 pagine
-    level = {s.style_id: int(m[1]) for s in d.styles if s.style_id and (m := re.match(r"(?:heading|titolo)\s*(\d)", s.name or "", re.I))}
-    return [(level[p._p.style], t, 1) for p in d.paragraphs if p._p.style in level and (t := clean(p.text))]
+    level = {s.styleId: int(m[1]) for s in d.styles.element.xpath("w:style") if s.styleId and (m := re.match(r"(?:heading|titolo)\s*(\d)", s.name_val or "", re.I))}
+    return list(islice(((level[p._p.style], t, 1) for p in d.paragraphs if p._p.style in level and (t := clean(p.text))), TITLES_MAX))
 
 
 def _md_marks(text: str) -> list:
-    return [(len(m[1]), m[0], 1) for m in re.finditer(r"^(#{1,6}) .+$", text, re.M)]
+    return [(len(m[1]), m[0], 1) for m in islice(re.finditer(r"^(#{1,6}) .+$", text, re.M), TITLES_MAX)]
 
 
 def read_marks(ext: str, data: bytes) -> list:
@@ -299,7 +301,7 @@ def _open_word(data: bytes):
                 raise ValueError(WORD_BIG)
             w.writestr(name, raw)
     d = docx.Document(out)
-    if d.element.xpath("count(//w:p) + count(//w:r) + count(//w:tc)") > WORD_PIECES:
+    if d.element.xpath("count(//w:p) + count(//w:r) + count(//w:hyperlink) + count(//w:tbl) + count(//w:tr) + count(//w:tc)") > WORD_PIECES:
         raise ValueError(WORD_BIG)
     return d
 
