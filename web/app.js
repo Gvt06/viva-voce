@@ -86,15 +86,18 @@ async function api(method, path, body, raw, keepalive, key) {  // key: solo nel 
 }
 const closed = (title, text) => { clearInterval(beat); document.body.innerHTML = `<div class="closed"><h1>${title}</h1><p>${text}</p></div>`; };
 async function loadState(dataOnly) {
-  await Promise.allSettled([...qs.values()]);  // prima finiscono i salvataggi in corso: altrimenti rileggerei la versione di prima
-  const st = await api('GET', '/api/state');
+  let st, n; saves++;  // una lettura partita prima di questa si rifà: arriverebbe con dati più vecchi
+  do {
+    await Promise.allSettled([...qs.values()]);  // prima finiscono i salvataggi in corso: altrimenti rileggerei la versione di prima
+    n = saves; st = await api('GET', '/api/state');
+  } while (n !== saves);  // mentre leggevo ne è partito un altro: quello che ho letto non lo contiene
   for (const c of ['subjects', 'materials', 'topics', 'figures', 'sessions']) S[c] = new Map((st[c] || []).map(o => [o.id, o]));
   S.sections = st.sections || {}; S.places = st.places || {};  // le lezioni di ogni materia e il posto di ogni scheda
   // durante un'analisi ricarico solo i dati: l'interrogazione e le impostazioni appena cambiate restano quelle della pagina
   if (dataOnly) return;
   S.current = st.current || null;
   S.running = st.job || null;  // un'analisi partita prima di ricaricare la pagina: la si segue di nuovo (followRunning)
-  S.settings = {...DEF, ...st.settings};
+  S.settings = {...DEF, ...st.settings, ...setPend};
   S.home = st.home || ''; S.version = st.version || '';
   S.loaded = true;
 }
@@ -326,8 +329,10 @@ function saveFile(name, blob) {
 }
 
 /* ================================================================ archivio */
-const qs = new Map();
-const chain = (k, fn) => { const p = (qs.get(k) || Promise.resolve()).catch(() => {}).then(fn); qs.set(k, p); return p; };
+const qs = new Map();  // l'ultimo salvataggio di ogni cosa
+let saves = 0;  // quanti ne sono partiti: serve a loadState
+const track = (k, p) => { saves++; qs.set(k, p); return p; };
+const chain = (k, fn) => track(k, (qs.get(k) || Promise.resolve()).catch(() => {}).then(fn));
 async function put(c, o) {
   S[c].set(o.id, o); schedule();
   try { await chain(c + '/' + o.id, () => api('PUT', `/api/doc/${c}/${encodeURIComponent(o.id)}`, o)); return true; }
@@ -362,7 +367,7 @@ function saveSettings(patch, now) {
 function flushSettings() {  // keepalive: arriva anche se la pagina si chiude subito dopo
   clearTimeout(setT); const p = setPend; setPend = {};
   if (!Object.keys(p).length) return Promise.resolve();
-  return api('PUT', '/api/settings', p, false, true).catch(e => note('Impostazioni non salvate: ' + e.message, true));
+  return track('settings', api('PUT', '/api/settings', p, false, true).catch(e => note('Impostazioni non salvate: ' + e.message, true)));
 }
 function saveCurrent() {
   const s = S.sess; if (!s) return;
@@ -872,7 +877,6 @@ function dictFail() {
   try { rec?.abort(); } catch {}
   note(`La dettatura${IS_EDGE ? ' di Edge' : ''} non sta trascrivendo. `
     + (IS_EDGE ? `Installa Google Chrome e riapri ${NAME}: lo userà da solo, ` : 'Riprova tra poco, ') + OS_DICTATION, true);
-  $('#ans').focus();
 }
 function dictWatch() {
   const t0 = performance.now(), blind = SITE && PHONE;  // sul telefono non c'è il livello: si guarda quello che dice la dettatura
@@ -1676,6 +1680,7 @@ async function profTurn() {
     saveCurrent();
     if (s.spoke !== say && S.view === 'session') speak(say, false, 'session');  // uscito? al ritorno «Ripeti la domanda»
     if (data?.fine === true || tooLong(s)) { finish(); return; }
+    if (onTop()) return;  // chi guarda un menu o una finestra ci resta
     if (canMic() && !$('#ss-me').classList.contains('typing')) $('#mic').focus({preventScroll: narrow()}); else if (window.matchMedia('(pointer:fine)').matches) $('#ans').focus();
   } catch (e) {
     if (S.sess !== s || e?.code === 'cancelled') return;
@@ -2731,8 +2736,8 @@ function renderAll() {
 /* «Indietro» del telefono o del browser chiude quello che sta sopra a tutto, o torna alla schermata prima come il pulsante «←»: si esce solo dalle materie.
    Ogni passo avanti lascia un segno nella cronologia del browser ({d: a che profondità}). Quelli rimasti dopo un «Chiudi» si saltano. */
 let mark = history.state?.d ?? 0;
-const deep = () => ({home: S.adding && S.subjects.size ? 1 : 0, subject: S.pane ? 2 : 1, history: 1}[S.view] ?? 2)
-  + ['#modal', '#tell', '#alert', '#lightbox'].filter(q => !$(q).hidden).length + (S.set && inSettings() ? 1 : 0) + ($('details.more[open]') ? 1 : 0);
+const onTop = () => ['#modal', '#tell', '#alert', '#lightbox'].filter(q => !$(q).hidden).length + ($('details.more[open]') ? 1 : 0);  // finestre e menu aperti
+const deep = () => ({home: S.adding && S.subjects.size ? 1 : 0, subject: S.pane ? 2 : 1, history: 1}[S.view] ?? 2) + onTop() + (S.set && inSettings() ? 1 : 0);
 function trail() { try { while (mark < deep()) { history.pushState({d: mark + 1}, ''); mark++; } } catch {} }  // Safari ne accetta cento ogni 30 secondi: oltre, si fa senza
 /* Chiude quello che sta sopra a tutto. Lo fa anche Esc; «indietro» da una riga delle Impostazioni torna all'elenco. */
 function shut(back) {
@@ -3292,7 +3297,7 @@ function showFig(fid) {
 function setTyping(on) {
   $('#ss-me').classList.toggle('typing', on);
   const b = $('#ss-type'); b.textContent = on ? 'Usa il microfono' : 'Scrivi invece';
-  ansHint(); if (on && S.view === 'session') $('#ans').focus();
+  ansHint(); if (on && S.view === 'session' && !onTop()) $('#ans').focus();
 }
 function ansHint() { $('#ans').placeholder = $('#ss-me').classList.contains('typing') ? 'Scrivi qui la risposta.' : 'Qui compare quello che dici.' + (S.settings.autoSend ? '' : ' Puoi correggerlo prima di inviare.'); }
 function updSession() {

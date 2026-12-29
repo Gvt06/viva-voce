@@ -255,6 +255,18 @@ try:
         page.wait_for_selector("#send:not([disabled])", timeout=15000)
         ok(page.is_visible("#v-session") and page.is_hidden("#modal"), "trovata, l'interrogazione comincia da sola")
 
+        print("== la domanda arriva mentre guardo altro")
+        DELAY.write_text("3")
+        for what, look, box in (("il Menu", lambda: page.click("#menu > summary"), "#menu[open]"), ("una finestra", lambda: ui.menu(page, "settings"), "#modal")):
+            page.evaluate("document.querySelector('#ans').value = 'Una risposta di prova'; document.querySelector('#send').click()")
+            look()
+            waited = page.is_disabled("#send")
+            page.wait_for_selector("#send:not([disabled])", timeout=15000)
+            page.wait_for_timeout(300)
+            ok(waited and page.evaluate("q => !!document.activeElement.closest(q)", box), f"{what} resta com'è, con il cursore dentro")
+            page.keyboard.press("Escape")
+        DELAY.write_text("0")
+
         print("== modifiche non salvate")
         reopen("s"); ui.pane(page, "real")
         page.click("[data-act=realEdit]")

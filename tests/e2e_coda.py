@@ -173,6 +173,30 @@ def lists(page):
     DELAY.write_text("0")
 
 
+def late(page):
+    print("== la pagina rilegge i dati mentre si salva: quello che si scrive resta")
+    held = []
+    hold = lambda r: r.continue_() if held else held.append((r, r.fetch()))  # noqa: E731  (letti adesso, consegnati dopo)
+    empty(page, "Embriologia")
+    page.set_input_files(f"{STEP} #h-files", save("Foglietti.txt", good(9)))
+    page.wait_for_selector(f"{STEP}[data-step=prep]")
+    page.route("**/api/state", hold)
+    while not held:
+        page.wait_for_timeout(100)
+    empty(page, "Endocrinologia")
+    typed(page, "Barocettori")
+    ui.settings(page, "mic"); page.uncheck("#st-auto"); page.keyboard.press("Escape"); page.keyboard.press("Escape")
+    held[0][0].fulfill(response=held[0][1])
+    page.wait_for_timeout(500)
+    ok("Endocrinologia" in page.inner_text("#v-subject"), "la materia nuova resta sullo schermo")
+    ui.settings(page, "mic")
+    ok(not page.is_checked("#st-auto"), "e anche l'impostazione appena cambiata")
+    page.keyboard.press("Escape"); page.keyboard.press("Escape")
+    page.unroute("**/api/state")
+    until(lambda: tops("Endocrinologia"), "l'elenco parte da solo", 15)
+    ok(True, "e l'elenco scritto intanto parte da solo")
+
+
 def writing(page):
     print("== la copia è pronta mentre si scrive: quello che si scrive resta")
     hold = []
@@ -222,7 +246,7 @@ try:
         page.on("pageerror", lambda e: errs.append(str(e)))
         page.goto(isola.door(URL))
         ui.chip(page, "AI:", 30000)
-        for part in (files, lists, writing, reader):
+        for part in (files, lists, late, writing, reader):
             try:
                 part(page)
             except Exception as e:  # noqa: BLE001  (un punto fermo non nasconde gli altri)
