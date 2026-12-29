@@ -27,12 +27,18 @@ from pathlib import Path
 
 from . import attesa, azure, browser, copia, domande, edge, edge_mac, ingest, lezioni, novita, segnala
 from .ai import TURN, AIError, Router, model_ok, parse_json, pause
-from .nome import NOME
+from .nome import CONTATTO, NOME, VERSIONE_LEGALE, fill
 from .store import COLLS, Store, atomic_write, read_json, remove, unzip, utf8
 from .voce import Voce
 
 # Nell'eseguibile (PyInstaller) i file dell'interfaccia stanno nella cartella interna del pacchetto.
 WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "web"
+# Le pagine legali sono quelle del sito: gli stessi file, che qui si aprono anche senza internet. I loro indirizzi sono relativi, uguali nei due posti.
+SITO = WEB.parent / "sito"
+LEGAL_CSP = {"Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
+LEGAL = {"/ingresso.css": (SITO / "ingresso" / "ingresso.css", "text/css; charset=utf-8"), "/app/icona-192.png": (SITO / "icone" / "icona-192.png", "image/png"),
+         "/app/font/bricolage-800.woff2": (WEB / "font" / "bricolage-800.woff2", "font/woff2"), "/app/font/OFL.txt": (WEB / "font" / "OFL.txt", "text/plain; charset=utf-8"),
+         "/licenze/testi/AGPL-3.0.txt": (WEB.parent / "LICENSE", "text/plain; charset=utf-8")}
 FIG_RE = re.compile(r"[A-Za-z0-9_.-]{1,120}\.png")
 CODE_S = 30  # secondi: un indirizzo di browser.address() vale questo tempo dal primo uso (un browser può chiederlo due volte)
 MAX_UPLOAD = 300 * 1024 * 1024
@@ -62,6 +68,15 @@ def open_url(url: str, private: bool = False) -> bool:
 def _page(name: str, token: str = "") -> bytes:
     """Una pagina di web/ con il nome mostrato e il codice di accesso al loro posto."""
     return (WEB / name).read_text("utf-8").replace("__VV_NAME__", html.escape(NOME)).replace("__VV_TOKEN__", token).encode("utf-8")
+
+
+def legal(path: str) -> tuple[bytes, str] | None:
+    """Privacy, Condizioni d'uso, Codice e licenze, e i file che usano. Il programma non ha una pagina iniziale: quel collegamento si toglie."""
+    if path in ("/privacy/", "/condizioni/", "/licenze/"):
+        text = fill((SITO / "ingresso" / path.strip("/") / "index.html").read_text("utf-8")).replace("__VV_REPO__", f"https://github.com/{novita.REPO}")
+        return text.replace('<a href="../">Pagina iniziale</a>', "").replace(' href="../"', "").encode("utf-8"), "text/html; charset=utf-8"
+    f, ctype = LEGAL.get(path) or (SITO / "ingresso" / path[1:] if re.fullmatch(r"/licenze/testi/[A-Za-z0-9.-]{1,40}\.txt", path) else None, "text/plain; charset=utf-8")
+    return (f.read_bytes(), ctype) if f and f.is_file() else None
 
 
 def rid(prefix: str) -> str:
@@ -271,7 +286,7 @@ class App:
                         segnala.crash("lezioni")
             now = {**self.store.snapshot(), **self.arrange()}  # insieme: ogni scheda ha il suo posto
         job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)
-        return {**now, "version": VERSION, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
+        return {**now, "version": VERSION, "legal": VERSIONE_LEGALE, "contact": CONTATTO, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
 
     def problem(self, said: str, page: dict) -> str:
         """Il testo di «Segnala un problema». Qui non si chiede niente alle AI e non si manda niente a nessuno."""
@@ -1319,6 +1334,8 @@ def make_handler(app: App):
                 return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
             if path in ("/font/bricolage-500.woff2", "/font/bricolage-800.woff2"):
                 return self._send(200, (WEB / path[1:]).read_bytes(), "font/woff2", {"Cache-Control": "max-age=86400"})
+            if found := legal(path):
+                return self._send(200, *found, LEGAL_CSP)
             if path.startswith("/figure/"):
                 f = app.fig_file({"file": path.rsplit("/", 1)[-1]})
                 if f and f.exists():
@@ -1406,12 +1423,14 @@ def make_handler(app: App):
                 patch = self._jbody() or {}
                 allowed = {"tts", "voice", "rate", "autoSend", "tier", "provider", "geminiKey", "geminiModel", "geminiQuickModel",
                            "claudeModel", "claudeQuickModel", "onboarded", "groqKey", "openrouterKey",
-                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates", "voiceTold"}  # mai percorsi di programmi dal client
+                           "chatgptModel", "chatgptQuickModel", "micChecked", "hideDays", "kVoice", "azureKey", "azureRegion", "claudeAuth", "edgeGet", "openrouterMore", "updates", "voiceTold", "legalSeen"}  # mai percorsi di programmi dal client
                 for k in ("geminiKey", "groqKey", "openrouterKey", "azureKey"):  # una chiave è una sola riga di testo stampabile
                     v = patch.get(k)
                     if v is not None and (not isinstance(v, str) or len(v) > 300 or not v.strip().isprintable() or not v.isascii()):
                         return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
                 if patch.get("edgeGet") not in (None, "", "no") or not all(isinstance(patch.get(k), (bool, type(None))) for k in ("openrouterMore", "updates")):
+                    return self._err(400, "Scelta non valida.")
+                if type(patch.get("legalSeen", 0)) is not int:
                     return self._err(400, "Scelta non valida.")
                 if patch.get("claudeAuth") not in (None, "", "piano", "chiave") or not all(patch.get(k) in (None, "") or model_ok(patch[k]) for k in ("claudeModel", "claudeQuickModel")):
                     return self._err(400, "Scelta non valida.")

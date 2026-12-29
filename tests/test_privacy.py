@@ -62,5 +62,13 @@ ok(re.search(r"\n  pubblica:.*?run: python3 vv/nome\.py\n.*?action-gh-release", 
 r = subprocess.run([sys.executable, "vv/nome.py"], cwd=ROOT, capture_output=True)
 ok(bool(r.returncode) == bool(nome.missing()), "e si ferma solo se manca qualcosa")
 
+print("== nel programma le stesse pagine, dagli stessi file")
+from vv import server  # noqa: E402
+spec = (ROOT / "packaging/vivavoce.spec").read_text("utf-8")
+ok(all(f'"{x}"' in spec for x in ("privacy", "condizioni", "licenze", "ingresso.css", "icona-192.png")) and "LICENSE" in spec, "l'eseguibile le contiene")
+words = lambda t: re.sub(r"<[^>]+>|\s+", " ", t.split("<footer>")[0])  # noqa: E731
+ok(all(words(server.legal(f"/{x}")[0].decode()).split() == words(empty[f"{x}index.html"]).split() for x in links), "e il testo è quello del sito, parola per parola")
+ok(not any(server.legal(x) for x in ("/privacy", "/licenze/testi/../../index.html", "/licenze/testi/..txt", "/licenze/testi/x%2f.txt", "/licenze/testi/C:.txt")), "non escono altri file")
+
 print("\n" + ("TUTTO OK" if not FAILS else f"{len(FAILS)} FALLITI"))
 sys.exit(1 if FAILS else 0)

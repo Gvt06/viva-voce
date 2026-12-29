@@ -98,7 +98,8 @@ async function loadState(dataOnly) {
   S.current = st.current || null;
   S.running = st.job || null;  // un'analisi partita prima di ricaricare la pagina: la si segue di nuovo (followRunning)
   S.settings = {...DEF, ...st.settings, ...setPend};
-  S.home = st.home || ''; S.version = st.version || '';
+  S.home = st.home || ''; S.version = st.version || ''; S.contact = st.contact || '';
+  if (st.legal && S.settings.legalSeen !== st.legal) { S.legalNew = !!S.subjects.size; saveSettings({legalSeen: st.legal}, true); }  // a chi comincia adesso non si dice che qualcosa è cambiato
   S.loaded = true;
 }
 async function refreshProviders(refresh) {
@@ -260,6 +261,7 @@ function openTell() {
     <label>Che cosa è successo?<textarea id="tl-said" rows="3" maxlength="4000" placeholder="Per esempio: ho premuto «Interrogami» e la pagina è rimasta ferma.">${esc(told)}</textarea></label>
     <p class="small" id="tl-l">Non parte niente da solo: qui sotto c'è <b>tutto il testo</b>, lo copi o lo salvi e lo mandi tu. Non contiene chiavi, materiali, risposte o nomi di cartelle.</p>
     <pre class="code" id="tl-out" tabindex="0" role="region" aria-label="Tutto il testo della segnalazione">Preparo il testo…</pre>
+    ${S.contact ? `<p class="small">Mandalo a <b>${esc(S.contact)}</b> ${link("Copia l'indirizzo", 'tellMail')}</p>` : ''}
     <p class="small ok-t" id="tl-msg" role="status"></p>
     <div class="row end"><button class="btn" type="button" data-act="tellClose">Chiudi</button><button class="btn" type="button" data-act="tellSave">Salva file</button><button class="btn pri" type="button" data-act="tellCopy">Copia</button></div>`;
   $('#tell').hidden = false; $('#tl-said').focus(); tellDraw();
@@ -2117,6 +2119,7 @@ function modalMaterial(sid) {
   const subj = S.subjects.get(sid); if (!subj) return;
   openModal(`<h2 id="m-title">Aggiungi lezioni</h2>
   <label class="drop" id="drop"><input type="file" id="f-files" multiple accept="${ACCEPT}"><span class="btn pri">Scegli i file</span><small>${PHONE ? '' : 'oppure trascinali qui: '}PDF, Word, foto o testo</small></label>
+  ${ONLY_YOURS}
   <p><button class="linkbtn" type="button" data-act="startText" data-id="${esc(sid)}">Incolla un testo</button></p>
   <label class="check"><input type="checkbox" id="f-auto" checked> Prepara subito le domande</label>
   <p class="small mute">Le domande degli esami passati vanno in <button class="linkbtn" type="button" data-act="realOpen" data-id="${esc(sid)}">Domande d'esame</button>.</p>
@@ -2222,6 +2225,7 @@ function startText(sid, auto) {
   ${S.subjects.has(sid) ? '' : '<label>Materia<input type="text" id="f-name" maxlength="80" placeholder="Per esempio: Fisiologia"></label>'}
   <label>Testo<textarea id="f-mtext" rows="8" placeholder="Incolla qui la sbobina o il testo delle slide"></textarea></label>
   ${S.subjects.has(sid) ? '<label>Titolo <span class="small mute">(facoltativo)</span><input type="text" id="f-mtitle" maxlength="120" placeholder="Per esempio: Lezione 7, ciclo cardiaco"></label>' : ''}
+  ${ONLY_YOURS}
   <p class="fmsg" id="f-msg" role="status"></p>
   <div class="row end"><button class="btn" type="button" data-act="close">Annulla</button><button class="btn pri" type="button" id="f-add">Aggiungi</button></div>`);
   guardText('#f-mtext', 'le righe');
@@ -2524,6 +2528,7 @@ const SET_BODY = {
     ${SITE ? ONLY_PC : `<p class="lbl">Con il tuo abbonamento</p>${SUBS.map(k => cardsOf(n => n === k)).join('')}`}
     <details class="altre" id="altre-ai"${S.altreOpen || provs().some(p => EXTRA.includes(p.name) && (p.keySet || p.name === st.provider)) ? ' open' : ''}><summary>Altre AI</summary>${EXTRA.map(k => cardsOf(n => n === k)).join('')}</details>` : S.provFail ? '<p class="small err-t">Non riesco a controllare le AI: premi «Ricontrolla».</p>'
     : `<div class="skel" aria-busy="true"><span class="sr">Controllo le AI…</span>${'<i class="sk sk-ai"></i>'.repeat(2)}</div>`}
+  ${AGE}
   <p class="small mute">Ne basta una. Con due non resti mai fermo: se una è piena o non risponde continua l'altra, e te lo dico.</p>
   <label class="lbl" for="st-tier">Ritmo</label><select id="st-tier"><option value="quick"${st.tier !== 'default' ? ' selected' : ''}>Rapido: risponde subito</option><option value="default"${st.tier === 'default' ? ' selected' : ''}>Accurato: ragiona prima di ogni domanda (più lento)</option></select>
   <div class="row">${readyAIs().length > 1 ? '<button class="btn sm" type="button" data-act="provTestAll">Prova tutte le AI</button>' : ''}<button class="btn sm" type="button" data-act="provRefresh">Ricontrolla</button></div>`,
@@ -2534,10 +2539,12 @@ const SET_BODY = {
     : `Materie, progressi e voti sono su questo computer, nella cartella <code>${esc(S.home)}</code>.`}</p>
   <div class="row"><button class="btn pri" type="button" data-act="copySave">Salva una copia</button><button class="btn" type="button" data-act="importPack">Carica una copia</button></div>
   <p class="small mute">Per passare a un altro dispositivo: qui «Salva una copia», lì, nel Menu, «Carica una copia». L'AI la colleghi di nuovo: per sicurezza non è nella copia.</p>
-  <p class="small">I testi delle lezioni e le tue risposte vanno all'AI che usi, che li legge per interrogarti. ${CARE}${SITE ? ' <a href="../privacy/" target="_blank" rel="noopener">Privacy</a>' : ''}</p>
+  <p class="small">I testi delle lezioni e le tue risposte vanno all'AI che usi, che li legge per interrogarti. ${CARE}</p>
+  <p class="row">${LEGAL.join('')}</p>
   ${SITE ? `<p class="small">Il dispositivo non è tuo? Quando hai finito ${link('Cancella tutto', 'wipe')}</p>` : ''}`,
   aiuto: st => `<div class="row"><button class="btn pri" type="button" data-act="tell">Segnala un problema</button></div>
-  ${SITE ? '<p class="row"><a class="linkbtn" href="../privacy/" target="_blank" rel="noopener">Privacy</a><a class="linkbtn" href="../licenze/" target="_blank" rel="noopener">Codice e licenze</a></p>'
+  <p class="row">${LEGAL.join('')}</p>
+  ${SITE ? ''
     : `<label class="check"><input type="checkbox" id="st-news"${st.updates === false ? '' : ' checked'} aria-describedby="st-news-d"> Avvisami quando esce una versione nuova</label>
   <p class="small mute" id="st-news-d">Una volta al giorno guardo se ce n'è una sul sito da cui mi hai scaricato (GitHub): non mando niente di tuo e non installo niente da solo.</p>
   <div class="row"><button class="btn" type="button" data-act="quitApp">Chiudi ${NAME}</button></div>
@@ -2628,6 +2635,11 @@ function aiDone(k) {
 }
 
 /* ================================================================ la prossima cosa da fare */
+const ONLY_YOURS = '<p class="known">Carica solo materiale che puoi usare per studiare. Mai dati di pazienti.</p>';  // dove si carica qualcosa
+const AGE = '<p class="known">Da 14 anni in su. Sotto i 14 serve un genitore.</p>';  // dove si collega un\'AI
+/* Le pagine del sito: nel programma le dà il server locale, allo stesso posto (legal in vv/server.py). */
+const LEGAL = [['Privacy', 'privacy'], ["Condizioni d'uso", 'condizioni'], ['Codice e licenze', 'licenze']].map(([t, p]) => `<a class="linkbtn" href="../${p}/" target="_blank" rel="noopener">${t}</a>`);
+const legalLine = () => S.legalNew ? `<p class="small" id="legal">Abbiamo aggiornato ${LEGAL[0]} e ${LEGAL[1]}.</p>` : '';
 /* Va detto prima di cominciare, in ogni punto da cui si comincia (articolo 50 della legge europea sull'AI): lo controlla tests/e2e_avvisi.py. */
 const AI_SAYS = '<p class="known">Il docente è un\'AI e può sbagliare.</p>', STARTS = ['first', 'quick', 'resume'];
 const link = (label, act, data = '') => `<button class="linkbtn" type="button" data-act="${act}"${data}>${label}</button>`;
@@ -2669,8 +2681,8 @@ function stepOf(sid) {
   return null;
 }
 const fileStep = sid => ({k: 'empty', drop: true, sid, say: 'Su cosa la interrogo?', text: "Un'AI ti interroga a voce.",
-  more: `<label class="btn pri big"><input type="file" id="h-files" multiple accept="${ACCEPT}"><span>Scegli slide e sbobine</span> <small>PDF, Word, foto o testo</small></label>`, links: [['Non ho i file', 'noFiles', idOf(sid)]]});
-const cmdHTML = st => `${STARTS.includes(st.go?.[2]) ? AI_SAYS : ''}${st.go ? big(...st.go) : ''}${st.more || ''}${st.links?.length ? `<p class="links">${st.links.map(x => link(...x)).join('')}</p>` : ''}`;
+  more: `<label class="btn pri big"><input type="file" id="h-files" multiple accept="${ACCEPT}"><span>Scegli slide e sbobine</span> <small>PDF, Word, foto o testo</small></label>${ONLY_YOURS}`, links: [['Non ho i file', 'noFiles', idOf(sid)]]});
+const cmdHTML = st => `${STARTS.includes(st.go?.[2]) ? AI_SAYS : st.go?.[2] === 'connectOr' ? AGE : ''}${st.go ? big(...st.go) : ''}${st.more || ''}${st.links?.length ? `<p class="links">${st.links.map(x => link(...x)).join('')}</p>` : ''}`;
 /* top: quello che sta sopra (indietro, «Altro»); foot: una riga piccola in fondo; small: nella home, con le materie sotto */
 const stepHTML = (st, {top = '', foot = '', small = false} = {}) => `<section class="band wine step${small ? ' small' : ''}"${st.drop ? ` id="h-drop"${idOf(st.sid)}` : ''} data-step="${st.k}"><div class="wrap">${top}
   <div class="say"><h1 tabindex="-1">${st.say}</h1>${small ? '' : WAVE}${st.drop && !S.subjects.size ? STAMP : ''}</div>
@@ -2829,8 +2841,8 @@ function renderHome() {
   const subs = [...S.subjects.values()].sort((a, b) => (a.at || 0) - (b.at || 0)), first = subs.length < 2 && !S.sessions.size && !S.current && !S.sess;
   // all'inizio, e con «Nuova materia», una schermata con un passo solo
   const st = first && subs.length ? stepOf(subs[0].id) : null, only = S.adding || !subs.length ? fileStep('') : whole(subs[0].id, st) && st.k !== 'empty' && S.later.get(subs[0].id) !== st.k ? st : null;
-  const html = only ? stepHTML(only, {top: S.adding && subs.length ? backTo('Materie', 'home') : '', foot: subs.length || !SITE ? '' : SITE.riga()})
-    : `${stepHTML(nextStep(subs), {small: true})}<section class="band"><div class="wrap"><h2>Le tue materie</h2><div class="items two">${subs.map(subCard).join('')}</div>
+  const html = only ? stepHTML(only, {top: S.adding && subs.length ? backTo('Materie', 'home') : '', foot: legalLine() + (subs.length || !SITE ? '' : SITE.riga())})
+    : `${stepHTML(nextStep(subs), {small: true})}<section class="band"><div class="wrap">${legalLine()}<h2>Le tue materie</h2><div class="items two">${subs.map(subCard).join('')}</div>
     <div class="row"><button class="btn" type="button" data-act="newSubject">Nuova materia</button></div>${S.sessions.size && !S.sess ? kvBand() || (SITE ? SITE.tip() : newsBand() || edBand()) : ''}</div></section>`;
   steady(el, () => fill(el, html)); wireFiles(el);
 }
@@ -3017,6 +3029,7 @@ function modalRealAdd() {
       <p class="small mute" id="rq-text-d">Va bene anche il link di un Documento o Foglio Google.</p>
       <div class="rq-p" id="rq-p"></div>
       <div class="rq-drop" id="rq-drop"><label class="btn"><input type="file" id="rq-files" multiple accept="${REAL_ACCEPT}" aria-describedby="rq-files-d"><span>Scegli un file</span></label> <span class="small mute" id="rq-files-d">PDF, Word, Excel, testo o foto${PHONE ? '' : ': puoi anche trascinarlo qui'}</span></div></div>
+    ${ONLY_YOURS}
     <p class="small mute">Il file non resta salvato, ma il suo testo va all'AI che hai collegato.</p>
     <div class="row end"><button class="btn" type="button" data-act="close">Chiudi</button><button class="btn pri" type="button" data-act="realText">Aggiungi</button></div>`);
   S.guard = () => realTyped()?.link === false ? {title: 'Non le hai ancora aggiunte', text: 'Quello che hai scritto si perde.', actions: [{label: 'Aggiungi', act: 'realText', pri: true}, {label: 'Chiudi lo stesso', act: 'drop'}]} : null;
@@ -3502,6 +3515,9 @@ const ACT = {
   tell: () => openTell(),
   tellClose: () => closeTell(),
   tellSave: async () => { saveFile(`segnalazione-${today()}.txt`, new Blob([await tellDraw()], {type: 'text/plain;charset=utf-8'})); $('#tl-msg').textContent = 'Salvato nella cartella Download: ora mandalo a chi vuoi.'; },
+  tellMail: async () => {
+    try { await navigator.clipboard.writeText(S.contact); $('#tl-msg').textContent = 'Indirizzo copiato.'; } catch { $('#tl-msg').textContent = "Copia l'indirizzo a mano: è scritto qui sopra."; }
+  },
   tellCopy: async () => {
     const t = await tellDraw();
     try { await navigator.clipboard.writeText(t); $('#tl-msg').textContent = 'Copiato: ora incollalo in un messaggio.'; }

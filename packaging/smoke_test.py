@@ -62,6 +62,9 @@ if token in call("GET", "/").decode("utf-8"):
     fail("la pagina si apre anche senza il suo codice")
 if b"use strict" not in call("GET", "/app.js") or not call("GET", "/style.css"):
     fail("interfaccia incompleta")
+for x in ("privacy/", "condizioni/", "licenze/", "ingresso.css", "app/icona-192.png", "licenze/testi/AGPL-3.0.txt", "licenze/testi/MIT.txt"):
+    if not call("GET", "/" + x) or b"__VV" in call("GET", "/" + x):
+        fail(f"manca una pagina legale: {x}")
 call("PUT", "/api/doc/subjects/prova", {"id": "prova", "name": "Prova", "notes": "", "style": "equilibrato", "at": 1}, token=token)
 res = json.loads(call("POST", "/api/upload?subject=prova&name=" + pdf.name, raw=pdf.read_bytes(), token=token))
 figs = res["figures"]

@@ -19,7 +19,9 @@ ICON = ROOT / "packaging" / {"win32": "icona.ico", "darwin": "icona.icns"}.get(s
 a = Analysis(
     [str(ROOT / "vivavoce.py")],
     pathex=[str(ROOT)],
-    datas=[(str(ROOT / "web"), "web"), (str(ROOT / "LICENSE"), "."), (str(ROOT / "LICENZE-TERZE.md"), ".")],
+    datas=[(str(ROOT / "web"), "web"), *((str(ROOT / "sito" / "ingresso" / n), f"sito/ingresso/{n}") for n in ("privacy", "condizioni", "licenze")),  # le pagine legali: le stesse del sito
+           (str(ROOT / "sito" / "ingresso" / "ingresso.css"), "sito/ingresso"), (str(ROOT / "sito" / "icone" / "icona-192.png"), "sito/icone"),
+           (str(ROOT / "LICENSE"), "."), (str(ROOT / "LICENZE-TERZE.md"), ".")],
     hiddenimports=["vv", "vv.server", "vv.store", "vv.ai", "vv.gratuite", "vv.chatgpt", "vv.azure", "vv.browser", "vv.edge", "vv.domande", "vv.ingest", "vv.voce", "docx"],
     excludes=["tkinter", "matplotlib", "numpy", "PIL", "IPython", "pytest", "playwright"],
     noarchive=False,
