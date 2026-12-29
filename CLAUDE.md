@@ -21,6 +21,7 @@ Chi lo usa installa un eseguibile: `Viva voce Setup.exe` su Windows, un `.dmg` s
   - `tests/test_nome.py`, `tests/test_segnala.py` (chiavi finte da non trovare mai), `tests/test_novita.py` con il GitHub finto (`tests/fake_github.py`) ed `tests/e2e_segnala.py` controllano il nome, le segnalazioni e l'avviso di versione nuova.
   - `tests/e2e_coda.py` controlla quello che aspetta il suo turno: file ed elenchi di materie diverse, «Annulla», «Ferma», la materia eliminata a metà.
   - `tests/e2e_cambio.py` fa un'interrogazione intera con ogni AI e i cambi di AI a metà; `tests/test_formato.py` controlla formato, ragionamenti, attese e passaggio all'AI successiva.
+  - `tests/finestra_vera.py` apre davvero Chrome e Safari: gira solo sul Mac di GitHub.
   - Non consumano il piano né le quote. Se trovano un `claude` vero al posto di quello finto, si fermano.
   - Ogni collaudo importa per primo `tests/isola.py`: cartelle personali vuote, PATH senza programmi AI veri e nessuna pagina aperta nel browser del PC. Il programma apre la sua pagina solo con il codice giusto: nei collaudi l'indirizzo lo dà `isola.door(url)`.
   - La prima volta serve il browser dei test: `uv run --with playwright==1.63.0 playwright install chromium`.
