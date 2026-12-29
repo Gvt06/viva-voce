@@ -91,6 +91,7 @@ if solo:
         picked.insert(0, steps[0])  # servono i PDF di prova
     steps = picked
 brief = "--breve" in sys.argv
+DIED = 75  # come in tests/sito_base.py: il browser si è chiuso da solo
 log = work / "registro.txt"
 failed = []
 for title, (script, *args) in steps:
@@ -98,6 +99,9 @@ for title, (script, *args) in steps:
     if not brief:
         print(f"\n=== {title} ===", flush=True)
         code = subprocess.run(cmd).returncode
+        if code == DIED:  # sul Mac il motore di Safari a volte cade da solo: una volta su centinaia di aperture
+            print("Rifaccio questa parte, una volta sola.", flush=True)
+            code = subprocess.run(cmd).returncode
     else:
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                              env={**os.environ, "PYTHONIOENCODING": "utf-8"})  # su Windows una pipe sarebbe cp1252

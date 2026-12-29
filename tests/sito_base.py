@@ -24,6 +24,7 @@ import costruisci  # noqa: E402
 import servi  # noqa: E402
 
 FAILS: list[str] = []
+DIED = 75  # il codice d'uscita se il browser si chiude da solo: run_all.py rifà quella parte una volta
 PATHS: list[str] = []  # quello che le pagine hanno chiesto al sito
 # il lettore salva ogni mezzo secondo e non ogni quattro: su un computer veloce il PDF di prova finirebbe prima di vedere una pagina
 OFTEN = {"lettore.js": lambda t: t.replace("await py.pyimport('lettore')", "await (py.runPython('import lettore; lettore.EVERY = 0.5'), py.pyimport('lettore'))")}
@@ -116,16 +117,20 @@ def browser(name: str = "chromium", **opts):
         ctx.on("console", hear)
         try:
             yield ctx
-        except Exception:  # che cosa si vedeva quando la prova si è fermata, e che cosa aveva detto il browser
+        except Exception as e:  # che cosa si vedeva quando la prova si è fermata, e che cosa aveva detto il browser
             print("  il browser:", *said[-6:], sep="\n    ", flush=True)
             for i, p in enumerate(ctx.pages):
                 f = Path(tempfile.gettempdir()) / f"vv-fermo-{name}-{i}.png"
                 with suppress(PageError):
                     p.screenshot(path=str(f))
                     print("  schermata:", f, flush=True)
+            if not FAILS and re.search("has been closed|crashed", str(e)):
+                print("  Il browser si è chiuso da solo:", str(e)[:200], flush=True)
+                raise SystemExit(DIED) from e
             raise
         finally:
-            ctx.close()
+            with suppress(PageError):  # se è già chiuso
+                ctx.close()
     shutil.rmtree(tmp, ignore_errors=True)
 
 
