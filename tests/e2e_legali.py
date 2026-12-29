@@ -25,7 +25,7 @@ URL = f"http://127.0.0.1:{PORT}/"
 clean = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if d and not any((Path(d) / n).exists() for n in ("claude", "claude.exe", "claude.cmd")))
 env = dict(os.environ, VIVAVOCE_VOCE_BASE="http://127.0.0.1:9", VIVAVOCE_HOME=str(TMP / "dati"), PATH=clean)
 # il programma vero, con un indirizzo finto al posto di quello che in vv/nome.py può mancare
-code = f"import runpy, sys; sys.path.insert(0, '.'); from vv import nome; nome.CONTATTO = '{MAIL}'; sys.argv = ['vivavoce.py', '--no-browser', '--port', '{PORT}']; runpy.run_path('vivavoce.py', run_name='__main__')"
+code = f"import runpy, sys; sys.path.insert(0, '.'); from vv import nome; nome.CONTATTO = '{MAIL}'; nome.DATA_LEGALE = '1 gennaio 2030'; sys.argv = ['vivavoce.py', '--no-browser', '--port', '{PORT}']; runpy.run_path('vivavoce.py', run_name='__main__')"
 srv = subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
 YOURS, AGE = "Carica solo materiale che puoi usare per studiare. Mai dati di pazienti.", "Da 14 anni in su. Sotto i 14 serve un genitore."
 NEW = "Abbiamo aggiornato"
@@ -84,7 +84,7 @@ try:
         ok(NEW not in page.inner_text("body"), "nemmeno dopo aver aggiunto una materia")
         put("api/settings", {"legalSeen": nome.VERSIONE_LEGALE - 1})
         page.reload(); page.wait_for_selector("#v-home h1")
-        ok(page.locator("#legal").count() == 1 and page.locator("#legal a").count() == 2 and NEW in page.inner_text("#legal"), "pagine legali cambiate: una riga con i collegamenti")
+        ok(page.locator("#legal").count() == 1 and page.locator("#legal a").count() == 2 and NEW in page.inner_text("#legal") and "Valgono dal 1 gennaio 2030." in page.inner_text("#legal"), "pagine legali cambiate: una riga con i collegamenti e da quando valgono")
         page.screenshot(path=str(OUT / "le-nuova-versione.png"))
         page.reload(); page.wait_for_selector("#v-home h1")
         ok(page.locator("#legal").count() == 0, "una volta sola")

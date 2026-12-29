@@ -20,6 +20,9 @@ La 1.8.0 è pubblicata (29 dicembre). Questo lavoro sta sul ramo `lavoro-in-cors
 3. Dove Privacy e codice non dicono la stessa cosa (il testo non è stato toccato):
    - La tabella dice che Groq, per la trascrizione nel sito, riceve «La registrazione della tua risposta». Riceve anche l'ultima domanda del docente, fino a 400 caratteri (`wordsOf` in `web/app.js`, `_listen` in `vv/gratuite.py`).
    - Con «Collega Claude» il programma scarica l'installatore da `claude.ai` (`vv/ai.py`): la riga dei download non nomina Anthropic.
+   - «Con la voce e la trascrizione che scarichi il suono resta sul tuo dispositivo»: per la trascrizione non è sempre così. Se nel sito c'è anche Groq, la registrazione va prima a Groq (`recWays` in `web/app.js`); e la dettatura del browser, se funziona, resta la prima scelta anche dopo averla scaricata (`dictOn`).
+   - «Una materia sola: se la elimini, i testi restano nelle copie automatiche»: restano anche i verbali nello storico, con domande e risposte (`delSubj` in `web/app.js`), nel programma e nel sito.
+   - «Te lo diciamo nell'app, prima che valga»: la riga compare quando si apre la versione nuova e dice da quando valgono. È vero solo se `DATA_LEGALE` è qualche giorno dopo la pubblicazione.
 
 # Versione 1.8.0 (pubblicata il 29 dicembre): tutto semplice
 

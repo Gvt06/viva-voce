@@ -630,7 +630,7 @@ B.store.patch("subjects", "s", {"groups": {}})
 B.store.put("topics", {**base, "id": "t-prog", "title": "Dal programma d'esame", "src": "programma", "materialId": None, "materials": [], "points": ["x"], "sources": {}, "extra": {}})
 name, data = B.export_pack("s")
 pk = json.loads(zipfile.ZipFile(io.BytesIO(data)).read("pacchetto.json"))
-ok(pk["versione"] == 1 and set(pk) == {"formato", "versione", "app", "materia", "collegamenti", "materiali", "figure", "argomenti"}, "stesso formato: le versioni vecchie lo aprono")
+ok(pk["versione"] == 1 and set(pk) == {"formato", "versione", "app", "generatoConAI", "materia", "collegamenti", "materiali", "figure", "argomenti"}, "stesso formato: le versioni vecchie lo aprono")
 H = app_nuova()
 new = H.import_pack(data)["subject"]
 ok(dove(H) == dove(B), f"reimportato: ogni scheda nella stessa lezione ({dove(H)['Ciclo cardiaco']})")

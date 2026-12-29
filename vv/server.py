@@ -27,7 +27,7 @@ from pathlib import Path
 
 from . import attesa, azure, browser, copia, domande, edge, edge_mac, ingest, lezioni, novita, segnala
 from .ai import TURN, AIError, Router, model_ok, parse_json, pause
-from .nome import CONTATTO, NOME, VERSIONE_LEGALE, fill
+from .nome import CONTATTO, DATA_LEGALE, NOME, VERSIONE_LEGALE, fill
 from .store import COLLS, Store, atomic_write, read_json, remove, unzip, utf8
 from .voce import Voce
 
@@ -286,7 +286,7 @@ class App:
                         segnala.crash("lezioni")
             now = {**self.store.snapshot(), **self.arrange()}  # insieme: ogni scheda ha il suo posto
         job = next((j for j in list(self.jobs.values()) if j["status"] == "running" and j.get("kind") == "analysis"), None)
-        return {**now, "version": VERSION, "legal": VERSIONE_LEGALE, "contact": CONTATTO, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
+        return {**now, "version": VERSION, "legal": VERSIONE_LEGALE, "legalFrom": DATA_LEGALE, "contact": CONTATTO, "job": {"id": job["id"], "materialId": job["materialId"]} if job else None}
 
     def problem(self, said: str, page: dict) -> str:
         """Il testo di «Segnala un problema». Qui non si chiede niente alle AI e non si manda niente a nessuno."""

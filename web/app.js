@@ -98,7 +98,7 @@ async function loadState(dataOnly) {
   S.current = st.current || null;
   S.running = st.job || null;  // un'analisi partita prima di ricaricare la pagina: la si segue di nuovo (followRunning)
   S.settings = {...DEF, ...st.settings, ...setPend};
-  S.home = st.home || ''; S.version = st.version || ''; S.contact = st.contact || '';
+  S.home = st.home || ''; S.version = st.version || ''; S.contact = st.contact || ''; S.legalFrom = st.legalFrom || '';
   if (st.legal && S.settings.legalSeen !== st.legal) { S.legalNew = !!S.subjects.size; saveSettings({legalSeen: st.legal}, true); }  // a chi comincia adesso non si dice che qualcosa è cambiato
   S.loaded = true;
 }
@@ -1984,6 +1984,7 @@ function openModal(html) {
   modalEnd?.(); modalEnd = null; S.guard = null;
   lastFocus = document.activeElement;
   $('#m-body').innerHTML = html; $('#modal').hidden = false;
+  const say = $('#m-body > .known'); if (say) { say.id = 'm-known'; $('#m-body').setAttribute('aria-describedby', say.id); } else $('#m-body').removeAttribute('aria-describedby');  // il cursore va su un pulsante: l'avviso si sente lo stesso
   if (!$('#alert').hidden) {  // un errore appena mostrato (per esempio prima delle Impostazioni) passa dentro la finestra nuova
     $('#m-body').insertAdjacentHTML('afterbegin', `<div class="errbox" role="alert">${$('#a-body .errbox')?.innerHTML || ''}</div>`);
     $('#alert').hidden = true; $('#a-body').innerHTML = '';
@@ -2639,7 +2640,7 @@ const ONLY_YOURS = '<p class="known">Carica solo materiale che puoi usare per st
 const AGE = '<p class="known">Da 14 anni in su. Sotto i 14 serve un genitore.</p>';  // dove si collega un\'AI
 /* Le pagine del sito: nel programma le dà il server locale, allo stesso posto (legal in vv/server.py). */
 const LEGAL = [['Privacy', 'privacy'], ["Condizioni d'uso", 'condizioni'], ['Codice e licenze', 'licenze']].map(([t, p]) => `<a class="linkbtn" href="../${p}/" target="_blank" rel="noopener">${t}</a>`);
-const legalLine = () => S.legalNew ? `<p class="small" id="legal">Abbiamo aggiornato ${LEGAL[0]} e ${LEGAL[1]}.</p>` : '';
+const legalLine = () => S.legalNew ? `<p class="small" id="legal">Abbiamo aggiornato ${LEGAL[0]} e ${LEGAL[1]}.${S.legalFrom ? ` Valgono dal ${esc(S.legalFrom)}.` : ''}</p>` : '';
 /* Va detto prima di cominciare, in ogni punto da cui si comincia (articolo 50 della legge europea sull'AI): lo controlla tests/e2e_avvisi.py. */
 const AI_SAYS = '<p class="known">Il docente è un\'AI e può sbagliare.</p>', STARTS = ['first', 'quick', 'resume'];
 const link = (label, act, data = '') => `<button class="linkbtn" type="button" data-act="${act}"${data}>${label}</button>`;

@@ -153,6 +153,7 @@ def paths(page):
     page.click("#sj-top [data-act=quick]")
     page.wait_for_selector("#o-new")
     told(page, "una a metà", "o-new", "o-old")
+    ok(page.evaluate("document.getElementById(document.querySelector('#m-body').getAttribute('aria-describedby'))?.textContent") == SAYS, "nelle finestre il cursore va su un pulsante: il lettore di schermo legge anche l'avviso")
     starts(page, "#o-new", "Inizia una nuova")
     leave(page)
     ui.subject(page, "Fisiologia")

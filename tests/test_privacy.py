@@ -116,11 +116,12 @@ prompt = (ROOT / "web/app.js").read_text("utf-8").split("function promptExam")[1
 ok("subj.notes" in prompt and "note sulla materia e sul docente" in services.split("Quando prepari una materia")[0], "le note sul docente vanno all'AI (promptExam), e la Privacy lo dice")
 
 print("== nel programma le stesse pagine, dagli stessi file")
+real = front("vero", **{k: getattr(nome, k) for k in FIELDS})
 from vv import server  # noqa: E402
 spec = (ROOT / "packaging/vivavoce.spec").read_text("utf-8")
 ok(all(f'"{x}"' in spec for x in ("privacy", "condizioni", "licenze", "ingresso.css", "icona-192.png")) and "LICENSE" in spec, "l'eseguibile le contiene")
 words = lambda t: re.sub(r"<[^>]+>|\s+", " ", t.split("<footer>")[0])  # noqa: E731
-ok(all(words(server.legal(f"/{x}")[0].decode()).split() == words(empty[f"{x}index.html"]).split() for x in links), "e il testo è quello del sito, parola per parola")
+ok(all(words(server.legal(f"/{x}")[0].decode()).split() == words(real[f"{x}index.html"]).split() for x in links), "e il testo è quello del sito, parola per parola")
 ok(not any(server.legal(x) for x in ("/privacy", "/licenze/testi/../../index.html", "/licenze/testi/..txt", "/licenze/testi/x%2f.txt", "/licenze/testi/C:.txt")), "non escono altri file")
 
 print("\n" + ("TUTTO OK" if not FAILS else f"{len(FAILS)} FALLITI"))
