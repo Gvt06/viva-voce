@@ -87,8 +87,10 @@ Se finisce il piano, salva lo stato in PIANO.md. Alla fine un messaggio breve: c
 |---|---|---|
 | 1 | L'AI si collega davvero | fatta (28 dicembre): riuscita con l'account vero di Gaetano |
 | 2 | Tutto semplice | fatta (28 dicembre) |
-| 3 | Controlli, revisione, prova su GitHub | fatti i controlli e la revisione (29 dicembre); la suite completa e la prova su GitHub sono insieme a quelle della 4 |
-| 4 | Revisione di sicurezza di tutto il progetto | fatta e riletta due volte da chi non l'ha scritta (29 dicembre); in corso la suite completa e la prova su GitHub |
+| 3 | Controlli, revisione, prova su GitHub | fatta (29 dicembre) |
+| 4 | Revisione di sicurezza di tutto il progetto | fatta (29 dicembre), riletta tre volte da chi non l'ha scritta |
+
+**Suite completa e prova su GitHub (29 dicembre, solo il ramo `lavoro-in-corso`):** verdi su Windows, Mac e Linux i collaudi del programma, il sito nei tre browser, l'installatore per Windows (installato, provato, disinstallato) e l'app per Mac con Apple Silicon. Su un Mac vero la finestra si apre con Chrome in 4 secondi e con Safari in 12, e la voce di Edge parla (`tests/finestra_vera.py`, `tests/edge_vero.py`). Non provati, perché girano solo pubblicando su `main`: i lavori che pubblicano e l'app per i Mac Intel, divisa ora in due lavori.
 
 **Richieste vere alle AI in questo lavoro: 12 su 12, finite.** Non farne altre.
 
@@ -392,7 +394,7 @@ Velocità con una rete lenta (1,6 Mbit/s) e un telefono lento: l'ingresso si ved
 - **Trovato provando lo spazio finito davvero** (il limite vero del browser, non un errore finto): il sito restava appeso senza dire niente e, ricaricato, non si apriva più, quindi non si poteva nemmeno salvare una copia. In Chrome quell'errore è di un tipo nuovo che Python non riconosce. Ora tutti gli errori del browser arrivano a Python nella forma giusta (`perPython` in `sito/db.js`), il sito si apre anche se non può scrivere, e si può eliminare una materia per fare spazio (`sito_dati.py`, parte «pieno»).
 - **Prima apertura con la rete che va e viene:** bastava perdere uno dei primi file e il sito si fermava; se la rete mancava del tutto dava la colpa alla memoria del telefono. Ora riprova da solo tre volte, poi dice di controllare la connessione (`sito/ponte.js`; `sito_pagina.py`, parti «rete» e «muta»).
 - **Schermo spento:** browser sospeso davvero per 40 secondi a metà lettura di un PDF di 260 pagine e a metà analisi, nei tre browser: riprende da dove era e finisce, senza argomenti doppi.
-- **Safari sul Mac si è chiuso da solo una volta** durante il collaudo della voce, nella prima prova. Rifatto venti volte di fila sullo stesso tipo di Mac, più tre prove intere: mai più. Se ricapita, la prova su GitHub ora scrive in che punto.
+- **Safari sul Mac di GitHub si è chiuso da solo due volte**, su centinaia di aperture: nel collaudo della voce il 28 dicembre, e aprendo una seconda scheda il 29. Il rapporto della seconda dice dove: nel suo motore (JavaScriptCore), dentro codice che si genera da solo, non nella nostra pagina. Non ho trovato segnalazioni uguali. Chi studia vedrebbe la pagina ricaricarsi, e i dati ci sono (`sito_dati.py`, parte «chiusure»). Nei collaudi quella parte si rifà una volta sola, dicendolo (`DIED`), e il punto resta scritto. Da guardare su un iPhone vero.
 - **Revisione finale** di codice e sicurezza sulle ultime modifiche: niente di grave, tre ritocchi fatti (tendine nel contrasto elevato di Windows, testo d'esempio più leggibile, dettatura muta sempre provata in Chromium). Sulle correzioni di avvio e spazio finito: approvate. Resta un limite accettato: in un browser molto vecchio, con due schede aperte e lo spazio già finito, vale quello che scrive l'ultima.
 - **Non provato qui:** un iPhone vero, un account OpenRouter o Groq vero dal sito (servono le tue chiavi, che non leggo), Cloudflare.
 

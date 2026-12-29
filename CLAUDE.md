@@ -110,7 +110,7 @@ Versione pubblicata: **1.7.0**. Pronta sul ramo `lavoro-in-corso`, da provare: 1
 
 **Da provare a mano** (accumulato, il dettaglio è nello storico):
 - Windows: Setup fino all'interrogazione in due minuti; «Collega Claude Code» con `claude auth login`; dettatura in Chrome; chiusura automatica; aggiornamento sopra la versione installata.
-- Mac: «Apri comunque», il lanciatore `--server`, Safari o Chrome, microfono, voce Kokoro (`.dylib`), icone nel Dock.
+- Mac: «Apri comunque», il lanciatore `--server`, microfono, voce Kokoro (`.dylib`), icone nel Dock.
 - ChatGPT: accesso vero con Plus (Windows e Mac) e con un account gratuito (messaggio, poi Plus).
 - Voci: Isabella con Edge dentro l'app (Windows e Mac), pausa e ripresa; Azure vero, ripiego staccando internet; Sara e Nicola.
 - AI gratuite vere: l'accesso a Groq dalla finestra in incognito, «Prova tutte le AI», OpenRouter con un account che vieta i modelli che si addestrano (la frase con il link; il nome esatto della voce sul sito non è verificato, serve l'accesso).
