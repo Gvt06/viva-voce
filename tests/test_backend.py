@@ -49,6 +49,19 @@ if os.name == "posix":
     ok(app_dir().stat().st_mode & 0o77 == 0, "Mac and Linux: other users of the computer cannot open the data folder")
 
 
+import vivavoce  # noqa: E402
+from vv import browser  # noqa: E402
+door, opened, was = browser.address(app.port, app.key), [], (vivavoce.app_browser, vivavoce.launch, sys.platform)
+vivavoce.app_browser, vivavoce.launch = lambda: "chrome", lambda args: opened.append(args[1]) or True
+for sys.platform in dict.fromkeys((was[2], "darwin")):  # come su questo computer, e come sul Mac
+    vivavoce.open_ui(door, "app", Path(HOME))
+sys.platform = was[2]
+vivavoce.app_browser, vivavoce.launch = was[:2]
+page = Path(HOME).resolve() / "apri.html"
+ok(opened[-1] == f"--app={page.as_uri()}" and f"url={door}" in page.read_text("utf-8") and (os.name == "nt" or page.stat().st_mode & 0o77 == 0)
+   and opened[0] == (f"--app={door}" if os.name == "nt" else opened[-1]), f"the window opens at the right address ({opened})")
+
+
 def call(method, path, body=None, raw=None, token=True):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(B + path, data=data, method=method,

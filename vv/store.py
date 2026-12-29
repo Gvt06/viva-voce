@@ -22,7 +22,8 @@ from pathlib import Path
 
 COLLS = ("subjects", "materials", "topics", "figures")
 MAPS = ("realLinks", "realSeen", "groups")  # mappe della materia che si salvano a pezzi (vedi Store.patch)
-KEY_RE = re.compile(rb'("\w+Key": *)"(?:[^"\\]|\\.)*"?')  # una chiave delle AI, com'è scritta in un file JSON
+KEY_RE = re.compile(rb'("(?!segKey")\w+Key": *)"(?:[^"\\]|\\.)*"?')  # una chiave delle AI, com'è scritta in un file JSON (segKey è di un'analisi a metà)
+MANY = 5_000_000  # valori in un JSON: in anni di studio se ne fanno molti meno, e pochi KB compressi possono contenerne decine di milioni
 ID_RE = re.compile(r"[A-Za-z0-9_.~:@+-]{1,80}\Z")
 
 
@@ -43,6 +44,8 @@ def utf8(text: str) -> bytes:
 
 def read_json(raw: bytes):
     """Un JSON che arriva da un file: solo testi e numeri che si salvano e si mostrano. ValueError se non lo è."""
+    if sum(map(raw.count, (b",", b"{", b"["))) > MANY:
+        raise ValueError
     return json.loads(utf8(json.dumps(json.loads(raw), ensure_ascii=False, allow_nan=False)))
 
 

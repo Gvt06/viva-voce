@@ -96,7 +96,7 @@ class App:
     def opens(self, path: str, query: str) -> bool:
         """L'indirizzo è di browser.address(), per questa pagina, e non è vecchio."""
         once, _, sign = urllib.parse.parse_qs(query).get("k", [""])[0].partition(".")
-        return browser.same(sign, browser.proof(self.key, path + once)) and time.time() - self.codes.setdefault(once, time.time()) < CODE_S
+        return browser.same(sign, browser.proof(self.key, f"{path}?{once}")) and time.monotonic() - self.codes.setdefault(once, time.monotonic()) < CODE_S
 
     def fig_file(self, f: dict) -> Path | None:
         """Il file di un grafico, se il nome scritto nei dati è di un file della cartella dei grafici."""
@@ -905,9 +905,12 @@ ANALYSIS_SYSTEM = ("Sei un docente universitario italiano di Medicina e Chirurgi
                    "al materiale del corso. Rispondi sempre e solo con JSON valido, in italiano.")
 
 
+_FENCE = re.compile('"{3,}')  # tre virgolette chiudono il riquadro del materiale: dentro non ce ne sono mai tante di fila
+
+
 def _flat(s) -> str:
     """Un nome, una nota o una didascalia, su una riga sola."""
-    return " ".join(str(s or "").replace('"""', '"').split())
+    return " ".join(_FENCE.sub('"', str(s or "")).split())
 
 
 def analysis_prompt(subj: dict, mat: dict, i: int, n: int, text: str, fcode: dict, others: list, short: bool = False) -> str:
@@ -964,7 +967,7 @@ Rispondi solo con JSON:
 
 MATERIALE «{_flat(mat['name'])}»:
 \"\"\"
-{text.replace('"""', '"')}
+{_FENCE.sub('"', text)}
 \"\"\""""
 
 

@@ -24,7 +24,8 @@ except ImportError:  # pragma: no cover
 
 SIDE_MAX = 5000              # punti: il lato più lungo di un grafico salvato
 PIXELS_MAX = 120_000_000     # punti di un'immagine: le foto dei telefoni ne hanno fino a 100 milioni o poco più
-WORD_MAX, WORD_LINES = 40_000_000, 200_000  # byte di testo di un Word una volta aperto, e paragrafi: un libro ne ha molti meno
+# Un Word una volta aperto: byte di XML, elementi e attributi, pezzi di testo e celle, caratteri. Mille pagine ne hanno meno; pochi KB compressi, anche cento volte tanto.
+WORD_MAX, WORD_MARKS, WORD_PIECES, WORD_TEXT = 80_000_000, 5_000_000, 500_000, 10_000_000
 WORD_BIG = "Questo Word è troppo grande: dividilo in due, o esportalo in PDF."
 CAPTION_RE = re.compile(r"^\s*(fig\.?|figura|grafico|tabella|schema|immagine|tab\.)\s*\d*", re.I)
 
@@ -267,7 +268,7 @@ def _pdf_marks(doc) -> list:
 def _docx_marks(d) -> list:
     # gli stili si leggono una volta sola: «p.style» li ricerca da capo a ogni paragrafo, un terzo di secondo per 50 pagine
     level = {s.style_id: int(m[1]) for s in d.styles if s.style_id and (m := re.match(r"(?:heading|titolo)\s*(\d)", s.name or "", re.I))}
-    return [(level[p._p.style], clean(p.text), 1) for p in d.paragraphs if p._p.style in level and p.text.strip()]
+    return [(level[p._p.style], t, 1) for p in d.paragraphs if p._p.style in level and (t := clean(p.text))]
 
 
 def _md_marks(text: str) -> list:
@@ -287,16 +288,18 @@ def read_marks(ext: str, data: bytes) -> list:
 def _open_word(data: bytes):
     """Il documento, solo con le parti che si leggono: niente immagini e allegati."""
     import docx  # python-docx
-    out, left = io.BytesIO(), WORD_MAX
+    out, left, marks = io.BytesIO(), WORD_MAX, WORD_MARKS
     with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(out, "w") as w:
         for name in dict.fromkeys(z.namelist()):
             text = name.lower().endswith((".xml", ".rels"))
             left -= z.getinfo(name).file_size if text else 0
-            if left < 0:
+            raw = unzip(z, name) if text and left >= 0 else b""
+            marks -= raw.count(b"<") + raw.count(b"=")
+            if min(left, marks) < 0:
                 raise ValueError(WORD_BIG)
-            w.writestr(name, unzip(z, name) if text else b"")
+            w.writestr(name, raw)
     d = docx.Document(out)
-    if len(d.element.body) > WORD_LINES:
+    if d.element.xpath("count(//w:p) + count(//w:r) + count(//w:tc)") > WORD_PIECES:
         raise ValueError(WORD_BIG)
     return d
 
@@ -316,10 +319,13 @@ def _table_rows(t):
 
 def read_docx(data: bytes) -> Extracted:
     d = _open_word(data)
-    parts = []
+    parts, left = [], WORD_TEXT
     for x in d.iter_inner_content():  # nell'ordine del documento: una tabella resta nella sua lezione
-        rows = _table_rows(x) if hasattr(x, "rows") else [[x.text]]
-        parts += [" | ".join(r) for r in rows if any(c.strip() for c in r)]
+        for r in _table_rows(x) if hasattr(x, "rows") else [[x.text]]:
+            left -= sum(map(len, r))
+            if left < 0:  # una cella unita in lungo si ripete a ogni riga
+                raise ValueError(WORD_BIG)
+            parts += [" | ".join(r)] if any(c.strip() for c in r) else []
     ex = Extracted(kind="docx", pages=[clean("\n".join(parts))], marks=_docx_marks(d))
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:

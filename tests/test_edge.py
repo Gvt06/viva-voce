@@ -92,6 +92,7 @@ ok(call("GET", "/edge-voce", token=False)[0] == 403 and call("GET", "/edge-voce?
 code, h, body = call("GET", app.edge.door()[len(B):], token=False)
 ok(code == 200 and "default-src 'none'" in h["Content-Security-Policy"] and b"edge-voce.js" in body, "with the key it opens, under a strict CSP")
 ok(app.token.encode() not in body and app.edge.key != app.token, "it never contains the token of the interface")
+ok(app.token.encode() not in call("GET", "/?k=edge-voce" + app.edge.door().split("?k=")[1], token=False)[2], "its address opens nothing else")
 ok(call("GET", f"/api/state?k={app.edge.key}", token=False)[0] == 403, "its key does not open the student's data")
 ok(call("GET", "/api/edge/prossimo?k=x&n=0", token=False)[0] == 403 and call("POST", "/api/edge/evento?k=x", {"ev": "pronta", "voci": ["x"]}, token=False)[0] == 403
    and not app.edge.ready, "commands and events need the key too")

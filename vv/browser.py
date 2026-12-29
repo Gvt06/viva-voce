@@ -21,7 +21,7 @@ def proof(key: str, what: str) -> str:
 def address(port: int, key: str, path: str = "/") -> str:
     """L'indirizzo che apre una pagina del programma: il codice si fa con la chiave di questo avvio, e dura poco (App.opens)."""
     once = secrets.token_urlsafe(12)
-    return f"http://127.0.0.1:{port}{path}?k={once}.{proof(key, path + once)}"
+    return f"http://127.0.0.1:{port}{path}?k={once}.{proof(key, f'{path}?{once}')}"
 
 
 def app_browser() -> str | None:

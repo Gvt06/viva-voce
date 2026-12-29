@@ -13,6 +13,7 @@ I dati restano sul computer, nella cartella VivaVoce della home (variabile VIVAV
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import secrets
@@ -53,11 +54,22 @@ def already_running(root: Path) -> str | None:
     return address(port, key) if key else f"http://127.0.0.1:{port}/"
 
 
-def open_ui(url: str, how: str) -> None:
-    """Apre Viva voce in una finestra a sé di Edge o Chrome; se mancano, nel browser predefinito."""
-    exe = app_browser() if how == "app" else None
-    if not (exe and launch([exe, f"--app={url}", "--window-size=1280,900"])):
-        webbrowser.open(url)
+def open_ui(url: str, how: str, root: Path) -> None:
+    """Apre Viva voce in una finestra a sé di Edge o Chrome; se mancano, nel browser predefinito.
+    Su Mac e Linux le righe di comando le leggono tutti gli utenti del computer: lì al browser si dà un file solo tuo, che rimanda all'indirizzo."""
+    exe, page = app_browser() if how == "app" else None, url
+    if sys.platform != "win32":
+        file = root.resolve() / "apri.html"
+        with contextlib.suppress(OSError), open(file, "w", encoding="utf-8", opener=mine) as f:
+            f.write(f'<!doctype html><meta charset="utf-8"><title>{NOME}</title><meta http-equiv="refresh" content="0;url={url}">')
+            page = file.as_uri()
+    if not (exe and launch([exe, f"--app={page}", "--window-size=1280,900"])):
+        webbrowser.open(url if sys.platform == "darwin" else page)  # il Mac lo passa al browser senza riga di comando
+
+
+def mine(path: str, flags: int) -> int:
+    """Per open(): un file che legge solo il proprietario."""
+    return os.open(path, flags, 0o600)
 
 
 def setup_log(root: Path) -> None:
@@ -111,7 +123,7 @@ def main() -> None:
     if url:
         print(f"{NOME} è già aperto: {shown(url)}")
         if not args.no_browser:
-            open_ui(url, args.browser)
+            open_ui(url, args.browser, root)
         return
     if sys.platform == "darwin" and getattr(sys, "frozen", False) and not (args.server or args.no_browser):
         # Su Mac un'app resta «aperta» finché il suo processo gira e un nuovo doppio clic non la riavvia:
@@ -123,7 +135,7 @@ def main() -> None:
     from vv.server import serve  # qui e non in cima: il processo della voce non deve caricare PyMuPDF
     httpd, app = serve(root, args.port)
     info = root / "avvio.json"
-    with open(info, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:  # la chiave la legge solo il proprietario
+    with open(info, "w", encoding="utf-8", opener=mine) as f:
         json.dump({"port": app.port, "pid": os.getpid(), "key": app.key}, f)
     url = address(app.port, app.key)
     print(f"\n  {NOME} è aperto: {shown(url)}\n  I tuoi dati sono in: {root}")
@@ -131,7 +143,7 @@ def main() -> None:
     threading.Thread(target=watchdog, args=(httpd, app, not (args.no_browser or args.resta_aperto)), daemon=True).start()
     edge_mac.start(app, auto=True)  # su Mac la voce naturale si prepara da sola
     if not args.no_browser:
-        threading.Timer(0.7, lambda: open_ui(url, args.browser)).start()
+        threading.Timer(0.7, lambda: open_ui(url, args.browser, root)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
