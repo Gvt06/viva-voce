@@ -28,6 +28,11 @@ PIXELS_MAX = 120_000_000     # punti di un'immagine: le foto dei telefoni ne han
 TITLES_MAX = 20_000          # titoli o segnalibri di un file: un libro ne ha centinaia
 # Un Word una volta aperto: byte di XML, elementi e attributi, pezzi di testo e celle, caratteri. Quattrocento pagine con ogni parola in un pezzo suo ci stanno.
 WORD_MAX, WORD_MARKS, WORD_PIECES, WORD_TEXT = 80_000_000, 3_000_000, 500_000, 10_000_000
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# Involucri con del testo dentro: collegamenti, revisioni (aggiunto, spostato), campi, riquadri, le misure («5 cm») dei Word di una volta. python-docx vede solo i primi.
+WORD_WRAPS = {W + x for x in "hyperlink ins moveTo fldSimple sdt sdtContent smartTag customXml".split()}
+WORD_SIGNS = {W + "tab": "\t", W + "ptab": "\t", W + "br": "\n", W + "cr": "\n", W + "noBreakHyphen": "-"}
+WORD_COUNT = " + ".join(f"count(//w:{x})" for x in "p r tbl tr tc hyperlink ins moveTo fldSimple sdt smartTag customXml".split())
 WORD_BIG = "Questo Word è troppo grande: dividilo in due, o esportalo in PDF."
 CAPTION_RE = re.compile(r"^\s*(fig\.?|figura|grafico|tabella|schema|immagine|tab\.)\s*\d*", re.I)
 
@@ -268,9 +273,8 @@ def _pdf_marks(doc) -> list:
 
 
 def _docx_marks(d) -> list:
-    # gli stili si leggono una volta sola: «p.style» li ricerca da capo a ogni paragrafo, un terzo di secondo per 50 pagine
     level = {s.styleId: int(m[1]) for s in d.styles.element.xpath("w:style") if s.styleId and (m := re.match(r"(?:heading|titolo)\s*(\d)", s.name_val or "", re.I))}
-    return list(islice(((level[p._p.style], t, 1) for p in d.paragraphs if p._p.style in level and (t := clean(p.text))), TITLES_MAX))
+    return list(islice(((level[p.style], t, 1) for p in _inside(d.element.body, W + "p") if p.style in level and (t := clean(_said(p)))), TITLES_MAX))
 
 
 def _md_marks(text: str) -> list:
@@ -301,19 +305,32 @@ def _open_word(data: bytes):
                 raise ValueError(WORD_BIG)
             w.writestr(name, raw)
     d = docx.Document(out)
-    if d.element.xpath("count(//w:p) + count(//w:r) + count(//w:hyperlink) + count(//w:tbl) + count(//w:tr) + count(//w:tc)") > WORD_PIECES:
+    if d.element.xpath(WORD_COUNT) > WORD_PIECES:
         raise ValueError(WORD_BIG)
     return d
 
 
+def _inside(el, *tags):
+    """Gli elementi di questi tipi, nell'ordine del documento, anche dentro gli involucri. Il sommario (docPartObj) resta fuori."""
+    for x in el:
+        if x.tag in tags:
+            yield x
+        elif x.tag in WORD_WRAPS and x.find(f"{W}sdtPr/{W}docPartObj") is None:
+            yield from _inside(x, *tags)
+
+
+def _said(p) -> str:
+    """Il testo di un paragrafo."""
+    return "".join((x.text or "") if x.tag == W + "t" else WORD_SIGNS.get(x.tag, "") for r in _inside(p, W + "r") for x in r)
+
+
 def _table_rows(t):
     """Le righe di una tabella. Una cella unita in largo si legge una volta sola; unita in lungo, si ripete a ogni riga, così la riga si capisce."""
-    from docx.table import _Cell
     above = {}
-    for tr in t._tbl.tr_lst:
+    for tr in _inside(t, W + "tr"):
         at, row = tr.grid_before, {}
-        for tc in tr.tc_lst:
-            row[at] = above.get(at, "") if tc.vMerge == "continue" else _Cell(tc, t).text.strip()
+        for tc in _inside(tr, W + "tc"):
+            row[at] = above.get(at, "") if tc.vMerge == "continue" else "\n".join(map(_said, _inside(tc, W + "p"))).strip()
             at += max(tc.grid_span, 1)
         above = row
         yield list(row.values())
@@ -322,8 +339,8 @@ def _table_rows(t):
 def read_docx(data: bytes) -> Extracted:
     d = _open_word(data)
     parts, left = [], WORD_TEXT
-    for x in d.iter_inner_content():  # nell'ordine del documento: una tabella resta nella sua lezione
-        for r in _table_rows(x) if hasattr(x, "rows") else [[x.text]]:
+    for x in _inside(d.element.body, W + "p", W + "tbl"):  # nell'ordine del documento: una tabella resta nella sua lezione
+        for r in _table_rows(x) if x.tag == W + "tbl" else [[_said(x)]]:
             left -= sum(map(len, r))
             if left < 0:  # una cella unita in lungo si ripete a ogni riga
                 raise ValueError(WORD_BIG)

@@ -161,7 +161,7 @@ Quando esce una versione nuova, nella pagina delle materie compare una riga con 
 - **Groq scrive «Invalid session token» o «signup_blocked».** È un problema del suo sito, non tuo. Groq è facoltativa: usa OpenRouter.
 - **OpenRouter non si collega.** Viva voce ti dice perché. Premi «Riprova», oppure «Incolla una chiave»: la crei sul sito di OpenRouter e la copi.
 - **Il docente non si sente.** Nel mixer del volume di Windows controlla che Microsoft Edge non sia silenziato, poi nelle Impostazioni scegli di nuovo la voce.
-- **Non vedi le immagini di un file Word o PowerPoint.** Viva voce non le legge: esporta il file in PDF e carica quello.
+- **Mancano le immagini o le caselle di testo di un file Word.** Viva voce non le legge: esporta il file in PDF e carica quello.
 
 ## Per chi sviluppa
 

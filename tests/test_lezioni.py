@@ -215,6 +215,7 @@ ok(not cerca(corso_di(lambda k: f"Fisiologia - Lezione {k}", 2)), "due soli tito
 
 print("Word e testo")
 import docx  # noqa: E402
+from docx.oxml.ns import nsdecls  # noqa: E402
 
 
 def word(parts) -> bytes:
@@ -285,6 +286,27 @@ d.save(buf)
 righe = [" | ".join(dict.fromkeys(c.text.strip() for c in r.cells)) for r in docx.Document(io.BytesIO(buf.getvalue())).tables[0].rows]
 letto = ingest.read_docx(buf.getvalue()).text
 ok(letto == ingest.clean("\n".join([*righe, "Dopo la tabella"])), f"celle unite in largo e in lungo: ogni riga si legge come la vede chi apre il Word ({letto!r})")
+
+
+def grezzo(*blocchi) -> bytes:
+    """Un Word con dentro questo XML, com'è."""
+    d, buf = docx.Document(), io.BytesIO()
+    for x in blocchi:
+        d.element.body.insert(len(d.element.body) - 1, docx.oxml.parse_xml(re.sub(r"^<w:\w+", rf"\g<0> {nsdecls('w')}", x)))
+    d.save(buf)
+    return buf.getvalue()
+
+
+t, chi = lambda x: f'<w:r><w:t xml:space="preserve">{x}</w:t></w:r>', 'w:id="1" w:author="Anna" w:date="2026-01-01T00:00:00Z"'  # noqa: E731
+letto = ingest.read_docx(grezzo(
+    f'<w:p>{t("Il cuore ha ")}<w:del {chi}><w:r><w:delText>tre </w:delText></w:r></w:del><w:ins {chi}>{t("quattro ")}</w:ins>{t("cavità.")}</w:p>',
+    f'<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:rPr><w:ins {chi}/></w:rPr></w:pPr><w:ins {chi}>{t("Titolo aggiunto")}</w:ins></w:p>',
+    f'<w:p><w:moveFrom {chi}>{t("Spostato")}</w:moveFrom></w:p>', f'<w:p><w:moveTo {chi}>{t("Spostato")}</w:moveTo></w:p>',
+    f'<w:p>{t("Un nodulo di ")}<w:smartTag w:element="metricconverter">{t("5 cm")}</w:smartTag>{t(", figura ")}<w:fldSimple w:instr=" SEQ Figura ">{t("2")}</w:fldSimple></w:p>',
+    f'<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent><w:p>{t("Un riquadro ")}<w:sdt><w:sdtContent><w:ins {chi}>{t("intero")}</w:ins></w:sdtContent></w:sdt></w:p></w:sdtContent></w:sdt>',
+    f'<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr><w:sdtContent><w:p>{t("Il cuore, pagina 3")}</w:p></w:sdtContent></w:sdt>'))
+ok(letto.text.split() == "Il cuore ha quattro cavità. Titolo aggiunto Spostato Un nodulo di 5 cm, figura 2 Un riquadro intero".split() and letto.marks == [(1, "Titolo aggiunto", 1)],
+   f"revisioni come se fossero accettate, riquadri, campi e misure; il sommario no ({letto.text!r}, {letto.marks})")
 
 print("ordine naturale")
 file = ["Lezione 10 - rene", "Slide extra", "Lezione 2", "lez_03 cuore", "Sbobina 4", "Lezione XI", "1. Introduzione"]

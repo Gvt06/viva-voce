@@ -54,6 +54,7 @@ Richiesta di Gaetano: programma, file, AI, sito, scaricamenti, GitHub e privacy.
 - La finestra del programma si apre con un codice che dura pochi secondi; un secondo avvio riconosce solo il proprio programma.
 - File, pacchetti e copie si leggono con le stesse regole e gli stessi limiti. Un pacchetto o una copia entra tutto o niente.
 - Appunti, schede e risposte arrivano all'AI come materiale. Il voto finale segue i punteggi delle risposte, comunque l'AI li scriva; quelli che mancano non contano come zero.
+- Nei Word si legge anche il testo aggiunto o spostato con le revisioni, quello nei riquadri e nei campi: prima mancava, senza avviso. La lettura è un passaggio solo, più veloce con i documenti lunghi. Provata su 400 Word a caso: stesso testo di prima, tranne un salto di pagina dentro un paragrafo, che ora va a capo.
 - Un Word si misura per elementi e caratteri: quattrocento pagine si leggono anche se una conversione da PDF ha messo ogni parola in un pezzo suo.
 - Sito: «Cancella tutto» in «I tuoi dati», per chi usa un computer non suo.
 - La voce di Sara e Nicola è la stessa, presa da indirizzi che non cambiano contenuto (395 MB invece di 375): stessi modello e voci, stessi dati di pronuncia dell'italiano, controllati file per file.

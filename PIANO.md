@@ -198,7 +198,7 @@ Tutto provato su copie, con dati e chiavi finti, e ogni modifica ha il suo colla
 | Gruppo | Che cosa fa adesso | Dove |
 |---|---|---|
 | Finestra e programma | la finestra si apre con un codice che vale solo per quella pagina e per pochi secondi; «è già aperto?» riconosce solo il proprio programma; le copie di riserva sono senza chiavi | `vv/browser.py`, `App.opens`, `Store.spare`, `vivavoce.py` |
-| File, pacchetti, copie | un solo modo di leggere zip e JSON, con limiti che contano anche elementi e caratteri; una copia o un pacchetto entra tutto o niente | `unzip`, `read_json`, `put_all` in `vv/store.py`; `TYPES` in `vv/copia.py`; `vv/ingest.py` |
+| File, pacchetti, copie | un solo modo di leggere zip e JSON, con limiti che contano anche elementi e caratteri; una copia o un pacchetto entra tutto o niente; nei Word si legge anche il testo aggiunto con le revisioni | `unzip`, `read_json`, `put_all` in `vv/store.py`; `TYPES` in `vv/copia.py`; `vv/ingest.py` |
 | Istruzioni all'AI e voto | note, schede e risposte sono «materiale»; il voto segue i punteggi, con 6 punti di margine; un punteggio che manca non vale zero | `DATA_RULE`, `flat`, `voteRange` in `web/app.js`; `_flat` in `vv/server.py` |
 | Sito | «Cancella tutto», anche senza rete; ritorno da OpenRouter solo nella scheda che ci è andata; intestazioni nuove subito a tutti | `sito/ponte.js`, `sito/sw.js`, `sito/_headers` |
 | Scaricamenti e GitHub | voce del docente da indirizzi che non cambiano contenuto; librerie, azioni e Inno Setup a versione fissa; Python 3.14 negli installatori | `vv/voce.py`, `packaging/requirements.txt`, `.github/workflows/`, `tests/test_costruzione.py` |
@@ -222,7 +222,8 @@ Tutto provato su copie, con dati e chiavi finti, e ogni modifica ha il suo colla
 9. **Il nome della voce sulla pagina Privacy di OpenRouter** si vede solo dopo l'accesso. Il testo parla di «free» e «train»: se quando ci passi leggi parole diverse, dimmele.
 10. **La data dell'esame** ora si può mettere, ma nessuno la chiede. **Proposta:** chiederla una volta, dopo la prima interrogazione finita, con «Più tardi».
 11. **Uscire dall'interrogazione.** Chi prova l'app cerca una parola come «Esci»; adesso c'è il Menu, e l'interrogazione resta a metà da riprendere. Non l'ho cambiata perché quella schermata è il modello.
-12. **«Continua sul telefono».** Quando il sito è online, il programma può proporre la copia per il telefono con un QR. Non fatto: serve l'indirizzo.
+12. **Word: che cosa ancora non si legge.** Le caselle di testo, le tabelle dentro altre tabelle e i simboli messi con il carattere «Symbol». Con il PDF di solito si leggono. **Proposta:** aggiungere le caselle di testo nella prossima versione, se gli studenti le usano davvero.
+13. **«Continua sul telefono».** Quando il sito è online, il programma può proporre la copia per il telefono con un QR. Non fatto: serve l'indirizzo.
 
 ---
 
