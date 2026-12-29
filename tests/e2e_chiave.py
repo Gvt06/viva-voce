@@ -47,7 +47,7 @@ def calls():
 
 
 try:
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
     prov = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/providers?refresh=1", headers={"X-VV-Token": tok})).read())
     if [p for p in prov["providers"] if p["name"] == "claude"][0].get("version") != "0.0.0-finto":
         sys.exit("Il comando claude trovato non è quello finto dei test: mi fermo per non consumare il tuo piano.")
@@ -63,7 +63,7 @@ try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
-        page.goto(URL); ui.ready(page); ui.later(page)
+        page.goto(isola.door(URL)); ui.ready(page); ui.later(page)
 
         print("== una richiesta all'AI prima della scelta")
         ui.subject(page, "Fisiologia"); page.click("[data-act=toggle][data-id=t1]")

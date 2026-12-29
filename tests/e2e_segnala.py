@@ -1,6 +1,6 @@
 """Collaudo nel browser di «Segnala un problema» e dell'avviso di versione nuova (GitHub finto): dal menu, accanto agli errori, da tastiera,
 con il programma chiuso, su schermo stretto. Uso: python tests/e2e_segnala.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente programmi veri nei collaudi)
+import isola  # per primo: niente programmi veri nei collaudi
 import json
 import os
 import re
@@ -51,7 +51,7 @@ def until(fn, secs=15):
 
 try:
     until(lambda: urllib.request.urlopen(URL + "api/ping", timeout=1).status == 200, 40)
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
     def put(path, doc):
         urllib.request.urlopen(urllib.request.Request(URL + path, data=json.dumps(doc).encode(), method="PUT", headers={"X-VV-Token": tok, "Content-Type": "application/json"}))
@@ -70,17 +70,17 @@ try:
         out = lambda: page.inner_text("#tl-out")  # noqa: E731
 
         print("== avviso di versione nuova")
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ok(until(lambda: "È uscita la versione 9.0.1: ora il docente aspetta" in page.inner_text("#news")), "one line with what changes")
         ok(page.get_attribute("#news a", "href").startswith("https://github.com/Gvt06/viva-voce/releases/"), "«Scarica» goes to the official file")
         page.screenshot(path=str(OUT / "s1-versione-nuova.png"))
         page.route("https://github.com/**", lambda r: r.fulfill(body="finto"))
         page.click("#news a")
         ok(until(lambda: "materie e progressi restano" in page.inner_text("#news")) and fake_github.STATE["seen"].__len__() == 1, "after the click: what to do next. One request in all")
-        page.goto(URL); page.wait_for_selector("#news")
+        page.goto(isola.door(URL)); page.wait_for_selector("#news")
         page.click("#news [data-act=newsLater]")
         ok(until(lambda: not page.query_selector("#news")), "«Più tardi»: gone")
-        page.goto(URL); ui.home(page); page.wait_for_timeout(600)
+        page.goto(isola.door(URL)); ui.home(page); page.wait_for_timeout(600)
         ok(not page.query_selector("#news") and len(fake_github.STATE["seen"]) == 1, "and it does not come back today")
 
         print("== segnala un problema: dal menu")
@@ -114,7 +114,14 @@ try:
         page.click("[data-act=tellClose]")
         ok(page.is_visible(".errbox") and page.is_hidden("#tell"), "closing it, the error and the window below are still there")
         page.unroute("**/api/doc/subjects/**")
-        page.goto(URL); ui.home(page)
+        page.goto(isola.door(URL)); ui.home(page)
+        ok(page.url == URL, f"l'indirizzo con cui si è aperta non resta scritto ({page.url})")
+        page.reload(); ui.home(page)
+        ok(page.is_visible("#v-home .step"), "ricaricando, la pagina funziona ancora")
+        bare = ctx.new_page()
+        bare.goto(URL)
+        ok(until(lambda: "dalla sua icona" in bare.inner_text(".closed")), "in un'altra scheda l'indirizzo da solo non basta, e la pagina dice come si apre")
+        bare.close()
         page.click("#v-home .step [data-act=quick]")
         ok(until(lambda: page.is_visible("#ss-err [data-act=tell]")), "beside the error of the interrogation too")
         page.screenshot(path=str(OUT / "s4-errore-interrogazione.png"))

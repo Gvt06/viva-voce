@@ -15,6 +15,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from vv.browser import address  # noqa: E402
+
 exe, pdf = sys.argv[1], Path(sys.argv[2])
 home = Path(tempfile.mkdtemp(prefix="vv-prova-"))
 proc = subprocess.Popen([exe, "--no-browser", "--port", "8797"], env=dict(os.environ, VIVAVOCE_HOME=str(home), VIVAVOCE_ISOLATO="1"))
@@ -42,8 +45,8 @@ while True:  # la porta vera la scrive il programma in avvio.json
     if proc.poll() is not None:
         fail(f"il programma si è chiuso subito (codice {proc.returncode})")
     try:
-        port = json.loads((home / "avvio.json").read_text("utf-8"))["port"]
-        base = f"http://127.0.0.1:{port}"
+        info = json.loads((home / "avvio.json").read_text("utf-8"))
+        base = f"http://127.0.0.1:{info['port']}"
         if json.loads(call("GET", "/api/ping")).get("app") == "vivavoce":
             break
     except Exception:
@@ -53,8 +56,10 @@ while True:  # la porta vera la scrive il programma in avvio.json
     time.sleep(0.5)
 print(f"avviato in {time.time() - t0:.1f} s")
 
-html = call("GET", "/").decode("utf-8")
+html = call("GET", address(info["port"], info["key"])[len(base):]).decode("utf-8")
 token = re.search(r'name="vv-token" content="([^"]+)"', html).group(1)
+if token in call("GET", "/").decode("utf-8"):
+    fail("la pagina si apre anche senza il suo codice")
 if b"use strict" not in call("GET", "/app.js") or not call("GET", "/style.css"):
     fail("interfaccia incompleta")
 call("PUT", "/api/doc/subjects/prova", {"id": "prova", "name": "Prova", "notes": "", "style": "equilibrato", "at": 1}, token=token)

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 import threading
@@ -26,7 +27,7 @@ from pathlib import Path
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from vv.browser import app_browser, launch  # noqa: E402
+from vv.browser import address, app_browser, launch, proof, same  # noqa: E402
 from vv.nome import NOME  # noqa: E402
 from vv.store import app_dir  # noqa: E402
 
@@ -37,18 +38,19 @@ if sys.platform == "darwin":
         os.environ["SSL_CERT_FILE"] = "/etc/ssl/cert.pem"
 
 
-def already_running(root: Path) -> int | None:
-    info = root / "avvio.json"
-    if not info.exists():
-        return None
+def already_running(root: Path) -> str | None:
+    """L'indirizzo che apre il programma già avviato, se è lui a rispondere. Prima della 1.8.0 avvio.json non aveva la chiave:
+    una versione ancora aperta mentre si aggiorna va riconosciuta, due programmi non devono usare gli stessi dati."""
     try:
-        port = int(json.loads(info.read_text("utf-8"))["port"])
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1.5) as r:
-            if json.loads(r.read().decode()).get("app") == "vivavoce":
-                return port
+        info = json.loads((root / "avvio.json").read_text("utf-8"))
+        port, key, n = int(info["port"]), info.get("key") or "", secrets.token_urlsafe(12)
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping?n={n}", timeout=1.5) as r:
+            pong = json.loads(r.read().decode())
+        if pong.get("app") != "vivavoce" or not same(pong.get("prova") or "", key and proof(key, "ping:" + n)):
+            return None
     except Exception:
         return None
-    return None
+    return address(port, key) if key else f"http://127.0.0.1:{port}/"
 
 
 def open_ui(url: str, how: str) -> None:
@@ -104,11 +106,12 @@ def main() -> None:
     args, _ = ap.parse_known_args()  # macOS a volte aggiunge argomenti suoi
     root = app_dir()
     setup_log(root)
-    port = already_running(root)
-    if port:
-        print(f"{NOME} è già aperto: http://127.0.0.1:{port}/")
+    shown = lambda url: url if args.no_browser else url.partition("?")[0]  # noqa: E731  (nel registro niente codici)
+    url = already_running(root)
+    if url:
+        print(f"{NOME} è già aperto: {shown(url)}")
         if not args.no_browser:
-            open_ui(f"http://127.0.0.1:{port}/", args.browser)
+            open_ui(url, args.browser)
         return
     if sys.platform == "darwin" and getattr(sys, "frozen", False) and not (args.server or args.no_browser):
         # Su Mac un'app resta «aperta» finché il suo processo gira e un nuovo doppio clic non la riavvia:
@@ -120,9 +123,10 @@ def main() -> None:
     from vv.server import serve  # qui e non in cima: il processo della voce non deve caricare PyMuPDF
     httpd, app = serve(root, args.port)
     info = root / "avvio.json"
-    info.write_text(json.dumps({"port": app.port, "pid": os.getpid()}), "utf-8")
-    url = f"http://127.0.0.1:{app.port}/"
-    print(f"\n  {NOME} è aperto: {url}\n  I tuoi dati sono in: {root}")
+    with open(info, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:  # la chiave la legge solo il proprietario
+        json.dump({"port": app.port, "pid": os.getpid(), "key": app.key}, f)
+    url = address(app.port, app.key)
+    print(f"\n  {NOME} è aperto: {shown(url)}\n  I tuoi dati sono in: {root}")
     print(f"  Si chiude da solo quando chiudi la sua finestra (o con Impostazioni > Chiudi {NOME}).\n")
     threading.Thread(target=watchdog, args=(httpd, app, not (args.no_browser or args.resta_aperto)), daemon=True).start()
     edge_mac.start(app, auto=True)  # su Mac la voce naturale si prepara da sola

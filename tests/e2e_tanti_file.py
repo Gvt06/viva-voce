@@ -2,7 +2,7 @@
 «Controlla» che restano anche dopo «Rianalizza», un Word, una materia nata con la 1.6.1, «Dal programma», il pacchetto, il ritorno dalla
 spiegazione. Progressi, domande d'esame collegate e argomenti spostati a mano non si perdono mai. AI finta (righe «§L», vedi fake_brain.py).
 Uso: python tests/e2e_tanti_file.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import isola  # per primo: niente AI vere nei collaudi
 import io
 import json
 import os
@@ -45,7 +45,7 @@ def ok(c, m):
         fails.append(m)
 
 
-TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
 
 def req(method, path, body=None):
@@ -129,7 +129,7 @@ try:
         sez = lambda sid: [x["name"] for x in state()["sections"][sid]]
 
         def apri(sid, pagina=""):  # pagina: files, real o find, da «Altro»
-            page.goto(URL)
+            page.goto(isola.door(URL))
             ui.chip(page, "AI:", 30000)
             page.click(f"#v-home .item[data-act=open][data-id={sid}]")
             page.wait_for_selector("#v-subject h1")
@@ -318,7 +318,7 @@ try:
         got = req("POST", "api/import", req("GET", "api/export/w"))
         nuova = got["subject"]
         ok(dove(nuova) == before, f"imported: same sheets in the same lessons ({len(before)})")
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.chip(page, "AI:", 30000)
         page.click(f"#v-home .item[data-act=open][data-id='{nuova}']")
         ui.pane(page, "files")

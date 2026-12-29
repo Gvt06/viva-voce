@@ -42,7 +42,7 @@ def ok(c, m):
         fails.append(m)
 
 
-TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
 
 def req(method, path, body=None):
@@ -97,7 +97,7 @@ try:
         page.on("pageerror", lambda e: errors.append(str(e)))
 
         def reopen(sid="s"):
-            page.goto(URL)
+            page.goto(isola.door(URL))
             ui.chip(page, "AI:", 30000)
             if sid:
                 page.click(f"#v-home .item[data-act=open][data-id={sid}]")
@@ -183,7 +183,7 @@ try:
         ui.pane(page, "files")
         ok("in coda: parte da solo" in page.inner_text(".mat:has-text('Seconda')"), "la seconda si mette in coda e lo dice accanto al file")
         page.screenshot(path=str(OUT / "s2-coda.png"), full_page=True)
-        page.goto(URL)  # ricarico: l'analisi continua sul server
+        page.goto(isola.door(URL))  # ricarico: l'analisi continua sul server
         page.click("#v-home .item[data-act=open][data-id=q]"); ui.pane(page, "files")
         page.wait_for_selector(".mat .busybar", state="attached", timeout=15000)
         ok(True, "ricaricata la pagina, si segue ancora l'analisi in corso")
@@ -235,7 +235,7 @@ try:
         ui.menu(page, "home")
         cur = state()["current"]; start = cur["startedAt"] - 86_400_000
         req("PUT", "api/current", {**cur, "startedAt": start, "at": start + 120_000})  # lasciata ieri dopo due minuti
-        page.goto(URL)
+        page.goto(isola.door(URL))
         page.click("#v-home [data-act=resumeEnd]")
         page.wait_for_selector("#v-report .small:has-text('minut')", timeout=20000)
         said = page.inner_text("#v-report .small >> nth=0")
@@ -245,7 +245,7 @@ try:
         print("== «Interrogami» mentre cerco ancora l'AI")
         held = []
         page.route("**/api/providers*", lambda r: held.append(r))
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.subject(page, "Microbiologia"); page.click("#sj-top [data-act=quick]")
         said = page.inner_text("#m-body")
         ok("Un attimo" in said and "Collega" not in said and "Manca" not in said, f"non propone di collegare un'AI che forse c'è già ({said!r})")
@@ -275,7 +275,7 @@ try:
 
         print("== due finestre insieme")
         p2 = ctx.new_page()
-        p2.goto(URL)
+        p2.goto(isola.door(URL))
         p2.click("#v-home .item[data-act=open][data-id=s]")
         page.click("[data-act=realEdit]")
         page.fill("#rq", page.input_value("#rq") + "\nTubercolosi")

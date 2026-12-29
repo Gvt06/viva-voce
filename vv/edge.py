@@ -17,7 +17,6 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import quote
 
 from .ai import IS_WIN, NO_WINDOW, AIError
 from .store import app_dir
@@ -64,10 +63,10 @@ def find() -> list[str] | None:
 
 
 class EdgeVoice:
-    def __init__(self, root: Path):
-        self.root = root
+    def __init__(self, root: Path, door):
+        """door: dà l'indirizzo che apre la pagina nascosta, nuovo ogni volta."""
+        self.root, self.door = root, door
         self.key = secrets.token_urlsafe(24)  # la pagina nascosta ha una chiave sua: non vede i dati dello studente
-        self.port = 0
         self.proc: subprocess.Popen | None = None
         self.mine = False               # il processo avviato è proprio quello della pagina (non l'ha passata a un altro Edge)
         self.cond = threading.Condition()
@@ -111,9 +110,8 @@ class EdgeVoice:
             with self.cond:
                 self.ready, self.why, self.mine = False, "", False
                 self._send()  # un comando vuoto: la pagina nuova non rilegge l'ultima frase
-            url = f"http://127.0.0.1:{self.port}/edge-voce?k={quote(self.key)}"
             try:
-                self.proc = subprocess.Popen([*exe, f"--app={url}", f"--user-data-dir={self.root / 'edge-voce'}", *FLAGS],
+                self.proc = subprocess.Popen([*exe, f"--app={self.door()}", f"--user-data-dir={self.root / 'edge-voce'}", *FLAGS],
                                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                              creationflags=NO_WINDOW, start_new_session=not IS_WIN)
             except OSError as e:

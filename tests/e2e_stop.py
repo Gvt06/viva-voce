@@ -80,7 +80,7 @@ def edge():  # frasi lette da Edge
 
 
 try:
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
     def put(path, doc):
         urllib.request.urlopen(urllib.request.Request(URL + path, data=json.dumps(doc).encode(), method="PUT",
@@ -122,7 +122,7 @@ try:
             ok(voce() == "off" and not ev("document.body.classList.contains('speaking')") and heard() == n, what)
 
         def explain():  # dalla pagina della materia, come uno studente
-            page.goto(URL); ui.home(page)
+            page.goto(isola.door(URL)); ui.home(page)
             page.click("#v-home .item[data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
             page.click("[data-act=explain][data-id=t1]"); page.wait_for_selector("#ex-vc")
 

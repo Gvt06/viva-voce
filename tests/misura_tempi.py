@@ -33,7 +33,7 @@ for _ in range(50):
 N = 7
 try:
     import re
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
     def put(path, doc):
         urllib.request.urlopen(urllib.request.Request(URL + path, data=json.dumps(doc).encode(), method="PUT",
@@ -48,9 +48,9 @@ try:
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(URL); ui.ready(page)
+        page.goto(isola.door(URL)); ui.ready(page)
         for _ in range(N):
-            t = time.perf_counter(); page.goto(URL); ui.ready(page)
+            t = time.perf_counter(); page.goto(isola.door(URL)); ui.ready(page)
             res["apertura"].append(time.perf_counter() - t)
             time.sleep(0.6)  # come una persona: si clicca dopo aver visto la schermata
             t = time.perf_counter(); ui.menu(page, "history"); page.wait_for_selector("#v-history:not([hidden])", state="visible")

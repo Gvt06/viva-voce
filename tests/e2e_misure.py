@@ -1,6 +1,6 @@
 """Le schermate principali non ricrescono: parole, cose da toccare e altezza, con 14 argomenti, su un telefono da 375×812 e su uno da 360×640.
 I limiti sono in tests/ui.py. Uso: python tests/e2e_misure.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import isola  # per primo: niente AI vere nei collaudi
 import json
 import os
 import re
@@ -64,7 +64,7 @@ def sizes(page, what):
 
 
 def new_student(page):
-    page.goto(URL)
+    page.goto(isola.door(URL))
     page.wait_for_selector(f"{ui.STEP}[data-step=empty]")
     sizes(page, "prima apertura")
     page.set_input_files("#h-files", str(ROOT / "tests" / "fixtures" / "prova_grafici.pdf"))
@@ -72,7 +72,7 @@ def new_student(page):
     sizes(page, "file letto")
     orr["wait"] = 5  # l'AI ci pensa: si vede «Preparo le domande»
     req("PUT", "api/settings", {"openrouterKey": KEY, "tts": False, "micChecked": True})
-    page.goto(URL)
+    page.goto(isola.door(URL))
     page.wait_for_selector(f"{ui.STEP}[data-step=prep]")
     sizes(page, "prepara")
     orr["wait"] = 0
@@ -88,7 +88,7 @@ def every_day(page):
     subject("b", "Biochimica", {})
     ago = (int(time.time()) - DAY) * 1000
     req("PUT", "api/doc/sessions/x", {"id": "x", "subjectId": "f", "subjectName": "Fisiologia", "mode": "esame", "at": ago, "end": ago + 600000, "report": {"voto": 26}})
-    page.goto(URL)
+    page.goto(isola.door(URL))
     page.wait_for_selector("#v-home .items")
     sizes(page, "materie")
     ui.subject(page, "Fisiologia")
@@ -115,7 +115,7 @@ try:
             break
         except OSError:
             time.sleep(0.2)
-    TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 375, "height": 812}, has_touch=True).new_page()

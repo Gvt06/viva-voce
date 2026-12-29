@@ -26,14 +26,15 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from . import attesa, azure, browser, copia, domande, edge, edge_mac, ingest, lezioni, novita, segnala
-from .ai import TURN, AIError, Router, parse_json, pause
+from .ai import TURN, AIError, Router, model_ok, parse_json, pause
 from .nome import NOME
 from .store import COLLS, ID_RE, Store, atomic_write, remove
 from .voce import Voce
 
 # Nell'eseguibile (PyInstaller) i file dell'interfaccia stanno nella cartella interna del pacchetto.
 WEB = (Path(getattr(sys, "_MEIPASS", "")) / "web") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "web"
-FIG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,120}\.png$")
+FIG_RE = re.compile(r"[A-Za-z0-9_.-]{1,120}\.png")
+CODE_S = 30  # secondi: un indirizzo di browser.address() vale questo tempo dal primo uso (un browser può chiederlo due volte)
 MAX_UPLOAD = 300 * 1024 * 1024
 SOUND_MAX = 24 * 1024 * 1024  # Groq gratuito accetta registrazioni fino a 25 MB
 COPY_MAX = 1024 * 1024 * 1024  # una copia di tutto, con i grafici di tante materie
@@ -79,8 +80,10 @@ class App:
         if self.store.settings.get("provider") == "codex":  # dalla 1.5.0 ChatGPT si collega con «Sign in with ChatGPT»
             self.store.update_settings({"provider": "chatgpt"})
         self.voce = Voce(root)
-        self.edge = edge.EdgeVoice(root)
+        self.edge = edge.EdgeVoice(root, lambda: browser.address(self.port, self.key, "/edge-voce"))
         self.token = secrets.token_urlsafe(24)
+        self.key = os.environ.get("VIVAVOCE_CHIAVE") or secrets.token_urlsafe(32)  # di questo avvio, in avvio.json: apre la finestra (la variabile: nei collaudi)
+        self.codes: dict[str, float] = {}  # codici già usati → quando
         self.jobs: dict[str, dict] = {}
         self.wheres: dict[str, tuple] = {}  # materiale → (inizi delle lezioni, dove sta ogni frase): si rifà se le lezioni cambiano
         self.port = 0
@@ -88,6 +91,16 @@ class App:
         self.last_seen = time.time()   # ultima richiesta della finestra (battito ogni 15 s)
         self.bye_at: float | None = None  # la finestra ha detto che si sta chiudendo
         self.quit = threading.Event()
+
+    def opens(self, path: str, query: str) -> bool:
+        """L'indirizzo è di browser.address(), per questa pagina, e non è vecchio."""
+        once, _, sign = urllib.parse.parse_qs(query).get("k", [""])[0].partition(".")
+        return browser.same(sign, browser.proof(self.key, path + once)) and time.time() - self.codes.setdefault(once, time.time()) < CODE_S
+
+    def fig_file(self, f: dict) -> Path | None:
+        """Il file di un grafico, se il nome scritto nei dati è di un file della cartella dei grafici."""
+        name = str(f.get("file") or "")
+        return self.root / "figure" / name if FIG_RE.fullmatch(name) else None
 
     def touch(self) -> None:
         self.last_seen = time.time()
@@ -298,7 +311,7 @@ class App:
 
     # ------------------------------------------------------------ pacchetti: materie pronte da condividere
     def fig_paths(self, sid: str) -> list[Path]:
-        return [self.root / "figure" / f["file"] for f in self.store.all("figures") if f.get("subjectId") == sid and FIG_RE.match(str(f.get("file") or ""))]
+        return [p for f in self.store.all("figures") if f.get("subjectId") == sid and (p := self.fig_file(f))]
 
     def export_pack(self, sid: str, with_figures: bool = False) -> tuple[str, bytes]:
         """Una materia con i suoi argomenti in un file .vivavoce (zip), senza progressi e senza i file originali.
@@ -307,8 +320,7 @@ class App:
         if not subj:
             raise ValueError("Materia non trovata.")
         mats = [m for m in self.store.all("materials") if m.get("subjectId") == sid]
-        figs = [f for f in self.store.all("figures") if with_figures and f.get("subjectId") == sid
-                and FIG_RE.match(str(f.get("file") or "")) and (self.root / "figure" / str(f.get("file"))).exists()]
+        figs = [f for f in self.store.all("figures") if with_figures and f.get("subjectId") == sid and (p := self.fig_file(f)) and p.exists()]
         tops = [t for t in self.store.all("topics") if t.get("subjectId") == sid]
         real = _real(subj.get("real"))
         tpos = {t["id"]: k for k, t in enumerate(tops)}
@@ -592,7 +604,8 @@ class App:
                 self.store.put("topics", new)
             for f in figs:
                 self.store.delete("figures", f["id"])
-                remove(self.root / "figure" / f["file"])
+                if p := self.fig_file(f):
+                    remove(p)
         for p in (self.root / "materiali").glob(f"{mid}.*"):
             remove(p)
 
@@ -707,7 +720,7 @@ class App:
                 pics = f", con {len(sfigs)} grafic{'o' if len(sfigs) == 1 else 'i'}" if sfigs else ""
                 job["message"] = f"Parte {i + 1} di {len(segs)}{pics}" if len(segs) > 1 else "Ci vuole circa un minuto"
                 fcode = {f"F{k + 1}": f for k, f in enumerate(sfigs)}
-                images = [self.root / "figure" / f["file"] for f in sfigs]
+                images = [p for f in sfigs if (p := self.fig_file(f))]
                 if last_who == "gemini":  # il livello gratuito di Gemini vuole poche richieste al minuto
                     wait = 13 - (time.time() - last_call)
                     if wait > 0:
@@ -1191,6 +1204,7 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -1227,15 +1241,15 @@ def make_handler(app: App):
             return json.loads(b.decode("utf-8")) if b else None
 
         def _auth(self) -> bool:
-            if not self._host_ok() or self.headers.get("X-VV-Token") != app.token:
-                self._err(403, "Richiesta non autorizzata.", "forbidden")
+            if not self._host_ok() or not browser.same(self.headers.get("X-VV-Token") or "", app.token):
+                self._err(403, f"Questa finestra non è più collegata a {NOME}: chiudila e apri {NOME} dalla sua icona.", "forbidden")
                 return False
             app.touch()
             return True
 
         def _edge_ok(self, q: dict) -> bool:
-            """La pagina nascosta aperta in Edge (vv/edge.py) ha una chiave sua, che apre solo le sue tre rotte."""
-            return self._host_ok() and q.get("k", [""])[0] == app.edge.key
+            """La pagina nascosta aperta in Edge (vv/edge.py) ha una chiave sua, che serve solo a sapere che cosa leggere e a dire com'è andata."""
+            return self._host_ok() and browser.same(q.get("k", [""])[0], app.edge.key)
 
         async def _answer(self, fn):
             """Ogni richiesta ha una risposta, anche se qualcosa va storto: la pagina non resta mai ad aspettare."""
@@ -1278,17 +1292,17 @@ def make_handler(app: App):
         async def _get(self):
             if not self._host_ok():
                 return self._err(403, "Host non valido.", "forbidden")
-            path = urllib.parse.urlparse(self.path).path
+            path, query = urllib.parse.urlparse(self.path).path, urllib.parse.urlparse(self.path).query
+            if path == "/edge-voce" and app.opens(path, query):
+                return self._send(200, _page("edge-voce.html", app.edge.key), "text/html; charset=utf-8",
+                                  {"Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'"})
             if path in ("/edge-voce", "/api/edge/prossimo"):
-                q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                if not self._edge_ok(q):
+                q = urllib.parse.parse_qs(query)
+                if path == "/edge-voce" or not self._edge_ok(q):
                     return self._err(403, "Richiesta non autorizzata.", "forbidden")
-                if path == "/edge-voce":
-                    return self._send(200, _page("edge-voce.html"), "text/html; charset=utf-8",
-                                      {"Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'"})
                 return self._json(app.edge.next(int(q.get("n", ["0"])[0] or 0)))
-            if path in ("/", "/index.html"):
-                return self._send(200, _page("index.html", app.token), "text/html; charset=utf-8",
+            if path in ("/", "/index.html"):  # senza codice la pagina arriva lo stesso, ma vuota: se si ricarica, l'accesso ce l'ha già (web/app.js)
+                return self._send(200, _page("index.html", app.token if app.opens("/", query) else ""), "text/html; charset=utf-8",
                                   {"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
             if path in ("/app.js", "/style.css", "/edge-voce.js"):
                 f = WEB / path[1:]
@@ -1297,13 +1311,13 @@ def make_handler(app: App):
             if path in ("/font/bricolage-500.woff2", "/font/bricolage-800.woff2"):
                 return self._send(200, (WEB / path[1:]).read_bytes(), "font/woff2", {"Cache-Control": "max-age=86400"})
             if path.startswith("/figure/"):
-                name = path.rsplit("/", 1)[-1]
-                f = app.root / "figure" / name
-                if FIG_RE.match(name) and f.exists():
+                f = app.fig_file({"file": path.rsplit("/", 1)[-1]})
+                if f and f.exists():
                     return self._send(200, f.read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
                 return self._err(404, "Figura non trovata.")
-            if path == "/api/ping":
-                return self._json({"app": "vivavoce", "version": VERSION})
+            if path == "/api/ping":  # n: chi chiede vuole la prova di parlare con questo programma (already_running)
+                n = urllib.parse.parse_qs(query).get("n", [""])[0]
+                return self._json({"app": "vivavoce", "version": VERSION, **({"prova": browser.proof(app.key, "ping:" + n)} if n else {})})
             m = re.match(r"^/openrouter/ritorno/([\w-]{0,60})$", path)
             if m and self.headers.get("Sec-Fetch-Dest", "document") != "document":  # si torna aprendo la pagina: mai di nascosto da un altro sito, per esempio con un'immagine
                 return self._err(403, "Richiesta non autorizzata.", "forbidden")
@@ -1390,7 +1404,7 @@ def make_handler(app: App):
                         return self._err(400, "Chiave non valida: copia solo la chiave, senza spazi o a capo.")
                 if patch.get("edgeGet") not in (None, "", "no") or not all(isinstance(patch.get(k), (bool, type(None))) for k in ("openrouterMore", "updates")):
                     return self._err(400, "Scelta non valida.")
-                if patch.get("claudeAuth") not in (None, "", "piano", "chiave"):
+                if patch.get("claudeAuth") not in (None, "", "piano", "chiave") or not all(patch.get(k) in (None, "") or model_ok(patch[k]) for k in ("claudeModel", "claudeQuickModel")):
                     return self._err(400, "Scelta non valida.")
                 if patch.get("kVoice") not in (None, "", "sara", "nicola", "browser", *edge.VOICES):
                     return self._err(400, "Voce sconosciuta.")
@@ -1442,7 +1456,7 @@ def make_handler(app: App):
             u = urllib.parse.urlparse(self.path)
             path, q = u.path, urllib.parse.parse_qs(u.query)
             if path == "/api/bye":  # navigator.sendBeacon non può mandare intestazioni: token nella query
-                if self._host_ok() and q.get("t", [""])[0] == app.token:
+                if self._host_ok() and browser.same(q.get("t", [""])[0], app.token):
                     app.bye_at = time.time()
                     app.edge.hush(app.edge.current)  # la finestra si chiude o si ricarica: il docente tace
                 return self._send(204, b"", "text/plain")
@@ -1612,7 +1626,7 @@ def make_handler(app: App):
                     for m in (b.get("messages") or []) if str(m.get("content") or "").strip()]
             if not msgs or msgs[-1]["role"] != "user":
                 return self._err(400, "Richiesta non valida.")
-            images = [app.root / "figure" / f["file"] for fid in (b.get("figures") or [])[:6] if (f := app.store.get("figures", str(fid)))]
+            images = [p for fid in (b.get("figures") or [])[:6] if (f := app.store.get("figures", str(fid))) and (p := app.fig_file(f))]
             self._stream("text/event-stream; charset=utf-8")
             self.cancel = cancel = threading.Event()
             last = [0.0, 0]
@@ -1669,7 +1683,7 @@ def serve(root: Path, port: int = 8765) -> tuple[_Server, App]:
     for p in [port] + list(range(port + 1, port + 30)) + [0]:
         try:
             httpd = _Server(("127.0.0.1", p), handler)
-            app.port = app.edge.port = httpd.server_address[1]
+            app.port = httpd.server_address[1]
             return httpd, app
         except OSError as e:
             last_err = e

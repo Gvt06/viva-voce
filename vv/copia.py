@@ -195,7 +195,7 @@ def _join(app, z, names: set, head: dict, theirs: dict, made: list, before: list
                  if f"materiali/{p.name}" in names and _readable(p.name, raw := z.read(f"materiali/{p.name}"))]
         fresh = [v for k, v in new["sessions"].items() if k not in s.sessions]
         if s.file.exists():  # sul computer
-            atomic_write(app.root / "backup" / "prima-di-una-copia.json", json.dumps(s.data, ensure_ascii=False))
+            atomic_write(app.root / "backup" / "prima-di-una-copia.json", s.spare())
         s.data = {**s.data, **{c: new[c] for c in COLLS}}
         s.sessions, s.current = new["sessions"], s.current or theirs["current"]
         app.arrange()  # le lezioni e i posti si ricavano dai dati a ogni apertura

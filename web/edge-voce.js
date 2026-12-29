@@ -1,7 +1,7 @@
 /* Pagina nascosta che Viva voce apre in Microsoft Edge (vv/edge.py): legge le frasi con le voci naturali di Edge
    e dice quando ognuna comincia e finisce. Se il programma non c'è più, si chiude da sola. */
 (() => {
-const K = encodeURIComponent(new URLSearchParams(location.search).get('k') || ''), synth = window.speechSynthesis;
+const K = encodeURIComponent(document.querySelector('meta[name="vv-token"]').content), synth = window.speechSynthesis;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let posts = Promise.resolve(), gen = 0, keep = [];  // keep: senza un riferimento il browser può buttare una frase e il suo «fine»
 const tell = o => { posts = posts.then(() => fetch('/api/edge/evento?k=' + K, {method: 'POST', body: JSON.stringify(o)})).catch(() => {}); };

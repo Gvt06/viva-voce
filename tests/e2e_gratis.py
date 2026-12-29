@@ -1,6 +1,6 @@
 """Collaudo nel browser delle AI gratuite, con finti locali: OpenRouter con un clic, chiave di Groq incollata dagli appunti,
 «Prova tutte», Gemini pieno durante l'interrogazione, verbale lungo con Groq. Uso: python tests/e2e_gratis.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente programmi veri nei collaudi)
+import isola  # per primo: niente programmi veri nei collaudi
 import json
 import os
 import re
@@ -63,7 +63,7 @@ def up():
 
 try:
     until(up)
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
     def put(path, doc):
         urllib.request.urlopen(urllib.request.Request(URL + path, data=json.dumps(doc).encode(), method="PUT",
@@ -83,7 +83,7 @@ try:
         card = lambda k: page.inner_text(f".prov[data-prov={k}]")  # noqa: E731
 
         print("== primo avvio senza abbonamenti: OpenRouter con un clic")
-        page.goto(URL); ui.ready(page)
+        page.goto(isola.door(URL)); ui.ready(page)
         ok("collega" not in page.inner_text("body").lower(), "the questions are ready: nothing about the AI until it is needed")
         page.click("#v-home [data-act=first]")
         page.wait_for_selector("#m-body [data-need]")
@@ -143,7 +143,7 @@ try:
         ok(until(lambda: not page.is_visible("#or-more-site")) and page.is_checked("#or-more"), "changed on the site and «Ricontrolla»: the sentence goes away")
         page.click("[data-act=provTest][data-k=openrouter]")
         ok(until(lambda: "✓ Funziona" in card("openrouter")) and sent() == "allow", "a question now reaches the other providers too")
-        page.goto(URL); ui.ready(page); ui.settings(page, "ai"); page.wait_for_selector("#or-more")
+        page.goto(isola.door(URL)); ui.ready(page); ui.settings(page, "ai"); page.wait_for_selector("#or-more")
         ok(page.is_checked("#or-more"), "the choice is remembered")
         page.route("**/api/settings", lambda r: r.abort())
         page.click("#or-more")
@@ -167,7 +167,7 @@ try:
         print("== collegata mentre si scrive in una finestra")
         page.click("[data-act=orLogin]")
         page.wait_for_selector("#or-reopen", timeout=15000); link = page.get_attribute("#or-reopen", "href")
-        page.goto(URL); ui.ready(page); ui.later(page); ui.subject(page); ui.pane(page, "real"); page.click("#v-subject [data-act=realOpen]")
+        page.goto(isola.door(URL)); ui.ready(page); ui.later(page); ui.subject(page); ui.pane(page, "real"); page.click("#v-subject [data-act=realOpen]")
         page.fill("#rq-text", "Mi parli dello shock settico")
         other = ctx.new_page(); other.goto(link); other.close()
         ui.chip(page, "AI: OpenRouter")
@@ -184,7 +184,7 @@ try:
         chosen = lambda: json.loads((TMP / "dati.json").read_text("utf-8"))["settings"].get("openrouterMore")  # noqa: E731
         turn = lambda: until(lambda: page.inner_text("#ss-state") == "Tocca a te")  # noqa: E731
         full()
-        page.goto(URL); ui.ready(page); ui.chip(page, "AI: OpenRouter")
+        page.goto(isola.door(URL)); ui.ready(page); ui.chip(page, "AI: OpenRouter")
         page.click("#v-home [data-act=quick]")
         ok(until(lambda: page.is_visible("#ss-full")) and not page.is_visible("#ss-err"), "the interrogation: the choice is where the question should be")
         box = page.inner_text("#ss-full")
@@ -214,10 +214,10 @@ try:
         ok(until(lambda: MORE in page.inner_text("#ss-full")) and chosen() is False, "«Lascia stare»: privacy first again, and the choice is still there")
         orr["vieta"] = False; orr["per"] = dict(ONLY_MORE)
         page.click("#ss-full [data-act=fullWait]"); page.click("#ss-full [data-act=fullNow]"); turn()
-        page.evaluate("fetch('/api/current', {method: 'DELETE', headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}})")
+        page.evaluate("fetch('/api/current', {method: 'DELETE', headers: {'X-VV-Token': sessionStorage.getItem('vv-token')}})")
 
         full()
-        slow = ctx.new_page(); slow.clock.install(); slow.goto(URL); ui.ready(slow); ui.later(slow)
+        slow = ctx.new_page(); slow.clock.install(); slow.goto(isola.door(URL)); ui.ready(slow); ui.later(slow)
         ui.subject(slow); slow.click("#sj-list .th"); slow.click("#sj-list [data-act=explain]")
         ok(until(lambda: slow.is_visible("#alert .errbox")) and WAIT in slow.inner_text("#alert") and MORE in slow.inner_text("#alert") and "Non è andata" not in slow.inner_text("#alert"),
            "an explanation: the same choice, in the usual window")
@@ -242,7 +242,7 @@ try:
         up_ = urllib.request.Request(URL + "api/upload?subject=s1&name=Rene.txt", data=("§L Rene :: il glomerulo filtra; il tubulo riassorbe\n" + "Il rene filtra il sangue. " * 30).encode(), method="POST", headers={"X-VV-Token": tok})
         mid = json.loads(urllib.request.urlopen(up_).read())["material"]["id"]
         full()
-        page.goto(URL); ui.ready(page); ui.later(page); ui.subject(page); page.click("#sj-line [data-act=prepare]")
+        page.goto(isola.door(URL)); ui.ready(page); ui.later(page); ui.subject(page); page.click("#sj-line [data-act=prepare]")
         ok(until(lambda: page.is_visible("#v-subject [data-full=job]")) and MORE in page.inner_text("#v-subject [data-full=job]") and not page.is_visible("#alert"), "the analysis: the choice is in the page, not an alarm")
         page.screenshot(path=str(OUT / "g3e-analisi-pieni.png"))
         page.click(".brand")
@@ -252,12 +252,12 @@ try:
         put("api/settings", {"openrouterMore": False}); full()
         up_.full_url = URL + "api/upload?subject=s1&name=Polmone.txt"; up_.data = b"Il polmone scambia ossigeno e anidride carbonica con il sangue. " * 30
         mid = json.loads(urllib.request.urlopen(up_).read())["material"]["id"]
-        page.goto(URL); ui.ready(page); ui.later(page); ui.subject(page); page.click("#sj-line [data-act=prepare]")
+        page.goto(isola.door(URL)); ui.ready(page); ui.later(page); ui.subject(page); page.click("#sj-line [data-act=prepare]")
         until(lambda: page.is_visible("#v-subject [data-full=job]"))
         orr["per"] = dict(ONLY_MORE)
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ok(until(lambda: done(mid)), "closed while waiting: opened again, the analysis starts by itself")
-        page.goto(URL); ui.ready(page); ui.settings(page, "ai"); page.wait_for_selector("#or-more")
+        page.goto(isola.door(URL)); ui.ready(page); ui.settings(page, "ai"); page.wait_for_selector("#or-more")
 
         print("== Groq: chiave dagli appunti")
         ok(page.locator("#altre-ai").get_attribute("open") is None and "Non riesci a entrare?" in page.locator("#altre-ai").inner_html(), "Groq is optional: closed in «Altre AI»")
@@ -308,7 +308,7 @@ try:
         ok(json.loads((TMP / "dati.json").read_text("utf-8"))["settings"]["provider"] == "auto", "«Scollega» on the AI in use: back to «Automatica»")
         put("api/settings", {"geminiKey": fake_gemini.KEY})
         put("api/settings", {"provider": "gemini"})
-        page.goto(URL); ui.ready(page); ui.chip(page, "AI: Gemini"); ui.later(page)
+        page.goto(isola.door(URL)); ui.ready(page); ui.chip(page, "AI: Gemini"); ui.later(page)
         ui.subject(page); page.click("#sj-top [data-act=custom]"); ui.picks(page, "tops"); page.click("#qt-tutte"); page.click("#su-go")
         ok(until(lambda: "Continuo con Groq" in page.inner_text("#note")) and "Per oggi le domande gratuite di Gemini sono finite" in page.inner_text("#note"), f"one line says why: {page.inner_text('#note')!r}")
         page.screenshot(path=str(OUT / "g5-continua-con.png"))
@@ -342,7 +342,7 @@ try:
             put(f"api/doc/topics/m{k}", {"id": f"m{k}", "subjectId": "s2", "materialId": None, "materials": [], "src": "programma", "title": f"{w}, scheda {k}", "summary": "",
                 "points": [f"{w} punto numero {j} con una spiegazione abbastanza lunga da occupare spazio nella richiesta" for j in range(12)], "questions": [], "links": [],
                 "figures": ["fg0", "fg1", "fg2", "fg3"] if k == 0 else [], "mastery": 0, "attempts": 0, "last": None, "lastAt": None, "due": None, "interval": 0, "gaps": [], "hist": [], "at": 10 + k})
-        page.goto(URL); page.wait_for_selector("#v-home .item[data-id=s2]")
+        page.goto(isola.door(URL)); page.wait_for_selector("#v-home .item[data-id=s2]")
 
         def subj():
             r = urllib.request.Request(URL + "api/state", headers={"X-VV-Token": tok})
@@ -359,7 +359,7 @@ try:
         ok(max(c["chars"] for c in groq["calls"]) <= 21000, "and stays within the limit")
         put("api/settings", {"geminiKey": fake_gemini.KEY})
         G["mode"], n = "ok", len(groq["calls"])
-        page.goto(URL); page.click("[data-act=resume]")
+        page.goto(isola.door(URL)); page.click("[data-act=resume]")
         until(lambda: page.inner_text("#ss-state") == "Tocca a te")
         G["calls"].clear()
         for k in (3, 5, 7):

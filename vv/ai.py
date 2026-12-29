@@ -34,6 +34,11 @@ from . import attesa, segnala
 from .nome import NOME
 
 
+def model_ok(name) -> bool:
+    """Un nome di modello com'è fatto davvero: lettere, cifre e pochi segni."""
+    return isinstance(name, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/@\[\]-]{0,99}", name))
+
+
 class AIError(Exception):
     def __init__(self, code: str, message: str, wait: float = 0, day: bool = False, account: bool = False):
         super().__init__(message)
@@ -190,7 +195,7 @@ def _official_install(cmd_win: str, cmd_unix: str, test_env: str) -> str:
     if os.environ.get(test_env):  # solo nei collaudi: un finto installer, niente rete
         cmd = [sys.executable, os.environ[test_env]]
     elif IS_WIN:
-        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd_win]
+        cmd = [str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / r"System32\WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd_win]
     else:
         cmd = ["/bin/bash", "-c", cmd_unix]
     try:
@@ -276,14 +281,18 @@ class ClaudeCode:
                 env.pop(k, None)
         return env
 
-    def flags(self) -> set[str]:
-        if self._flags is None:
+    OLD_TOOLS = "Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,NotebookRead,Read,Task,TodoWrite,WebFetch,WebSearch,Write"
+
+    def options(self) -> list[str]:
+        """Le opzioni di ogni richiesta: prima di tutto niente strumenti. Se Claude Code non dice quali conosce, valgono tutte, e la volta dopo si richiede."""
+        if not self._flags:
             try:
-                out = self._run(["--help"], timeout=30).stdout
+                self._flags = set(re.findall(r"--[a-z][a-z-]+", self._run(["--help"], timeout=30).stdout))
             except Exception:
-                out = ""
-            self._flags = set(re.findall(r"--[a-z][a-z-]+", out))
-        return self._flags
+                self._flags = None
+        has = lambda o: not self._flags or o in self._flags  # noqa: E731
+        return [*(("--tools", "") if has("--tools") else ("--disallowedTools", self.OLD_TOOLS)),
+                *filter(has, ("--include-partial-messages", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"))]
 
     def status(self, refresh: bool = False) -> dict:
         if not refresh and self._status and time.time() - self._status_at < 60:
@@ -312,7 +321,7 @@ class ClaudeCode:
     # ---------------------------------------------------------------- installazione e accesso
     def install(self, job: dict | None = None) -> dict:
         """Installa Claude Code con l'installer ufficiale di Anthropic, nella cartella dell'utente (niente amministratore)."""
-        out = _official_install("irm https://claude.ai/install.ps1 | iex", "curl -fsSL https://claude.ai/install.sh | bash",
+        out = _official_install("irm https://claude.ai/install.ps1 | iex", "curl --proto '=https' --tlsv1.2 -fsSL https://claude.ai/install.sh | bash",
                                 "VIVAVOCE_TEST_INSTALLER")
         self._bin = self._flags = self._status = None
         if not self.binary():
@@ -331,11 +340,9 @@ class ClaudeCode:
                       "Accedi con il tuo account Claude nella pagina che si apre nel browser.")
 
     def model_for(self, tier: str) -> str:
-        if tier == "quick":
-            return self.settings.get("claudeQuickModel") or "haiku"
-        if tier == "complex":
-            return self.settings.get("claudeComplexModel") or "opus"
-        return self.settings.get("claudeModel") or "sonnet"
+        key, usual = {"quick": ("claudeQuickModel", "haiku"), "complex": ("claudeComplexModel", "opus")}.get(tier, ("claudeModel", "sonnet"))
+        name = self.settings.get(key)
+        return name if model_ok(name) else usual
 
     # ---------------------------------------------------------------- richiesta
     def complete(self, system: str, messages: list[dict], tier: str = "default", images: list[Path] | None = None,
@@ -347,7 +354,6 @@ class ClaudeCode:
         if self.billing() == "chiedi":
             raise AIError("claude_billing", "Su questo computer c'è una chiave API di Anthropic: scegli se usare il tuo piano Claude "
                                             "o la chiave, che si paga a consumo.")
-        fl = self.flags()
         text = _render_conversation(messages)
         if _system_inline:
             text = f"ISTRUZIONI DA SEGUIRE IN TUTTA LA RISPOSTA:\n{system}\n\n{text}"
@@ -360,16 +366,9 @@ class ClaudeCode:
         sysfile.write(system)
         sysfile.close()
         args = [b, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--model", self.model_for(tier)]
-        if "--include-partial-messages" in fl:
-            args.append("--include-partial-messages")
+                "--model", self.model_for(tier), *self.options()]
         if not _system_inline:
             args += ["--system-prompt-file", sysfile.name]  # accettata anche se l'aiuto non la elenca
-        if "--tools" in fl:
-            args += ["--tools", ""]
-        for opt in ("--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"):
-            if opt in fl:
-                args.append(opt)
         env = self._env()
         try:
             proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

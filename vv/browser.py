@@ -1,11 +1,27 @@
 """Il browser per Viva voce: quale usare, e come aprire una pagina in una finestra pulita."""
 from __future__ import annotations
 
+import hmac
 import os
+import secrets
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+def same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode("utf-8", "replace"), b.encode("utf-8", "replace"))
+
+
+def proof(key: str, what: str) -> str:
+    return hmac.new(key.encode("utf-8"), what.encode("utf-8", "replace"), "sha256").hexdigest()
+
+
+def address(port: int, key: str, path: str = "/") -> str:
+    """L'indirizzo che apre una pagina del programma: il codice si fa con la chiave di questo avvio, e dura poco (App.opens)."""
+    once = secrets.token_urlsafe(12)
+    return f"http://127.0.0.1:{port}{path}?k={once}.{proof(key, path + once)}"
 
 
 def app_browser() -> str | None:

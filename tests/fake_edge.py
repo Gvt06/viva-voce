@@ -1,6 +1,6 @@
 """Microsoft Edge finto per i collaudi: fa quello che fa la pagina web/edge-voce.js, senza audio.
 
-    python fake_edge.py --app=http://127.0.0.1:PORTA/edge-voce?k=CHIAVE …
+    python fake_edge.py --app=http://127.0.0.1:PORTA/edge-voce?k=CODICE …
 
 FAKE_EDGE_LOG: file in cui scrive quello che gli arriva, una riga JSON per evento.
 FAKE_EDGE_MODO: file con il modo in cui si comporta: «» (bene), «muto» (accetta e non legge), «senza» (nessuna voce),
@@ -8,6 +8,7 @@ FAKE_EDGE_MODO: file con il modo in cui si comporta: «» (bene), «muto» (acce
 FAKE_EDGE_PASSO: secondi per frase (0.25)."""
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 URL = next(a for a in sys.argv if a.startswith("--app="))[6:]
-BASE, K = URL.split("/edge-voce?k=")
+BASE = URL.split("/edge-voce?k=")[0]
 LOG, MODO = os.environ.get("FAKE_EDGE_LOG"), os.environ.get("FAKE_EDGE_MODO")
 PASSO = float(os.environ.get("FAKE_EDGE_PASSO") or 0.25)
 VOCI = [f"Microsoft {v} Online (Natural) - Italian (Italy)" for v in ("Elsa", "Isabella", "Diego", "Giuseppe Multilingual")]
@@ -67,6 +68,8 @@ log(ev="avvio", args=sys.argv[1:])
 if modo() == "fermo":
     time.sleep(60)
     sys.exit()
+with urllib.request.urlopen(URL, timeout=20) as page:
+    K = re.search(r'name="vv-token" content="([^"]+)"', page.read().decode()).group(1)
 tell({"ev": "pronta", "voci": [] if modo() == "senza" else VOCI})
 n = 0
 while True:

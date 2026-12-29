@@ -1,7 +1,7 @@
 """Collaudo nel browser di quello che aspetta il suo turno: file letti uno dopo l'altro, elenchi scritti a mano che si fermano o non riescono,
 un file rovinato da cambiare, finestre chiuse mentre qualcosa deve ancora ripartire. AI finta (fake_brain.py): la riga «§rotto» dà una risposta vuota.
 Uso: python tests/e2e_coda.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import isola  # per primo: niente AI vere nei collaudi
 import json
 import os
 import re
@@ -149,7 +149,7 @@ def lists(page):
     page.wait_for_selector(f"{STEP}[data-step=go]")
     ok("2 argomenti" in page.inner_text(STEP) and called("Farmacologia")["todo"] == ["Beta bloccanti", "Diuretici"], f"fermato: niente si perde ({page.inner_text(STEP + ' .st')!r})")
     DELAY.write_text("0")
-    page.goto(URL)
+    page.goto(isola.door(URL))
     ui.subject(page, "Farmacologia")
     page.wait_for_timeout(1500)
     ok(page.is_visible(f"{STEP}[data-step=go]") and not tops("Farmacologia"), "riaprendo resta fermo")
@@ -197,7 +197,7 @@ def reader(page):
     for s in state()["subjects"]:
         req("DELETE", f"api/doc/subjects/{s['id']}")
     req("DELETE", "api/doc/sessions/prima")
-    page.goto(URL)
+    page.goto(isola.door(URL))
     page.set_input_files("#v-home #h-files", save("Cuore.txt", good(5)))
     page.wait_for_selector(f"{ui.STEP}[data-step=first]")
     said = page.locator("#step-sr")
@@ -211,7 +211,7 @@ try:
             break
         except OSError:
             time.sleep(0.2)
-    TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
     req("PUT", "api/settings", {"micChecked": True, "tts": False})
     req("PUT", "api/doc/subjects/a", {"id": "a", "name": "Anatomia", "at": 1, "style": "equilibrato", "notes": ""})
     req("PUT", "api/doc/sessions/prima", {"id": "prima", "at": 1, "subjectId": "a", "subjectName": "Anatomia", "mode": "esame", "report": {"voto": 27}})  # non è la prima volta: la home mostra le materie
@@ -220,7 +220,7 @@ try:
         page = b.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.set_default_timeout(15000)
         page.on("pageerror", lambda e: errs.append(str(e)))
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.chip(page, "AI:", 30000)
         for part in (files, lists, writing, reader):
             try:
@@ -228,7 +228,7 @@ try:
             except Exception as e:  # noqa: BLE001  (un punto fermo non nasconde gli altri)
                 ok(False, f"{part.__name__}: {str(e)[:300]}")
                 page.screenshot(path=str(OUT / f"q-{part.__name__}.png"))
-                page.goto(URL)
+                page.goto(isola.door(URL))
         ok(not errs, f"nessun errore nella pagina: {errs}")
         b.close()
 finally:

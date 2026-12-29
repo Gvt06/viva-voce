@@ -57,7 +57,7 @@ class Srv:
         servers.append(self)
         self.url = f"http://127.0.0.1:{port}/"
         until(self.up)
-        self.tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(self.url).read().decode()).group(1)
+        self.tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(self.url)).read().decode()).group(1)
 
     def up(self):
         try:
@@ -194,7 +194,7 @@ try:
                     return page.locator(sel).scroll_into_view_if_needed(timeout=2000)
                 except Exception:
                     time.sleep(0.3)
-        page.goto(s.url); ui.home(page)
+        page.goto(isola.door(s.url)); ui.home(page)
         ok(not log("avvio"), "nothing is opened until it is needed")
         ui.settings(page, "voce"); page.wait_for_selector("[data-act=kvPick]")
         ok(page.get_attribute("[data-act=kvPick][data-k=isabella]", "aria-pressed") == "true", "Isabella without choosing anything")
@@ -209,7 +209,7 @@ try:
         page.click("#m-body [data-act=close]")
         ok(until(lambda: voce() == "off" and not cls("speaking")), "closing the window stops the preview")
         time.sleep(0.5)
-        page.goto(s.url); ui.home(page)
+        page.goto(isola.door(s.url)); ui.home(page)
 
         n0 = len(log("legge"))
         page.click("#v-home .step [data-act=quick]")
@@ -222,9 +222,9 @@ try:
         s.req("PUT", "api/current", None)
 
         print("== pausa, ripresa e velocità")
-        page.goto(s.url); ui.home(page)
+        page.goto(isola.door(s.url)); ui.home(page)
         s.req("PUT", "api/settings", {"rate": 1.15})
-        page.goto(s.url); ui.home(page); page.click("#v-home .item[data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
+        page.goto(isola.door(s.url)); ui.home(page); page.click("#v-home .item[data-act=open]"); page.click("[data-act=toggle][data-id=t1]")
         page.click("[data-act=explain][data-id=t1]"); page.wait_for_selector("#ex-vc")
         n0 = len(log("legge"))
         page.click("#ex-vc [data-act=vPlay]")
@@ -265,7 +265,7 @@ try:
         print("== senza Edge")
         s = Srv(8834, "senza", None); s.seed()
         page = b.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(s.url); ui.home(page); page.click("#v-home .item[data-act=open]"); page.click("#sj-top [data-act=custom]"); ui.picks(page, "prof")
+        page.goto(isola.door(s.url)); ui.home(page); page.click("#v-home .item[data-act=open]"); page.click("#sj-top [data-act=custom]"); ui.picks(page, "prof")
         page.wait_for_selector("[data-act=voiceHelp]")
         page.click("[data-act=voiceHelp]"); page.wait_for_selector("#ed-get")
         ok("Scarica Microsoft Edge" in page.inner_text("#ed-get") and "microsoft.com/edge" in page.get_attribute("#ed-get a", "href"), "without Edge: where to get it, in one click")
@@ -298,7 +298,7 @@ try:
             page.wait_for_timeout(50)
             return page.inner_text(sel) if page.locator(sel).count() else ""
         s.req("PUT", "api/doc/sessions/s0", {"id": "s0", "at": 1, "subjectId": "s1", "subjectName": "Fisiologia", "mode": "esame", "report": {"voto": 27}})  # le proposte arrivano dopo la prima interrogazione
-        page.goto(s.url); page.wait_for_selector("#ed-band")
+        page.goto(isola.door(s.url)); page.wait_for_selector("#ed-band")
         ok(until(lambda: "30%" in text("#ed-band")) and page.is_visible("#v-home .step"), "home, below the subjects: the percentage")
         page.screenshot(path=str(OUT / "ed3-mac-home.png"))
         page.click("#ed-band [data-act=edCancel]")

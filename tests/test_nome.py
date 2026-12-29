@@ -1,6 +1,6 @@
 """Il nome mostrato sta in un punto solo (vv/nome.py). Se cambia, chi ha già il programma ritrova materie, progressi, chiavi e pacchetti.
 Uso: python tests/test_nome.py"""
-import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
+import isola  # per primo: niente Codex vero nei collaudi
 import ast
 import json
 import os
@@ -70,7 +70,7 @@ def start(name, port):
     while time.time() < end:
         try:
             base = f"http://127.0.0.1:{json.loads(info.read_text('utf-8'))['port']}"
-            html = urllib.request.urlopen(base + "/", timeout=2).read().decode("utf-8")
+            html = urllib.request.urlopen(isola.door(base + "/"), timeout=2).read().decode("utf-8")
             return p, base, html, re.search(r'name="vv-token" content="([^"]+)"', html).group(1)
         except (OSError, ValueError, KeyError):
             time.sleep(0.2)

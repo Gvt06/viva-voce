@@ -25,6 +25,15 @@ if not os.environ.get("VIVAVOCE_ISOLATO"):
     os.environ["VIVAVOCE_ISOLATO"] = "1"  # letto da vv/server.py: non apre il browser
     os.environ.setdefault("VIVAVOCE_GITHUB", "http://127.0.0.1:9")  # nessun controllo della versione su internet
     os.environ.setdefault("VIVAVOCE_EDGE", "no")  # mai un Edge vero nei collaudi: lo sostituisce tests/fake_edge.py
+    os.environ.setdefault("VIVAVOCE_CHIAVE", "chiave-dei-collaudi")  # serve a door()
+
+
+def door(url: str) -> str:
+    """L'indirizzo che apre la pagina del programma in prova su url: senza codice arriva vuota."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from vv.browser import address
+    return address(int(url.split(":")[2].strip("/")), os.environ["VIVAVOCE_CHIAVE"])
+
 
 if "--sospesa" in sys.argv:  # il collaudo gira come nel sito: un filo solo (tests/attesa_sospesa.py)
     sys.argv.remove("--sospesa")

@@ -31,7 +31,7 @@ for _ in range(50):
         time.sleep(0.2)
 
 import re  # noqa: E402
-_tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL, timeout=10).read().decode()).group(1)
+_tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL), timeout=10).read().decode()).group(1)
 _prov = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/providers?refresh=1", headers={"X-VV-Token": _tok}), timeout=30).read())
 if [p for p in _prov["providers"] if p["name"] == "claude"][0].get("version") != "0.0.0-finto":
     srv.terminate()
@@ -56,7 +56,7 @@ def ok(c, m):
     if not c: fails.append(m)
 
 def state(page):
-    return page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}}).then(r => r.json())")
+    return page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': sessionStorage.getItem('vv-token')}}).then(r => r.json())")
 
 def prepared(page, n, secs=60):
     """Aspetta che n file siano letti e le loro domande pronte."""
@@ -84,7 +84,7 @@ try:
         page = ctx.new_page()
         page.on("console", lambda m: m.type == "error" and errors.append(m.text))
         page.on("pageerror", lambda e: errors.append("pageerror: " + str(e)))
-        page.goto(URL)
+        page.goto(isola.door(URL))
         page.wait_for_selector("#v-home .step h1")
         ui.chip(page, "Claude Code")
         print("1 home + AI detection")
@@ -364,7 +364,7 @@ try:
         rows = page.inner_text("#v-history .items")
         ok("Fisiologia, allenamento" in rows and "Fisiologia, esame 24-27" in rows, f"history: what it was, and the band only for the exam ({rows!r})")
         last_day = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
-        dues = page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content}}).then(r => r.json()).then(s => s.topics.map(t => t.due).filter(Boolean))")
+        dues = page.evaluate("fetch('/api/state', {headers: {'X-VV-Token': sessionStorage.getItem('vv-token')}}).then(r => r.json()).then(s => s.topics.map(t => t.due).filter(Boolean))")
         ok(dues and all(d <= last_day for d in dues), f"spaced review never after the day before the exam: {dues}")
 
         print("5b share a subject: export and import")

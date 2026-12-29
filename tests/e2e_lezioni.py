@@ -2,7 +2,7 @@
 sezioni chiuse, ricerca, il punto che non si perde, la scelta ricordata, «Interrogami su questa lezione», «Una per lezione», finestra stretta,
 tempi. AI finta (righe «§L», vedi fake_brain.py). Tanti file, correzioni e pacchetti sono in e2e_tanti_file.py.
 Uso: python tests/e2e_lezioni.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import isola  # per primo: niente AI vere nei collaudi
 import json
 import os
 import re
@@ -42,7 +42,7 @@ def ok(c, m):
         fails.append(m)
 
 
-TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
 
 def req(method, path, body=None):
@@ -126,7 +126,7 @@ try:
         y = lambda sel: page.evaluate("s => document.querySelector(s).getBoundingClientRect().top", sel)
 
         def apri(sid, pagina=""):  # pagina: files, real o find, da «Altro»
-            page.goto(URL)
+            page.goto(isola.door(URL))
             ui.chip(page, "AI:", 30000)
             page.click(f"#v-home .item[data-act=open][data-id={sid}]")
             page.wait_for_selector("#v-subject h1")
@@ -253,7 +253,7 @@ try:
         shot("08-interrogazione")
 
         print("== scegli le domande, per lezione")
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.chip(page, "AI:", 30000)
         ui.drop(page)
         page.click("#v-home .item[data-act=open][data-id=f]"); page.click("#sj-top [data-act=custom]")

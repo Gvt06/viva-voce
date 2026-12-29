@@ -51,7 +51,7 @@ def spoken():
 
 
 try:
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
     def put(path, doc):
         urllib.request.urlopen(urllib.request.Request(URL + path, data=json.dumps(doc).encode(), method="PUT",
@@ -66,7 +66,7 @@ try:
     with sync_playwright() as pw:
         b = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
         page = b.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.home(page)
 
         # testo letto ad alta voce: niente elenchi né simboli (F3)
@@ -97,7 +97,7 @@ try:
         ok(r.value.request.post_data_json["turn"] >= t0 - 50, "each reading is numbered with the time of the click: with two windows the last one wins")
         ok(r.value.ok and r.value.headers["content-type"] == "audio/wav", "choosing Nicola plays a preview")
         ok(spoken()[n0]["sid"] == 36, f"preview with Nicola's voice: {spoken()[n0:]}")
-        dur = page.evaluate("""async () => { const r = await fetch('/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': document.querySelector('meta[name=vv-token]').content,
+        dur = page.evaluate("""async () => { const r = await fetch('/api/voce/parla', {method: 'POST', headers: {'X-VV-Token': sessionStorage.getItem('vv-token'),
           'Content-Type': 'application/json'}, body: JSON.stringify({text: 'Prova di decodifica', voice: 'sara'})});
           return (await new AudioContext().decodeAudioData(await r.arrayBuffer())).duration; }""")
         ok(dur > 0.5, f"the browser decodes the float WAV ({dur:.2f} s)")
@@ -172,7 +172,7 @@ try:
 
         # Azure guasto: la stessa frase passa a Sara (già scaricata), senza fermarsi
         AZ.fail = 429
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.home(page)
         ui.settings(page, "voce")
         page.wait_for_selector("#st-vc [data-act=vPlay]")
@@ -189,11 +189,11 @@ try:
         page.click("#m-body [data-act=close]")
 
         # nascondi i giorni di studio
-        page.goto(URL); ui.home(page); ui.menu(page, "history")
+        page.goto(isola.door(URL)); ui.home(page); ui.menu(page, "history")
         page.click("#v-history .days [data-act=hideDays]")
         page.wait_for_selector("#v-history .days", state="detached", timeout=5000)
         ok(True, "study days can be hidden")
-        page.goto(URL); ui.home(page); ui.menu(page, "history")
+        page.goto(isola.door(URL)); ui.home(page); ui.menu(page, "history")
         ok(page.is_visible("#v-history h1") and page.locator("#v-history .days").count() == 0, "and stay hidden")
         ui.menu(page, "home")
         page.emulate_media(color_scheme="dark")

@@ -1,7 +1,7 @@
 """Collaudo del primo avvio su un computer senza Claude Code (solo Linux: simula installer, terminale e login).
 Clic su «Collega Claude Code» -> installazione -> finestra di accesso -> collegato -> «Chiudi Viva voce» spegne il programma.
 Uso: python tests/e2e_setup.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente Codex vero nei collaudi)
+import isola  # per primo: niente Codex vero nei collaudi
 import json
 import os
 import stat
@@ -60,7 +60,7 @@ try:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(URL)
+        page.goto(isola.door(URL))
         page.click("[data-act=noFiles]", timeout=30000); page.click("[data-act=startText]")
         page.fill("#f-name", "Fisiologia"); page.fill("#f-mtext", "§L Rene :: il glomerulo filtra; il tubulo riassorbe\n" + "Il rene filtra il sangue. " * 30)
         page.click("#f-add")

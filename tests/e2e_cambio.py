@@ -126,7 +126,7 @@ try:
 
         def start(ai, sid="s"):
             req("PUT", "api/settings", {"provider": ai})
-            page.goto(URL); ui.chip(page, "AI: ")
+            page.goto(isola.door(URL)); ui.chip(page, "AI: ")
             page.wait_for_selector("#v-home [data-step=half], #v-home [data-step=first], #v-home .item")  # la home è disegnata: se c'è un'interrogazione a metà si vede
             if page.is_visible("[data-act=resumeDrop]"):
                 ui.drop(page)
@@ -258,13 +258,13 @@ try:
         titles = ["Shigella", "Salmonella", "Candida", "Aspergillosi", "Malaria", "Toxoplasma"]
         mode("ragiona")
         subject("r", titles)
-        page.goto(URL); ui.chip(page, "AI: "); page.click("#v-home .item[data-id=r]")
+        page.goto(isola.door(URL)); ui.chip(page, "AI: "); page.click("#v-home .item[data-id=r]")
         until(lambda: page.locator("#sj-list .sec").count() == 3, "tre capitoli")
         page.click("#sj-top [data-act=custom]"); ui.picks(page, "tops")
         ok(page.locator("#su-tree .tg").count() == 3 and page.is_visible("#qt-gruppo") and page.inner_text("#su-n") == "4", "gli argomenti si dividono in capitoli da soli, nella materia e quando si scelgono le domande")
         mode("commenti")
         subject("q", titles)
-        page.goto(URL); ui.chip(page, "AI: "); page.click("#v-home .item[data-id=q]")
+        page.goto(isola.door(URL)); ui.chip(page, "AI: "); page.click("#v-home .item[data-id=q]")
         until(lambda: "Divido gli argomenti in capitoli" in page.inner_text("#sj-list"), "avviso mentre lavora")
         page.click("#sj-top [data-act=custom]"); ui.picks(page, "tops")
         ok(page.inner_text("#su-n") == "4" and page.is_enabled("#su-go"), "intanto le domande ci sono già e si può cominciare")

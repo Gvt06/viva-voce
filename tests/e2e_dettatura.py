@@ -61,7 +61,7 @@ def ok(c, m):
 
 try:
     import re
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
     def put(path, doc):
         urllib.request.urlopen(urllib.request.Request(URL + path, data=json.dumps(doc).encode(), method="PUT",
@@ -76,7 +76,7 @@ try:
         ctx = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True, permissions=["microphone"])
         ctx.add_init_script(MOCK)
         page = ctx.new_page()
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.home(page)
         page.click("#v-home .item[data-act=open]")
         page.click("#v-subject .th")

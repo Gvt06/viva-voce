@@ -58,7 +58,15 @@ const S = {loaded: false, subjects: new Map(), materials: new Map(), topics: new
   reading: null, toRead: [], badIn: '', jobErr: null, jobAt: '', later: new Map(), pane: '', set: '', then: null, open: new Set(), tf: 'all', find: '', secs: {}, found: {}, auto: {}, matsOpen: null, sections: {}, places: {}, explain: null, realJobs: new Set(), realSyncing: new Set(), realSyncFail: {}, grouping: new Set(), groupFail: {}, running: null, tree: {}};
 
 /* ================================================================ server locale */
-const TOKEN = $('meta[name="vv-token"]')?.content || '';
+const TOKEN = (() => {  // l'indirizzo con cui si apre la finestra vale poco: l'accesso resta in questa scheda, per quando si ricarica
+  const t = $('meta[name="vv-token"]')?.content || '';
+  try {
+    if (!t) return sessionStorage.getItem('vv-token') || '';
+    sessionStorage.setItem('vv-token', t);
+  } catch {}
+  if (t) history.replaceState(null, '', location.pathname);
+  return t;
+})();
 const NAME = $('meta[name="vv-name"]').content;  // il nome mostrato sta in vv/nome.py
 const SITE = window.VV_SITE || null;  // nel sito il programma gira dentro la pagina (sito/ponte.js)
 const OFFLINE = SITE ? `${NAME} si è fermato un momento e riparte da solo: riprova tra qualche secondo.` : `${NAME} non risponde: si è chiuso. Riaprilo dalla sua icona.`;
@@ -76,6 +84,7 @@ async function api(method, path, body, raw, keepalive, key) {  // key: solo nel 
   if (!r.ok) throw {code: j.code || 'http', message: j.error || ('Errore ' + r.status)};
   return j;
 }
+const closed = (title, text) => { clearInterval(beat); document.body.innerHTML = `<div class="closed"><h1>${title}</h1><p>${text}</p></div>`; };
 async function loadState(dataOnly) {
   await Promise.allSettled([...qs.values()]);  // prima finiscono i salvataggi in corso: altrimenti rileggerei la versione di prima
   const st = await api('GET', '/api/state');
@@ -3677,9 +3686,8 @@ const ACT = {
   },
   quitApp: async () => {
     if (!await ask(`Chiudere ${NAME}? Per riaprirlo usa la sua icona.`, 'Chiudi')) return;
-    clearInterval(beat);
     try { await api('POST', '/api/quit'); } catch {}
-    document.body.innerHTML = `<div class="closed"><h1>${NAME} è chiuso</h1><p>Puoi chiudere questa finestra. Per riaprirlo usa l’icona di ${NAME}.</p></div>`;
+    closed(`${NAME} è chiuso`, `Puoi chiudere questa finestra. Per riaprirlo usa l’icona di ${NAME}.`);
     setTimeout(() => window.close(), 400);
   },
   close: () => closeModal(),
@@ -4072,6 +4080,7 @@ if (SITE) SITE.app = {S, ACT, saveSettings, kv, kvOffer, KV_TERMS, draw: schedul
   while (!S.loaded) try { await loadState(); }
   catch (e) {
     if (SITE && e.code === 'offline') { await sleep(500); continue; }  // l'aiutante riparte: una pagina vuota farebbe pensare di aver perso tutto
+    if (e.code === 'forbidden') { closed(`Apri ${NAME} dalla sua icona`, 'Questa pagina da sola non è collegata al programma. Le tue materie sono al sicuro.'); return; }
     note(e.message || 'Non riesco a leggere i dati.', true); S.loaded = true;
   }
   let here = null; try { here = JSON.parse(sessionStorage.getItem('vv-qui')); sessionStorage.removeItem('vv-qui'); } catch {}

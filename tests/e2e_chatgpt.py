@@ -46,14 +46,14 @@ def ok(c, m):
 
 
 try:
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
     pv = json.loads(urllib.request.urlopen(urllib.request.Request(URL + "api/providers?refresh=1", headers={"X-VV-Token": tok})).read())
     if pv["active"]:
         sys.exit(f"C'è già un'AI pronta ({pv['active']}): questo collaudo vuole un primo avvio senza AI.")
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}, bypass_csp=True).new_page()
-        page.goto(URL)
+        page.goto(isola.door(URL))
         page.wait_for_selector("#v-home .step h1")
 
         print("== primo avvio: l'AI si chiede quando serve")
@@ -102,7 +102,7 @@ try:
         url = page.locator(".prov[data-prov=chatgpt] a:has-text('Riapri la pagina')").get_attribute("href")
         ok(url.startswith(BASE + "/api/accounts/authorize?") and "client_id=oaiapp_" in url and "agent_name_hint" not in url,
            "the page is OpenAI's sign-in, with the client kept from the refused attempt")
-        page.goto(URL)  # la finestra si chiude e si riapre mentre si accede: torna ad aspettare da sola
+        page.goto(isola.door(URL))  # la finestra si chiude e si riapre mentre si accede: torna ad aspettare da sola
         page.wait_for_selector("#v-home [data-act=connectGpt]")
         with urllib.request.urlopen(url, timeout=30) as r:  # lo studente accede e conferma, nel suo browser
             ok("Collegato" in r.read().decode(), "the browser page says it is connected")

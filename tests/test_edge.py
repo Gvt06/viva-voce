@@ -89,7 +89,7 @@ ok(json.loads(call("GET", "/api/voce")[2])["edge"]["ok"] is True, "and that it i
 
 print("== pagina nascosta")
 ok(call("GET", "/edge-voce", token=False)[0] == 403 and call("GET", "/edge-voce?k=x", token=False)[0] == 403, "the hidden page needs its key")
-code, h, body = call("GET", f"/edge-voce?k={app.edge.key}", token=False)
+code, h, body = call("GET", app.edge.door()[len(B):], token=False)
 ok(code == 200 and "default-src 'none'" in h["Content-Security-Policy"] and b"edge-voce.js" in body, "with the key it opens, under a strict CSP")
 ok(app.token.encode() not in body and app.edge.key != app.token, "it never contains the token of the interface")
 ok(call("GET", f"/api/state?k={app.edge.key}", token=False)[0] == 403, "its key does not open the student's data")

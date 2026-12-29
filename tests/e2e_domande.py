@@ -2,7 +2,7 @@
 Più file scelti insieme, file trascinato, anteprima con caselle e testo modificabile, «Aggiungi N domande»,
 limite di 200 detto prima, link Google privato spiegato.
 Uso: python tests/e2e_domande.py <cartella-screenshot>"""
-import isola  # noqa: F401  (per primo: niente AI vere nei collaudi)
+import isola  # per primo: niente AI vere nei collaudi
 import base64
 import http.server
 import json
@@ -100,14 +100,14 @@ PROSE = ("Appunti dell'appello. Mario Rossi: Cos'è il riflesso barocettivo? Poi
          "Come si regola la filtrazione glomerulare? (prof. Verdi)").encode()
 
 try:
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
     put_subject(tok, ["Mi parli della legge di Frank-Starling"])
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         page = b.new_context(viewport={"width": 1280, "height": 900}).new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(URL)
+        page.goto(isola.door(URL))
         page.click("#v-home .item[data-act=open]"); ui.pane(page, "real")
         open_q(page)
 
@@ -274,7 +274,7 @@ try:
                                          data=json.dumps({"id": f"t{k}", "subjectId": "subj-e", "title": f"Argomento {k}", "points": ["Punto"]}).encode())
             urllib.request.urlopen(req).read()
         page.set_viewport_size({"width": 1280, "height": 720})
-        page.goto(URL); ui.home(page)
+        page.goto(isola.door(URL)); ui.home(page)
         page.click("#v-home .item[data-act=open]")
         page.wait_for_selector("#sj-list .sec")
         page.click("#sj-foot .more > summary")

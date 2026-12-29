@@ -40,7 +40,7 @@ def ok(c, m):
         fails.append(m)
 
 
-TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+TOK = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
 
 
 def req(method, path, body=None):
@@ -98,7 +98,7 @@ try:
         half = lambda: page.evaluate("document.querySelector('#su-all').indeterminate")
 
         def home():
-            page.goto(URL)
+            page.goto(isola.door(URL))
             ui.chip(page, "AI:", 30000)
             page.wait_for_selector("#v-home .item[data-act=open]")  # la home è disegnata: se c'è un'interrogazione a metà si vede
 
@@ -282,7 +282,7 @@ try:
         sizes = [len(x["system"]) + len(x["text"]) for x in teacher()[n0:]]
         ok(max(sizes) < 26000 and sizes[-1] < sizes[0] + 14000, f"characters per turn: first {sizes[0]}, last {sizes[-1]}, longest {max(sizes)}")
         ok("Ultime domande principali fatte" in teacher()[-1]["text"], "older turns become one line of summary")
-        page.goto(URL)
+        page.goto(isola.door(URL))
         page.click("[data-act=resume]")
         page.wait_for_selector("#ss-prog:has-text('Domanda 9 di 60')", timeout=20000)
         ok(True, "left at question 9 of 60 and resumed from there")

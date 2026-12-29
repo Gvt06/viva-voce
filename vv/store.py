@@ -20,6 +20,7 @@ from pathlib import Path
 
 COLLS = ("subjects", "materials", "topics", "figures")
 MAPS = ("realLinks", "realSeen", "groups")  # mappe della materia che si salvano a pezzi (vedi Store.patch)
+KEY_RE = re.compile(rb'("\w+Key": *)"(?:[^"\\]|\\.)*"?')  # una chiave delle AI, com'è scritta in un file JSON
 ID_RE = re.compile(r"^[A-Za-z0-9_.~:@+-]{1,80}$")
 
 
@@ -92,10 +93,22 @@ class Store:
         day = time.strftime("%Y-%m-%d")
         bk = self.root / "backup" / f"dati-{day}.json"
         if not bk.exists():
-            shutil.copy2(self.file, bk)
+            atomic_write(bk, self.spare())
             olds = sorted((self.root / "backup").glob("dati-*.json"))
             for o in olds[:-7]:
                 o.unlink(missing_ok=True)
+
+    def spare(self) -> str:
+        """I dati per una copia di riserva: tutto, tranne le chiavi."""
+        return json.dumps({**self.data, "settings": {k: v for k, v in self.settings.items() if not k.endswith("Key")}}, ensure_ascii=False)
+
+    def _forget_keys(self) -> None:
+        """Le copie di riserva sono senza chiavi."""
+        for p in [*(self.root / "backup").glob("*.json"), *self.root.glob("dati-illeggibile-*.json")]:
+            with contextlib.suppress(OSError):
+                raw = p.read_bytes()
+                if raw != (clean := KEY_RE.sub(rb'\1""', raw)):
+                    atomic_write(p, clean)
 
     # ------------------------------------------------------------ documenti
     def put(self, coll: str, obj: dict) -> dict:
@@ -182,6 +195,8 @@ class Store:
                 else:
                     self.data["settings"][k] = v
             self._save()
+            if any(k.endswith("Key") for k in patch):
+                self._forget_keys()
         return self.data["settings"]
 
     def set_current(self, obj) -> None:

@@ -92,7 +92,7 @@ REAL = ["Shigella", "Dissenteria bacillare: come si presenta?", "Trasmissione de
         "Micosi da Candida", "Funghi opportunisti negli immunodepressi", "Malaria"]
 
 try:
-    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(URL).read().decode()).group(1)
+    tok = re.search(r'name="vv-token" content="([^"]+)"', urllib.request.urlopen(isola.door(URL)).read().decode()).group(1)
     put(tok, "materials", {"id": "mat1", "subjectId": "subj-m", "name": "Lezione 4", "kind": "pdf", "pages": 12, "at": 1})
     put(tok, "topics", {"id": "t-shig", "subjectId": "subj-m", "title": "Shigella e dissenteria", "at": 1,
                         "points": [SHIG, "Trasmissione oro-fecale della Shigella"],
@@ -111,7 +111,7 @@ try:
             page.click("#v-home .item[data-act=open]")
             if pagina:
                 ui.pane(page, pagina)
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ui.chip(page, "AI:", 30000)  # prima dell'AI la pagina dice «0 collegate» senza barra
         apri("real")
 
@@ -199,7 +199,7 @@ try:
             page.evaluate("document.querySelector('#ans').value = 'Una risposta di prova'; document.querySelector('#send').click()")
         page.wait_for_selector("#ss-prog:has-text('Domanda 3 di 5')", timeout=15000)
         page.wait_for_selector("#send:not([disabled])", timeout=15000)
-        page.goto(URL)  # esco subito: resta da riprendere; la prova del microfono resta fatta
+        page.goto(isola.door(URL))  # esco subito: resta da riprendere; la prova del microfono resta fatta
         asked = {q for q in REAL if (state()["subjects"][0]["realLinks"].get(" ".join(re.sub(r"[^\w]+", " ", q.lower()).split())) or {}).get("asked")}
         ok(asked == set(first[:3]), f"only the questions really asked count as done ({asked})")
         page.click("#v-home [data-act=resumeDrop]")
@@ -218,7 +218,7 @@ try:
 
         tts0 = state()["settings"].get("tts", True)
         page.click("#ss-voice")  # salvataggio dopo 400 ms: chiudere subito lo manda alla chiusura della pagina
-        page.goto(URL)
+        page.goto(isola.door(URL))
         ok(state()["settings"].get("tts") == (not tts0), "a setting changed just before leaving is saved anyway (pagehide)")
 
         print("== solo le domande nuove si ricollegano")
@@ -263,7 +263,7 @@ try:
         put(tok, "subjects", {"id": "una", "name": "Nefrologia", "at": 5, "style": "equilibrato", "notes": "", "real": ["Mi parli della clearance"],
                               "realLinks": {"mi parli della clearance": {"t": ["t-una"], "p": [], "ok": ["t-una"]}}})
         put(tok, "topics", {"id": "t-una", "subjectId": "una", "title": "Clearance renale", "points": ["Definizione", "Formula"], "questions": ["Che cos'è la clearance?"]})
-        page.goto(URL); ui.subject(page, "Nefrologia"); ui.pane(page, "real")
+        page.goto(isola.door(URL)); ui.subject(page, "Nefrologia"); ui.pane(page, "real")
         page.wait_for_selector("#v-subject .real:has-text('collegata al suo argomento'):not(:has(.busybar))", timeout=30000)
         said = page.inner_text("#v-subject .real")
         ok("1 domanda d'esame, collegata al suo argomento. Il docente te la fa quando ti interroga su quello." in said, f"detto al singolare: {said[:140]!r}")
