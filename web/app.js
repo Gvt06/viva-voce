@@ -1521,10 +1521,11 @@ async function applyMastery(rep) {
    fatta) e il migliore per il massimo. Una risposta rimasta senza punteggio può valere da zero a dieci. */
 const VOTE_GAP = 6;
 function voteRange(s) {
-  const by = new Map(); let pr;
-  for (const i of s.items) if (i.who === 'prof') pr = i.pr; else if (i.who === 'stu' && i.kind !== 'rephrase') by.set(pr, []);
-  for (const e of s.evals) if (e.score != null) by.set(e.pr, [...(by.get(e.pr) || []), +e.score]);
-  const mean = (pick, none, n) => [...by.values()].reduce((a, x) => a + (x.length ? pick(...x) : none), 0) / n * 3;
+  const by = new Map(); let pr;  // di ogni domanda, i punteggi delle sue risposte: null finché manca
+  const add = (k, x, gone) => by.set(k, [...(by.get(k) || []).slice(gone), x]);
+  for (const i of s.items) if (i.who === 'prof') pr = i.pr; else if (i.who === 'stu' && i.kind !== 'rephrase') add(pr, null, 0);
+  for (const e of s.evals) if (e.score != null) add(e.pr, +e.score, by.get(e.pr)?.[0] === null ? 1 : 0);
+  const mean = (pick, none, n) => [...by.values()].reduce((a, xs) => a + pick(...xs.map(x => x ?? none)), 0) / n * 3;
   return by.size ? [clamp(Math.ceil(mean(Math.min, 0, Math.max(by.size, s.cfg.n || 0)) - VOTE_GAP), 0, 30), clamp(Math.floor(mean(Math.max, 10, by.size) + VOTE_GAP), 0, 30)] : [0, 30];
 }
 /* again: la seconda correzione, che non sa niente della prima. Non è legata ai punteggi: si chiede proprio quando sembrano sbagliati, e il primo voto resta visibile. */
@@ -1534,10 +1535,11 @@ function normReport(r, s, again) {
   const asked = new Set();
   s.items.forEach(i => { if (i.who === 'prof' && s.map[i.arg]) asked.add(s.map[i.arg]); });
   s.evals.forEach(e => { if (e.topicId) asked.add(e.topicId); });
+  const marks = new Map(argsFromEvals(s).map(a => [a.topicId, a.score]));  // dove il verbale non dà un punteggio, quello delle risposte
   const args = (Array.isArray(r.argomenti) ? r.argomenti : []).map(a => {
     const code = String(a?.id || a?.argomento || '').trim(), topicId = s.map[code] || null;
-    return {code, topicId, title: S.topics.get(topicId)?.title || code, asked: asked.has(topicId), score: clamp(Math.round(parseFloat(String(a?.punteggio).replace(',', '.')) || 0), 0, 100), comment: String(a?.commento || '').trim(), gaps: arr(a?.lacune).slice(0, 10)};
-  }).filter(a => a.topicId);
+    return {code, topicId, title: S.topics.get(topicId)?.title || code, asked: asked.has(topicId), score: markOf(a?.punteggio, 100) ?? marks.get(topicId), comment: String(a?.commento || '').trim(), gaps: arr(a?.lacune).slice(0, 10)};
+  }).filter(a => a.topicId && a.score != null);
   if (!args.length && s.cfg?.plan) args.push(...argsFromEvals(s));
   return {voto, lode: voto === 30 && (r.lode === true || r.lode === 'true'), giudizio: String(r.giudizio || '').trim(), args,
     forza: arr(r.punti_forza).slice(0, 8), ripasso: arr(r.da_ripassare).slice(0, 10), espo: arr(r.esposizione).slice(0, 6), domande: arr(r.domande_ripasso).slice(0, 6)};
@@ -1600,10 +1602,10 @@ async function startSession(cfg) {
   go('session'); renderLog(); showFig(null);
   profTurn();
 }
-/* Un punteggio da 0 a 10, comunque l'AI lo scriva: 8, «8,5», «9/10», «85%». null: manca o non si capisce, e allora non conta. */
-function markOf(x) {
-  const m = String(x ?? '').replace(',', '.').match(/^\s*(\d+(?:\.\d+)?)\s*(?:(?:\/|su)\s*(\d+)|(%))?/), v = m && m[1] * 10 / (m[3] ? 100 : +m[2] || 10);
-  return m && v <= 10 ? Math.round(v) : null;
+/* Un punteggio da 0 a top, comunque l'AI lo scriva: 8, «8,5», «9/10», «85%». null: manca o non si capisce, e allora non conta. */
+function markOf(x, top = 10) {
+  const m = String(x ?? '').replace(',', '.').match(/^\s*(\d+(?:\.\d+)?)\s*(?:(?:\/|su)\s*(\d+)|(%))?/), v = m && m[1] * top / (m[3] ? 100 : +m[2] || top);
+  return m && v <= top ? Math.round(v) : null;
 }
 function addEval(s, v) {  // giudica la risposta alla domanda in corso: l'argomento lo sa il programma
   const code = s.cfg.plan ? codeAt(s, s.principale) : String(v.argomento || '').trim();
@@ -1652,7 +1654,8 @@ async function profTurn() {
     if (S.sess !== s || s.ctl !== ctl) return;
     const {say, data} = parseTurn(text);
     if (!say) throw {code: 'invalid_json', message: "L'AI non ha fatto una domanda leggibile: riprova."};
-    if (data?.valuta && typeof data.valuta === 'object' && s.items[s.items.length - 1]?.who === 'stu') addEval(s, data.valuta);  // un voto per risposta: richiamata dal programma, l'AI può ridare quello di prima
+    const last = s.items[s.items.length - 1];
+    if (data?.valuta && typeof data.valuta === 'object' && last?.who === 'stu' && last.kind !== 'rephrase') addEval(s, data.valuta);  // un voto per risposta: richiamata dal programma, l'AI può ridare quello di prima
     const pr = parseInt(data?.principale, 10);
     if (s.cfg.plan) {  // si va avanti di una domanda alla volta, qualunque numero scriva l'AI
       const first = !s.items.some(i => i.who === 'prof');

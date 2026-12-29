@@ -8,12 +8,17 @@ GRUPPI = (("Batteri Gram negativi", r"shigella|salmonella|escherichia|klebsiella
           ("Micologia", r"candida|aspergill|micos"), ("Parassitologia", r"malaria|plasmodi|toxoplasm"), ("Cuore", r"card|ciclo|frank|wiggers"))
 
 
+def carattere() -> str:
+    f = os.environ.get("FAKE_DOCENTE_FILE")
+    return open(f, encoding="utf-8").read().strip() if f and os.path.exists(f) else ""
+
+
 def docente(system: str, text: str) -> str:
     """Il docente con le domande già decise: legge la parte ADESSO e va avanti di una domanda a ogni risposta.
     FAKE_DOCENTE_FILE cambia carattere: «insiste» (approfondisce finché può), «numeri» (sbaglia il numero), «saluta» (chiude troppo presto),
-    «a parole» (scrive i punteggi come capita), «senza punteggi», «distratto» (giudica solo la prima risposta, e le dà zero)."""
-    f = os.environ.get("FAKE_DOCENTE_FILE")
-    mood = open(f, encoding="utf-8").read().strip() if f and os.path.exists(f) else ""
+    «a parole» (scrive i punteggi come capita), «senza punteggi», «distratto» (giudica solo la prima risposta, e le dà zero),
+    «a metà» (un approfondimento per domanda: dà 4 a quello, e niente alla prima risposta)."""
+    mood = carattere()
     now = system.split("\nADESSO\n", 1)[1]
     first = re.search(r"PRIMA DOMANDA PRINCIPALE, numero 1 di (\d+): (.*)", now)
     nxt = re.search(r"PROSSIMA DOMANDA PRINCIPALE, numero (\d+) di \d+: (.*)", now)
@@ -34,7 +39,9 @@ def docente(system: str, text: str) -> str:
     valuta["punteggio"] = {"a parole": ["8,5", "9/10", "8 su 10", "85%"][k % 4], "senza punteggi": None, "distratto": 0}.get(mood, valuta["punteggio"])
     valuta = None if mood == "distratto" and k > 1 else valuta
     left = int(re.search(r"ancora possibili su questa domanda: (\d+)", now).group(1))
-    if mood == "insiste" and left:
+    if mood == "a metà":
+        valuta = None if left == 2 else {**valuta, "punteggio": 4}
+    if mood == "insiste" and left or mood == "a metà" and left == 2:
         return "DOCENTE: E mi sa dire altro?\n<<<JSON>>>\n" + json.dumps({"valuta": valuta, "azione": "approfondimento", "principale": k, "figura": None, "fine": False}, ensure_ascii=False)
     if not nxt or (mood == "saluta" and "[Non è finita" not in last):
         return "DOCENTE: Va bene, abbiamo finito. Può andare.\n<<<JSON>>>\n" + json.dumps({"valuta": valuta, "azione": "chiusura", "principale": k, "figura": None, "fine": True}, ensure_ascii=False)
@@ -142,8 +149,8 @@ def respond(system: str, text: str, n_images: int = 0) -> str:
         vf = os.environ.get("FAKE_VOTO_FILE")  # il collaudo cambia il voto per la seconda correzione
         voto = int(open(vf).read().strip() or 26) if vf and os.path.exists(vf) else 26
         return "Ecco il verbale:\n" + json.dumps({"voto": voto, "lode": False, "giudizio": "Buona preparazione, lettura dei grafici da migliorare.",
-                                               "argomenti": [{"id": "A1", "punteggio": 72, "commento": "Fasi corrette.", "lacune": ["Apertura della valvola aortica sul grafico"]},
-                                                             {"id": "A2", "punteggio": 85, "commento": "Bene.", "lacune": []},
+                                               "argomenti": [{"id": "A1", "punteggio": None if carattere() in ("a metà", "senza punteggi") else 72, "commento": "Fasi corrette.", "lacune": ["Apertura della valvola aortica sul grafico"]},
+                                                             {"id": "A2", "punteggio": "7/10" if carattere() == "a metà" else 85, "commento": "Bene.", "lacune": []},
                                                              {"id": "A9", "punteggio": 5, "commento": "inesistente", "lacune": []}],
                                                "punti_forza": ["Terminologia precisa"], "da_ripassare": ["Wiggers: punti di apertura e chiusura delle valvole"],
                                                "esposizione": ["Parti dagli assi quando descrivi un grafico"], "domande_ripasso": ["Quando si chiude la mitrale?"]}, ensure_ascii=False)
