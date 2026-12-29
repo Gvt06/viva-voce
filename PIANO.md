@@ -174,7 +174,9 @@ Che cosa lo faceva esitare, e com'è adesso:
 - «Aggiungi domande» con un link e un file insieme perdeva il link;
 - una copia con un'interrogazione a metà danneggiata fermava la home a ogni apertura;
 - la copia pronta chiudeva una finestra con un testo non salvato;
-- nel sito, un ritorno senza «state» rifiutato da OpenRouter consumava il tentativo in corso.
+- nel sito, un ritorno senza «state» rifiutato da OpenRouter consumava il tentativo in corso;
+- la domanda del docente che arriva mentre è aperto il Menu o una finestra: il Menu si chiudeva e il cursore finiva dietro. Ora restano com'erano (trovato dalla prova su GitHub, su un Mac più lento);
+- quello che si salvava mentre la pagina rileggeva i dati (una materia nuova, un'impostazione) spariva dallo schermo fino alla riapertura: ora la lettura si rifà (`loadState`; trovato allo stesso modo).
 
 **Chi usa già l'app** ritrova materie, voti, domande scelte e impostazioni: lo prova `tests/sito_dati.py`, `tests/test_sequenze.py` e un giro con dati scritti dalla versione di prima e riaperti con questa.
 
@@ -193,7 +195,7 @@ Che cosa lo faceva esitare, e com'è adesso:
 
 ### Tappa 4, com'è andata
 
-Tutto provato su copie, con dati e chiavi finti, e ogni modifica ha il suo collaudo. Due agenti che non hanno scritto le modifiche le hanno rilette due volte. Gli appunti stanno in un file locale, fuori da git.
+Tutto provato su copie, con dati e chiavi finti, e ogni modifica ha il suo collaudo. Due agenti che non hanno scritto le modifiche le hanno rilette tre volte. Gli appunti stanno in un file locale, fuori da git.
 
 | Gruppo | Che cosa fa adesso | Dove |
 |---|---|---|

@@ -45,6 +45,8 @@ Richiesta di Gaetano, dopo aver provato il sito come uno studente che arriva dal
 - Quello che aspetta il suo turno (file ed elenchi di materie diverse) si può annullare, fermare e riprendere senza perderlo: `tests/e2e_coda.py`.
 - L'orologio dell'interrogazione conta solo il tempo passato lì: chi esce e torna, anche il giorno dopo, ritrova i minuti veri nel verbale.
 - «Interrogami su questa», con una domanda d'esame sola, è un allenamento: con una risposta il voto non ci sarebbe.
+- Se la domanda del docente arriva mentre è aperto il Menu o una finestra, restano aperti e il cursore non si sposta.
+- Quello che si salva mentre la pagina rilegge i dati resta sullo schermo: se intanto è partito un salvataggio, la lettura si rifà.
 - Una copia con un'interrogazione a metà danneggiata si rifiuta prima di scrivere qualunque cosa (`HALF` in `vv/copia.py`).
 
 ### Revisione di sicurezza di tutto il progetto (29 dicembre 2026)
