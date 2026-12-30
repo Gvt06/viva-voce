@@ -115,6 +115,12 @@ ok(len(asked) == 1 and "una versione nuova, una volta al giorno (si può spegner
 prompt = (ROOT / "web/app.js").read_text("utf-8").split("function promptExam")[1].split("\nfunction ")[0]
 ok("subj.notes" in prompt and "note sulla materia e sul docente" in services.split("Quando prepari una materia")[0], "le note sul docente vanno all'AI (promptExam), e la Privacy lo dice")
 
+app = (ROOT / "web/app.js").read_text("utf-8")
+ok('"prompt": " ".join(about.split())' in (ROOT / "vv/gratuite.py").read_text("utf-8") and "La registrazione della tua risposta e l'ultima domanda del docente" in services, "a Groq, con la voce, va anche l'ultima domanda")
+ok("https://claude.ai/install" in (ROOT / "vv/ai.py").read_text("utf-8") and "PyPI, Microsoft e Anthropic" in services and "una voce o Claude Code" in services, "chi scarica Claude Code si collega ad Anthropic")
+ok("p.name === 'groq') && 'groq', tr.ready && 'qui'" in app and "const dictOn = () => !!SR && !dictBad" in app and "o hai collegato Groq, si usano prima quelle" in privacy, "prima della trascrizione scaricata vengono la dettatura e Groq")
+ok("I verbali nello storico restano." in app and "restano anche i verbali nello storico, con domande e risposte" in privacy, "eliminata una materia, i verbali restano")
+
 print("== nel programma le stesse pagine, dagli stessi file")
 real = front("vero", **{k: getattr(nome, k) for k in FIELDS})
 from vv import server  # noqa: E402
